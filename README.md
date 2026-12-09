@@ -21,15 +21,15 @@
 
 Yomik is a reading app for content you already own. It hosts nothing and ships no catalogue:
 you point it at a folder, at archives, or at a server you run yourself, and it provides a
-focused reader with a shared library, reading progress and full theming.
+focused reader with one shared library, reading progress and full theming.
 
-Two reading modes share one library, which is the point of the app:
+Novels and comics share that library:
 
-* **Novels** — `.txt` and `.epub`, with real typography controls and chapter navigation.
+* **Novels** — `.txt` and `.epub`, with chapter detection, typography controls and in-book search.
 * **Comics** — local folders and archives, or comics stored on your own server.
 
-Both use the same library root, shelf and progress tracking, so a mixed collection stays in
-one place instead of being split across two apps.
+Both use the same library root, dashboard and backup, so a mixed collection stays in one place
+instead of being split across two apps.
 
 > **Yomik is a derivative work based on [Mihon](https://github.com/mihonapp/mihon)**, the
 > open-source manga reader, which descends from
@@ -42,9 +42,9 @@ one place instead of being split across two apps.
 
 | Dashboard — light | Dashboard — dark |
 |:---:|:---:|
-| <img src=".github/assets/screenshots/dashboard-light.webp" width="260"> | <img src=".github/assets/screenshots/dashboard-dark.webp" width="260"> |
+| <img src=".github/assets/screenshots/dashboard-light.webp" alt="Reading dashboard in the light theme" width="260"> | <img src=".github/assets/screenshots/dashboard-dark.webp" alt="Reading dashboard in the dark theme" width="260"> |
 
-<sub>Reading dashboard in both themes.</sub>
+<sub>The reading dashboard in both themes.</sub>
 
 </div>
 
@@ -53,23 +53,31 @@ one place instead of being split across two apps.
 ### Novels
 
 * `.txt` and `.epub` from the local library root.
-* Automatic chapter detection, table of contents and per-chapter progress.
-* Typography controls: font, size, line height, paragraph spacing, margins and reading theme.
-* Streaming index for large files, so a big `.txt` stays readable without loading it whole.
-* Built-in text-to-speech.
+* Automatic chapter detection for TXT; EPUB tables of contents with NAV → NCX → spine fallback.
+* Per-chapter progress, table of contents and percentage jump.
+* Encoding detection for UTF-8, UTF-16, GB18030/GBK and Big5, with a per-book override.
+* Streaming index for large TXT files, so a big book is not loaded whole.
+* Typography controls: font, size, line height, paragraph spacing, margins, first-line indent,
+  letter spacing, alignment and reading themes.
+* In-book full-text search with hit positioning.
+* Optional auto page turn and auto scroll, including across chapters.
 
 ### Comics
 
 * Local folders and archives: `zip`, `cbz`, `rar`, `cbr`, `7z`, `cb7`, `tar`, `cbt`.
 * Archives containing multiple reading units are split into one chapter per unit.
+* `ComicInfo.xml` metadata is read when present — series, writer, description, genres and
+  credits — so local comics arrive with real titles instead of file names.
 * Reading modes: paged left-to-right, paged right-to-left, vertical, and continuous webtoon.
+* The comic folder is scanned into the library automatically; no manual import per book.
 
 ### Server reading
 
 * Browse and read comics from a server exposing a **YACReader-compatible HTTP API** (`/v2`) —
   a NAS, home server, PC or any reachable host.
 * Separate LAN and remote addresses with automatic fallback and re-probing.
-* Cache-first local index: the library opens immediately and syncs in the background.
+* Cache-first local index: previously seen libraries open from the local cache and sync in the
+  background.
 * Optional access token for servers that require authentication.
 * The navigation entry can be hidden without affecting the feature or its saved configuration.
 
@@ -77,7 +85,7 @@ one place instead of being split across two apps.
 
 * One reading root shared by novels and comics (default `<shared storage>/Yomik`).
 * Categories, filters, sorting and library search.
-* Reading dashboard with session statistics and streaks.
+* Reading dashboard with time read, chapters read, current and longest streak, and a 7-day trend.
 * Local backups, restorable on another device.
 * Optional tracking: MangaBaka, MyAnimeList, AniList, Kitsu, MangaUpdates, Shikimori, Bangumi
   and Hikka.
@@ -88,6 +96,19 @@ one place instead of being split across two apps.
 * Material You dynamic colour on Android 12+.
 * Additional built-in colour themes (Catppuccin, Nord, Tokyo Night and others).
 * Tablet layout with a navigation rail.
+
+## Hidden space
+
+Yomik has two hidden categories — one on the local-manga shelf and one on the novel shelf. To
+open one, tap that shelf's title six times in a row. While it is open, its books appear only
+there; they are filtered out of the ordinary library, dashboard, history, statistics, search
+results and update notifications. Switching tabs or sending the app to the background locks the
+space again.
+
+This is an in-app visibility feature, not an encrypted vault. Hidden files are not encrypted or
+moved: they stay in the library folder and can be read by anything with access to that folder.
+There is no password. Hidden membership for novels is included in backups; for comics it is not
+yet included, so a restore can put hidden comics back on the normal shelf.
 
 ## Requirements
 
@@ -129,16 +150,19 @@ Worth knowing before installing:
 
 * **Server reading needs a compatible server.** The client implements the YACReader `/v2` HTTP
   API. Without such a server the feature is unusable; there is no SMB, WebDAV or SFTP support.
-* **Server reading is beta.** Configuration, diagnostics and the offline states are implemented
-  and tested, but a full session against a live server was not verified for this release.
-* **No in-app updater.** Updates are manual: download and install a new APK.
-* **Novels are limited to `.txt` and `.epub`.** MOBI, AZW3, PDF and DOCX are not supported.
-* **No built-in content source.** Yomik ships no catalogue and no online source; it reads local
-  files and your own server.
-* **Verified on an emulator only.** This release was tested on Android 15 under an emulator. A
-  physical-device pass is still pending.
+* **Server reading is beta.** Configuration, diagnostics and recovery paths are implemented,
+  but a full session against a live server was not verified for this release.
 * **LAN server access uses cleartext HTTP**, so an access token is not encrypted on the local
   network. Avoid untrusted networks.
+* **No in-app updater.** Updates are manual: download and install a new APK.
+* **Local formats only.** Novels are limited to `.txt` and `.epub` — MOBI, AZW3, PDF, FB2 and
+  DOCX are not supported. Yomik ships no catalogue, bundled sources or built-in extensions.
+* **Verified on an emulator only.** Release 1.0.0 was tested on Android 15 in an emulator; a
+  physical-device pass is still pending, and no phone performance figures are claimed.
+* **Comic hidden-space membership is not yet included in backup/restore**, so hidden comics can
+  reappear on the normal shelf after a restore.
+* **Upgrading from an internal pre-1.0 build:** back up first. Some older database migrations
+  are not idempotent and can fail, which may require clearing app data.
 
 ## Building from source
 
@@ -172,21 +196,25 @@ Optional build flags:
 | | |
 | --- | --- |
 | Upstream | [Mihon](https://github.com/mihonapp/mihon), which descends from [Tachiyomi](https://github.com/tachiyomiorg/tachiyomi) |
+| Base | Mihon v0.21.3 |
 | Relationship | Derivative work — Yomik modifies and extends Mihon |
 | License | Apache License 2.0, unchanged |
-| Copyright | Original notices retained in [LICENSE](LICENSE) |
+| Copyright | © 2015 Javier Tomás; © 2024 Mihon Open Source Project; © 2026 Yomik contributors |
 
-**From upstream:** the source/extension API, the database and repository layer, the core
-reader infrastructure, the design system, the tracking integrations and most of the
-browsing and library UI.
+**From upstream:** the source and extension API, the database and repository layer, the core
+reader infrastructure, local archive reading (including `ComicInfo.xml`), the reading modes, the
+design system and colour themes, the library and browsing UI, the tracking integrations, and the
+backup format.
 
-**Added by Yomik:** the novel reader and its parsers, the local comic library and archive
-support, the server-comics client and its cache, the reading dashboard and statistics, the
-brand identity and theme-aware assets, and the performance and stability work recorded in
-[CHANGELOG.md](CHANGELOG.md).
+**Added or changed by Yomik:** the novel reader and its parsers, the unified library root and
+progress model for novels and comics, automatic local scanning, the hidden space, the YACReader
+server client and its cache, the reading dashboard and statistics, the brand identity, and
+packaging changes such as the `app.yomik` application id, the `Yomik` library folder and the
+removal of the in-app updater. Network-facing scope is narrower than upstream: the Browse entry
+is gone from the main navigation and extensions are managed from **More → Extensions**.
 
-Yomik does not remove or reattribute upstream copyright notices, and does not claim upstream
-work as its own.
+Yomik does not claim upstream work as its own. Mihon and Tachiyomi are credited above, and the
+upstream licence text in [LICENSE](LICENSE) is unchanged.
 
 ## Credits
 
