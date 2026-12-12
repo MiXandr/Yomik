@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Round adaptive launcher icon (API 26+).
+
+  `android:roundIcon` used to point at `@mipmap/ic_launcher`, i.e. the same adaptive icon.
+  That works, but it left the dedicated `mipmap-*/ic_launcher_round.png` bitmaps dead and it
+  made the round variant impossible to tune independently. Both layers now come from the same
+  Yomik artwork, so the two entries are identical by design; keeping an explicit round entry
+  means a device asking for a round icon still gets the adaptive layers (with the launcher's
+  own circular mask) instead of an unqualified/legacy bitmap.
+-->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/ic_launcher_background" />
+    <foreground android:drawable="@mipmap/ic_launcher_foreground" />
+    <monochrome android:drawable="@mipmap/ic_launcher_monochrome" />
+</adaptive-icon>

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  P0-6b: the `foss` (side-loaded / F-Droid-style) variant ships **without** All Files Access.
+
+  The main manifest declares MANAGE_EXTERNAL_STORAGE because the default library folder lives in
+  shared storage. Stores that reject that permission can ship this variant instead; it removes the
+  declaration outright, and the app falls back to the Storage Access Framework for everything
+  (the onboarding storage step already offers the SAF picker as a first-class alternative).
+-->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+
+    <uses-permission
+        android:name="android.permission.MANAGE_EXTERNAL_STORAGE"
+        tools:node="remove" />
+
+</manifest>

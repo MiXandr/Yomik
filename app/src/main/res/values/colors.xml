@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Launch window background, light theme.
+         The Yomik mark is a *transparent* glyph, so the launch window colour is the only
+         thing that paints behind it. Light theme => light window + dark ink
+         (drawable-nodpi/ic_yomik_splash.png). values-night overrides both. -->
+    <color name="splash">@color/brand_surface</color>
+
+    <!-- Accent used by notification colours and the shortcut icons. -->
+    <color name="accent_blue">#0058A0</color>
+
+    <!-- Brand surface behind the launcher glyph. Pure black is the brand for the icon;
+         the launch window uses the theme surface instead so the mark never sits in a
+         black rectangle. -->
+    <color name="icon_background">#000000</color>
+    <color name="ic_launcher_background">#000000</color>
+
+    <!-- Launch window / brand surface for the light theme. -->
+    <color name="brand_surface">#FAFAFA</color>
+</resources>

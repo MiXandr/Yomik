@@ -1,0 +1,55 @@
+# ---- Build output ----
+.gradle
+.kotlin
+build
+
+# ---- IDE ----
+*.iml
+.idea/*
+!.idea/icon.svg
+/captures
+
+# ---- Signing and local configuration (never commit) ----
+keystore.properties
+local.properties
+*.jks
+*.keystore
+!gradle/wrapper/gradle-wrapper.jar
+
+# ---- OS noise ----
+.DS_Store
+Thumbs.db
+
+# ---- Crash / JVM dumps ----
+hs_err_pid*.log
+replay_pid*.log
+*.hprof
+
+# ---- Build artifacts (large, reproducible) ----
+*.zip
+*.apk
+*.aar
+*.jar
+!gradle/wrapper/gradle-wrapper.jar
+
+# ---- Agent working notes and device evidence ----
+# The project keeps its long-term engineering notes here; the binary evidence
+# (screenshots, UI dumps, recordings) is large and not needed in the repository.
+agent/**/*.png
+agent/**/*.jpg
+agent/**/*.jpeg
+agent/**/*.webp
+agent/**/*.mp4
+agent/**/*.gif
+agent/**/*.xml
+
+# ---- Local session state ----
+.dsh-progress/
+.dsh-project-memory/
+
+# ---- Agent working notes (internal, never published) ----
+agent/
+
+# ---- Local debug leftovers ----
+calls.log
+n.txt

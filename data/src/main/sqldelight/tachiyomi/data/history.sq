@@ -1,0 +1,87 @@
+import java.util.Date;
+
+CREATE TABLE history(
+    _id INTEGER NOT NULL PRIMARY KEY,
+    chapter_id INTEGER NOT NULL UNIQUE,
+    last_read INTEGER AS Date,
+    time_read INTEGER NOT NULL,
+    FOREIGN KEY(chapter_id) REFERENCES chapters (_id)
+    ON DELETE CASCADE
+);
+
+CREATE INDEX history_history_chapter_id_index ON history(chapter_id);
+CREATE INDEX idx_history_last_read ON history(last_read);
+
+getHistoryByMangaId:
+SELECT
+H._id,
+H.chapter_id,
+H.last_read,
+H.time_read
+FROM history H
+JOIN chapters C
+ON H.chapter_id = C._id
+WHERE C.manga_id = :mangaId AND C._id = H.chapter_id;
+
+getHistoryByChapterUrlAndMangaId:
+SELECT
+H._id,
+H.chapter_id,
+H.last_read,
+H.time_read
+FROM history H
+JOIN chapters C
+ON H.chapter_id = C._id
+WHERE C.url = :chapterUrl AND C.manga_id = :mangaId AND C._id = H.chapter_id
+LIMIT 1;
+
+resetHistoryById:
+UPDATE history
+SET last_read = 0
+WHERE _id = :historyId;
+
+resetHistoryByMangaId:
+UPDATE history
+SET last_read = 0
+WHERE _id IN (
+    SELECT H._id
+    FROM mangas M
+    INNER JOIN chapters C
+    ON M._id = C.manga_id
+    INNER JOIN history H
+    ON C._id = H.chapter_id
+    WHERE M._id = :mangaId
+);
+
+removeAllHistory:
+DELETE FROM history;
+
+removeResettedHistory:
+DELETE FROM history
+WHERE last_read = 0;
+
+upsert:
+INSERT INTO history(chapter_id, last_read, time_read)
+VALUES (:chapterId, :readAt, :time_read)
+ON CONFLICT(chapter_id)
+DO UPDATE
+SET
+    last_read = :readAt,
+    time_read = time_read + :time_read
+WHERE chapter_id = :chapterId;
+
+getReadDuration:
+SELECT coalesce(sum(time_read), 0)
+FROM history;
+
+-- 同上，但排除指定漫画（隐藏空间 -10）的累计阅读时长。
+--
+-- 「更多 → 统计」页的原阅读时长直接取 `getReadDuration`，既没有排除隐藏空间，
+-- 也没有排除电脑漫画来源，导致同一页面里"今日/本周"（已隔离）与"总时长"（未隔离）
+-- 口径不一致。此查询让统计页与仪表盘使用同一排除口径。
+-- 空集合由调用方处理（不生成 `NOT IN ()`，见 ReadingSessionRepositoryImpl 的同类处理）。
+getReadDurationExcluding:
+SELECT coalesce(sum(history.time_read), 0)
+FROM history
+JOIN chapters ON chapters._id = history.chapter_id
+WHERE chapters.manga_id NOT IN :excludedMangaIds;

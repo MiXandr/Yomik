@@ -1,0 +1,20 @@
+CREATE TABLE reading_sessions(
+    _id INTEGER NOT NULL PRIMARY KEY,
+    module TEXT NOT NULL,
+    entry_id INTEGER NOT NULL,
+    chapter_id INTEGER,
+    started_at INTEGER NOT NULL,
+    ended_at INTEGER NOT NULL,
+    duration_ms INTEGER NOT NULL,
+    day INTEGER NOT NULL,
+    chapters_completed INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE INDEX reading_sessions_day_index ON reading_sessions(day);
+CREATE INDEX reading_sessions_module_day_index ON reading_sessions(module, day);
+
+CREATE TABLE reading_session_baseline(
+    key TEXT NOT NULL PRIMARY KEY,
+    duration_ms INTEGER NOT NULL,
+    captured_at INTEGER NOT NULL
+);

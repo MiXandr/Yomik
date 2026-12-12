@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Launch window background, dark theme.
+         Matches the app's night surface (#202125) rather than pure black, so the launch
+         screen and the first app frame are the same colour and there is no visible step
+         from "black square" to "dark grey page". The mark itself is white ink in this
+         bucket (drawable-night-nodpi/ic_yomik_splash.png). -->
+    <color name="splash">#202125</color>
+
+    <color name="brand_surface">#202125</color>
+</resources>

@@ -1,0 +1,212 @@
+import kotlin.Boolean;
+
+CREATE TABLE novels(
+    _id INTEGER NOT NULL PRIMARY KEY,
+    title TEXT NOT NULL,
+    type TEXT NOT NULL,
+    format TEXT NOT NULL,
+    relative_path TEXT NOT NULL,
+    chapter_count INTEGER NOT NULL DEFAULT 0,
+    date_added INTEGER NOT NULL,
+    author TEXT,
+    cover_path TEXT,
+    file_size INTEGER NOT NULL DEFAULT 0,
+    date_modified INTEGER NOT NULL DEFAULT 0,
+    last_read_at INTEGER,
+    current_chapter_path TEXT,
+    current_chapter_position REAL NOT NULL DEFAULT 0,
+    reading_progress REAL NOT NULL DEFAULT 0,
+    favorite INTEGER AS Boolean NOT NULL DEFAULT 0,
+    reading_status TEXT NOT NULL DEFAULT 'UNREAD',
+    metadata_status TEXT NOT NULL DEFAULT 'PENDING',
+    last_opened_at INTEGER,
+    completed_at INTEGER,
+    total_reading_time INTEGER NOT NULL DEFAULT 0,
+    -- 是否在书架上。1 = 在书架（升级前的全部旧数据都为 1，零丢失）；
+    -- 0 = 「移除书架」后的隐藏态：书籍行、章节行、阅读进度、元数据全部保留，文件不动，
+    -- 扫描器发现原始文件仍存在时会置回 1（即「刷新后可重新识别并恢复」）。
+    on_shelf INTEGER AS Boolean NOT NULL DEFAULT 1,
+    -- P0-1（第二级）：隐藏空间归属字段（见 mangas.hidden 的说明）。
+    hidden INTEGER AS Boolean NOT NULL DEFAULT 0
+);
+
+CREATE INDEX novels_relative_path_index ON novels(relative_path);
+CREATE INDEX novels_favorite_index ON novels(favorite) WHERE favorite = 1;
+CREATE INDEX novels_last_read_index ON novels(last_read_at);
+-- P2-40：书架排序使用口径的标题索引。
+--
+-- `getShelfNovels` / `getNovels` 的 `ORDER BY title COLLATE NOCASE` 此前必须"全表扫描 + 临时
+-- B-Tree 排序"（EXPLAIN QUERY PLAN：`SCAN novels` + `USE TEMP B-TREE FOR ORDER BY`）。索引表达式
+-- 必须**逐字**匹配排序表达式（`title COLLATE NOCASE`），否则计划器不会使用它。
+--
+-- 实测（20000 行 novels，`EXPLAIN QUERY PLAN` 与计时）：
+--  - 加索引后计划变为 `SCAN novels USING INDEX novels_title_nocase_index`，
+--    临时 B-Tree 排序消失；`getNovels` 10.83 ms → 1.83 ms，`getShelfNovels` 11.00 ms → 8.11 ms。
+--  - 顺序**不变**：同序对比 0 处位置差异（含大小写重复、空标题、中文、纯数字等 5000 行并列样本）。
+--
+-- 为什么不做成 `WHERE on_shelf = 1 AND hidden = 0` 的部分索引：部分索引无法服务 `getNovels`
+-- （无 WHERE 的全量排序，扫描器与索引维护用），实测它会退回临时 B-Tree；全量索引同时覆盖两条
+-- 查询，代价只是一份 1000 行量级的索引页。
+CREATE INDEX novels_title_nocase_index ON novels(title COLLATE NOCASE);
+
+-- 书架上的小说（小说书架/继续阅读/统计的唯一取数口径）
+getShelfNovels:
+SELECT *
+FROM novels
+-- P0-1: hidden novels never appear on the ordinary shelf. Filtering here makes every shelf
+-- consumer safe by default (a new screen that adds its own query should copy this clause).
+WHERE on_shelf = 1 AND hidden = 0
+ORDER BY title COLLATE NOCASE;
+
+--
+-- 隐藏空间书架的小说（与 `getShelfNovels` 互补：`hidden = 1`）。
+--
+-- 为什么必须有：`getShelfNovels` 的 `hidden = 0` 是最上面的隐藏隔离，代价是**隐藏空间自己的
+-- 书架也读不到这些书**。小说书架此前用 `store.novels.filter { id in hiddenIds }` 取数，
+-- 而 `store.novels` 已经是被本查询过滤掉的集合 → 隐藏空间恒为空（与漫画侧同一根因）。
+--
+getHiddenShelfNovels:
+SELECT *
+FROM novels
+WHERE on_shelf = 1 AND hidden = 1
+ORDER BY title COLLATE NOCASE;
+
+getNovels:
+SELECT *
+FROM novels
+ORDER BY title COLLATE NOCASE;
+
+getAllNovels:
+SELECT *
+FROM novels;
+
+getNovelById:
+SELECT *
+FROM novels
+WHERE _id = :id
+LIMIT 1;
+
+getNovelByRelativePath:
+SELECT *
+FROM novels
+WHERE relative_path = :relativePath
+LIMIT 1;
+
+/**
+ * 同一路径被多少条记录引用（删除文件的引用保护，0.21.3.16）。
+ *
+ * `novels.relative_path` 是相对 `novel/` 的路径。一条物理条目本该只有一条记录，
+ * 但历史迁移/备份恢复可能造出重复行；删文件前必须先确认没有其它记录依赖这个路径，
+ * 否则会把那条记录的阅读进度一起废掉（文件没了，进度再也没法对上）。
+ */
+countNovelsByRelativePath:
+SELECT count(*)
+FROM novels
+WHERE relative_path = :relativePath;
+
+insert:
+INSERT INTO novels(title, type, format, relative_path, file_size, chapter_count, date_added, date_modified)
+VALUES (:title, :type, :format, :relativePath, :fileSize, :chapterCount, :dateAdded, :dateModified);
+
+insertReturningId:
+INSERT INTO novels(title, type, format, relative_path, cover_path, file_size, chapter_count, date_added, date_modified)
+VALUES (:title, :type, :format, :relativePath, :coverPath, :fileSize, :chapterCount, :dateAdded, :dateModified)
+RETURNING _id;
+
+updateFromScan:
+UPDATE novels SET
+    title = :title,
+    type = :type,
+    format = :format,
+    relative_path = :relativePath,
+    cover_path = :coverPath,
+    file_size = :fileSize,
+    chapter_count = :chapterCount,
+    date_modified = :dateModified
+WHERE _id = :novelId;
+
+updateReadingState:
+UPDATE novels SET
+    last_read_at = :lastReadAt,
+    current_chapter_path = :currentChapterPath,
+    current_chapter_position = :currentChapterPosition,
+    reading_progress = :readingProgress,
+    reading_status = :readingStatus
+WHERE _id = :novelId;
+
+updateFavorite:
+UPDATE novels SET
+    favorite = :favorite
+WHERE _id = :novelId;
+
+resetReadingProgress:
+UPDATE novels SET
+    current_chapter_path = NULL,
+    current_chapter_position = 0,
+    reading_progress = 0,
+    reading_status = 'UNREAD',
+    completed_at = NULL,
+    last_read_at = NULL
+WHERE _id = :novelId;
+
+-- 备份恢复专用：一次性写入全部「用户拥有」的阅读状态字段。
+-- 与 updateFromScan 的分工：后者只写扫描器拥有的文件派生字段（标题/路径/大小/章节数），
+-- 本语句只写用户数据（进度/时长/收藏/上架/隐藏/作者/完成时间），两者互不覆盖。
+restoreReadingState:
+UPDATE novels SET
+    author = :author,
+    favorite = :favorite,
+    reading_status = :readingStatus,
+    last_read_at = :lastReadAt,
+    current_chapter_path = :currentChapterPath,
+    current_chapter_position = :currentChapterPosition,
+    reading_progress = :readingProgress,
+    last_opened_at = :lastOpenedAt,
+    completed_at = :completedAt,
+    total_reading_time = :totalReadingTime,
+    on_shelf = :onShelf,
+    hidden = :hidden
+WHERE _id = :novelId;
+
+updateReadingStatus:
+UPDATE novels SET
+    reading_status = :readingStatus
+WHERE _id = :novelId;
+
+updateOpenedAt:
+UPDATE novels SET last_opened_at = :openedAt WHERE _id = :novelId;
+
+updateCompletedAt:
+UPDATE novels SET completed_at = :completedAt WHERE _id = :novelId;
+
+updateCurrentChapterPath:
+UPDATE novels SET current_chapter_path = :currentChapterPath WHERE _id = :novelId;
+
+-- 「移除书架」/「恢复到书架」：只动 on_shelf 标记（默认分类语义同 mangas.favorite=false）。
+updateOnShelf:
+UPDATE novels SET on_shelf = :onShelf WHERE _id = :novelId;
+
+-- 扫描器回填：文件系统上仍存在、但被「移除书架」的书重新回到书架（保留 id 与进度）。
+markOnShelfByIds:
+UPDATE novels SET on_shelf = 1 WHERE _id IN :novelIds;
+
+-- P0-1：隐藏空间归属（由分类关联同步，读侧以本字段为准）。
+setHidden:
+UPDATE novels SET hidden = :hidden WHERE _id = :id;
+
+-- 普通书架的取数口径：hidden = 0 让「新增展示点」默认安全。
+updateMetadata:
+UPDATE novels SET title = :title, author = :author, cover_path = :coverPath, metadata_status = :metadataStatus WHERE _id = :novelId;
+
+updateMetadataStatus:
+UPDATE novels SET metadata_status = :metadataStatus WHERE _id = :novelId;
+
+addReadingTime:
+UPDATE novels SET total_reading_time = total_reading_time + :deltaMs WHERE _id = :novelId;
+
+deleteNovel:
+DELETE FROM novels
+WHERE _id = :novelId;
+
+deleteAllNovels:
+DELETE FROM novels;

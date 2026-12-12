@@ -1,0 +1,141 @@
+package eu.kanade.tachiyomi.ui.reader.loader
+
+import android.content.Context
+import eu.kanade.tachiyomi.source.Source
+import eu.kanade.tachiyomi.source.online.HttpSource
+import eu.kanade.tachiyomi.source.remote.RemoteMangaSource
+import eu.kanade.tachiyomi.source.remote.YacReaderRemoteComicPageSource
+import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
+import kotlinx.coroutines.CancellationException
+import logcat.LogPriority
+import mihon.core.archive.archiveReader
+import mihon.core.archive.epubReader
+import tachiyomi.core.common.i18n.stringResource
+import tachiyomi.core.common.util.lang.withIOContext
+import tachiyomi.core.common.util.system.logcat
+import tachiyomi.domain.manga.model.Manga
+import tachiyomi.domain.source.model.StubSource
+import tachiyomi.i18n.MR
+import tachiyomi.source.local.LocalSource
+import tachiyomi.source.local.io.Format
+import uy.kohesive.injekt.Injekt
+import uy.kohesive.injekt.api.get
+
+/**
+ * Loader used to retrieve the [PageLoader] for a given chapter.
+ */
+class ChapterLoader(
+    private val context: Context,
+    private val manga: Manga,
+    private val source: Source,
+) {
+
+    /**
+     * Assigns the chapter's page loader and loads the its pages. Returns immediately if the chapter
+     * is already loaded.
+     */
+    suspend fun loadChapter(chapter: ReaderChapter) {
+        if (chapterIsReady(chapter)) {
+            return
+        }
+
+        chapter.state = ReaderChapter.State.Loading
+        withIOContext {
+            logcat { "Loading pages for ${chapter.chapter.name}" }
+            try {
+                val loader = getPageLoader(chapter)
+                chapter.pageLoader = loader
+
+                val pages = loader.getPages()
+                    .onEach { it.chapter = chapter }
+
+                if (pages.isEmpty()) {
+                    throw Exception(context.stringResource(MR.strings.page_list_empty_error))
+                }
+
+                // If the chapter is partially read, set the starting page to the last the user read
+                // otherwise use the requested page.
+                if (!chapter.chapter.read) {
+                    chapter.requestedPage = chapter.chapter.last_page_read
+                }
+
+                chapter.state = ReaderChapter.State.Loaded(pages)
+            } catch (e: Throwable) {
+                // 加载失败 = 不留下活的 loader。
+                // 上面已经把 loader 赋给了 chapter.pageLoader，但只要这儿抛出去，调用方
+                // （ReaderViewModel.init 的 catch 只设 initError）就不会创建 ViewerChapters，
+                // 该 chapter 从未被 ref() 过 → 永远不会 unref() → recycle() 永不被调用：
+                //   · RemotePageLoader 的进度轮询协程会永久存活到进程结束（每 800ms 醒一次）；
+                //   · ArchivePageLoader / EpubPageLoader 会一直持着已打开的归档/EPUB 句柄。
+                // 因此这里主动回收并清空引用（recycle 是幂等的，重复回收无副作用）。
+                chapter.recycleFailedPageLoader()
+                chapter.state = ReaderChapter.State.Error(e)
+                throw e
+            }
+        }
+    }
+
+    /**
+     * Checks [chapter] to be loaded based on present pages and loader in addition to state.
+     */
+    private fun chapterIsReady(chapter: ReaderChapter): Boolean {
+        return chapter.state is ReaderChapter.State.Loaded && chapter.pageLoader != null
+    }
+
+    /**
+     * Returns the page loader to use for this [chapter].
+     */
+    private fun getPageLoader(chapter: ReaderChapter): PageLoader {
+        return when {
+            source is LocalSource -> source.getFormat(chapter.chapter).let { format ->
+                when (format) {
+                    is Format.Directory -> DirectoryPageLoader(format.file)
+                    is Format.Archive -> ArchivePageLoader(format.file.archiveReader(context))
+                    is Format.ArchiveSubdir -> ArchivePageLoader(format.file.archiveReader(context), format.subdir)
+                    is Format.Epub -> EpubPageLoader(format.file.epubReader(context))
+                }
+            }
+            source is RemoteMangaSource -> RemotePageLoader(
+                chapter = chapter,
+                source = YacReaderRemoteComicPageSource(
+                    mangaUrl = manga.url,
+                    chapterUrl = chapter.chapter.url,
+                    api = Injekt.get(),
+                    conn = Injekt.get(),
+                    serverStore = Injekt.get(),
+                    indexDb = Injekt.get(),
+                ),
+            )
+            source is HttpSource -> HttpPageLoader(chapter, source)
+            source is StubSource -> error(context.stringResource(MR.strings.source_not_installed, source.toString()))
+            else -> error(context.stringResource(MR.strings.loader_not_implemented_error))
+        }
+    }
+}
+
+/**
+ * 章节加载失败后的统一清理：回收 [ReaderChapter.pageLoader] 并清空引用。
+ *
+ * 为什么必须做：`loadChapter` 是先把 loader 赋给 `chapter.pageLoader` 再 `getPages()` 的。
+ * 只要 `getPages()`/空页判断抛异常，调用方 `ReaderViewModel.init()` 的 catch 只写 `initError`，
+ * `ViewerChapters` 不会创建 → 该 chapter 从未 `ref()` 过 → 永远不会 `unref()` →
+ * `ReaderChapter.unref()` 里的 `pageLoader?.recycle()` 永远不会执行。结果是：
+ * - [RemotePageLoader] 的进度轮询协程（每 [RemotePageLoader] 的 800ms 循环）存活到进程结束；
+ * - [ArchivePageLoader] / [EpubPageLoader] 一直持着已打开的归档 / EPUB 句柄。
+ *
+ * 幂等：`PageLoader.recycle()` 自身幂等（各实现只是关流 / 取消已取消的 scope），
+ * 正常路径下 `unref()` 再回收一次也不会重复副作用。
+ *
+ * internal + 非 inline 是为了让 JVM 单测可以直接覆盖这条错误路径（不依赖 Android 运行时）。
+ */
+internal fun ReaderChapter.recycleFailedPageLoader() {
+    try {
+        pageLoader?.recycle()
+    } catch (e: Throwable) {
+        if (e is CancellationException) throw e
+        // 回收失败绝不能再让 loadChapter 的原始异常被掩盖：只记录，继续向外抛原始异常。
+        logcat(LogPriority.WARN, e) { "Failed to recycle page loader of chapter '${chapter.name}'" }
+    } finally {
+        pageLoader = null
+    }
+}

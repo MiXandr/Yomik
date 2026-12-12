@@ -1,0 +1,104 @@
+CREATE TABLE categories(
+    _id INTEGER NOT NULL PRIMARY KEY,
+    name TEXT NOT NULL,
+    sort INTEGER NOT NULL,
+    flags INTEGER NOT NULL,
+    -- 分类归属：0 = 漫画，1 = 小说。升级前的既有分类全部落 0（漫画），零数据丢失。
+    kind INTEGER NOT NULL DEFAULT 0
+);
+
+-- Insert system category
+INSERT OR IGNORE INTO categories(_id, name, sort, flags) VALUES (0, "", -1, 0);
+-- 隐藏空间是「系统分类」：名字留空，由 UI 按 id 本地化显示（与默认分类同一套做法）。
+-- 小说/漫画各一个，靠 kind + 独立关联表物理隔离，绝不可能混入对方的书。
+INSERT OR IGNORE INTO categories(_id, name, sort, flags, kind) VALUES (-10, '', 1073741824, 0, 0);
+INSERT OR IGNORE INTO categories(_id, name, sort, flags, kind) VALUES (-20, '', 1073741825, 0, 1);
+-- Disallow deletion of default category
+CREATE TRIGGER IF NOT EXISTS system_category_delete_trigger BEFORE DELETE
+ON categories
+BEGIN SELECT CASE
+    WHEN old._id <= 0 THEN
+        RAISE(ABORT, "System category can't be deleted")
+    END;
+END;
+-- 系统分类（默认分类 / 两个隐藏空间）不允许重命名：需求要求隐藏空间不可删除、不可重命名。
+CREATE TRIGGER IF NOT EXISTS system_category_rename_trigger BEFORE UPDATE OF name
+ON categories
+BEGIN SELECT CASE
+    WHEN old._id <= 0 AND old.name != new.name THEN
+        RAISE(ABORT, "System category can't be renamed")
+    END;
+END;
+
+getCategory:
+SELECT *
+FROM categories
+WHERE _id = :id
+LIMIT 1;
+
+getCategories:
+SELECT
+_id AS id,
+name,
+sort AS `order`,
+flags,
+kind
+FROM categories
+ORDER BY sort;
+
+getCategoriesByKind:
+SELECT
+_id AS id,
+name,
+sort AS `order`,
+flags,
+kind
+FROM categories
+WHERE kind = :kind
+ORDER BY sort;
+
+getCategoriesByMangaId:
+SELECT
+C._id AS id,
+C.name,
+C.sort AS `order`,
+C.flags,
+C.kind
+FROM categories C
+JOIN mangas_categories MC
+ON C._id = MC.category_id
+WHERE MC.manga_id = :mangaId;
+
+insert:
+INSERT INTO categories(name, sort, flags, kind)
+VALUES (:name, :order, :flags, :kind);
+
+-- 插入系统分类（显式指定主键 id），幂等。
+-- 只用于隐藏空间这类「软件自带、id 固定」的系统分类：`OR IGNORE` 保证重复启动
+-- 不会创建多份，也不会覆盖已存在的行。用户分类仍走上面的 `insert`（自增主键）。
+insertSystemCategory:
+INSERT OR IGNORE INTO categories(_id, name, sort, flags, kind)
+VALUES (:id, :name, :order, :flags, :kind);
+
+delete:
+DELETE FROM categories
+WHERE _id = :categoryId;
+
+updateName:
+UPDATE categories
+SET name = :name
+WHERE _id = :categoryId;
+
+updateOrder:
+UPDATE categories
+SET sort = :order
+WHERE _id = :categoryId;
+
+updateFlags:
+UPDATE categories
+SET flags = :flags
+WHERE _id = :categoryId;
+
+updateAllFlags:
+UPDATE categories SET
+flags = coalesce(:flags, flags);

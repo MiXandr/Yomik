@@ -1,0 +1,59 @@
+-- 迁移 18：书架删除分离 + 小说/漫画分类分离 + 隐藏空间（schema 18）
+--
+-- 安全约束（逐条对应需求第六部分）：
+--  1. 只做「加列 / 建表 / INSERT OR IGNORE」，没有任何 DELETE 或 DROP；
+--  2. 不得清空原有书籍数据：mangas / chapters / novels / novel_chapters 一行不动；
+--  3. 不得丢失原有分类：categories 既有行只多一个 kind 列，且默认 0（漫画），
+--     原分类与 mangas_categories 关联行原样保留；
+--  4. 不得丢失阅读进度：novels.on_shelf 默认 1，所有旧书立即照常出现在书架；
+--  5. 不得因升级造成重复导入：本次迁移不碰扫描指纹/relative_path/url，扫描器行为不变；
+--  6. 旧版本数据平滑迁移：全部语句幂等（IF NOT EXISTS / OR IGNORE / 默认值回填）。
+--
+-- 幂等性（P0-3c）：SQLite 没有 `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`，裸 ALTER 在重跑时
+-- 会报 "duplicate column name"。因此「加列」改为查 `pragma_table_info` 后条件执行：
+--   INSERT ... SELECT ... WHERE NOT EXISTS (SELECT 1 FROM pragma_table_info('t') WHERE name='c')
+-- 这需要 SQLite 3.16+（bundled driver 远高于此）。重跑迁移不再报错，也不会把默认值写错——
+-- 与 ALTER 语义一致：新列在旧行上取 DEFAULT 值。
+
+-- --- 1. 分类归属：小说分类与漫画分类分离 -------------------------------
+-- 升级前的分类全部属于漫画（此前小说没有分类能力），因此默认 0 即正确归属。
+--
+-- P0-3c 幂等化说明：SQLite 不支持 `ADD COLUMN IF NOT EXISTS`，而生成的 migrate() 是顺序
+-- `execute`，重跑本文件会因 "duplicate column name: kind" 失败且无法重试。幂等保护由
+-- `DatabaseMigrations` 在驱动创建时以 `AfterVersion` 回调 + 事务实现：
+-- 它先查 `pragma_table_info` 判断列是否已存在，再在一个事务里执行缺的 DDL；
+-- 本文件保持「标准 schema 18 快照」语义，供全新安装与测试对照。
+ALTER TABLE categories ADD COLUMN kind INTEGER NOT NULL DEFAULT 0;
+
+-- --- 2. 系统分类：漫画隐藏空间 / 小说隐藏空间 -------------------------
+-- 用 id <= 0 复用既有的系统分类删除保护（system_category_delete_trigger），
+-- 使隐藏空间天生「不可被普通分类管理删除」。名字留空，由 UI 本地化显示。
+INSERT OR IGNORE INTO categories(_id, name, sort, flags, kind) VALUES (-10, '', 1073741824, 0, 0);
+INSERT OR IGNORE INTO categories(_id, name, sort, flags, kind) VALUES (-20, '', 1073741825, 0, 1);
+
+-- 系统分类不可重命名（默认分类 / 两个隐藏空间）。
+CREATE TRIGGER IF NOT EXISTS system_category_rename_trigger BEFORE UPDATE OF name
+ON categories
+BEGIN SELECT CASE
+    WHEN old._id <= 0 AND old.name != new.name THEN
+        RAISE(ABORT, "System category can't be renamed")
+    END;
+END;
+
+-- --- 3. 小说分类关联表（与 mangas_categories 物理独立）-----------------
+CREATE TABLE IF NOT EXISTS novels_categories(
+    _id INTEGER NOT NULL PRIMARY KEY,
+    novel_id INTEGER NOT NULL,
+    category_id INTEGER NOT NULL,
+    FOREIGN KEY(category_id) REFERENCES categories (_id)
+    ON DELETE CASCADE,
+    FOREIGN KEY(novel_id) REFERENCES novels (_id)
+    ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_novels_categories_novel_id ON novels_categories(novel_id);
+CREATE INDEX IF NOT EXISTS idx_novels_categories_category_id ON novels_categories(category_id);
+
+-- --- 4. 小说「是否在书架」---------------------------------------------
+-- 默认 1：升级后所有既有小说立即仍显示在书架（不丢书、不改阅读进度）。
+ALTER TABLE novels ADD COLUMN on_shelf INTEGER NOT NULL DEFAULT 1;

@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    P2-26：FileProvider 的暴露范围。
+
+    旧实现有两条过宽的映射：
+      * `<root-path name="ext_storage" path="/storage/" />` —— 把整个共享存储暴露给
+        FileProvider，等于给出一个"任意文件读取"原语：任何拿到一次临时授权的接收方
+        都能用构造出来的 content://<appId>.provider/ext_storage/... 读到共享存储上的
+        任意文件（包括其他应用写在 /sdcard 下的数据）。
+      * `<external-path name="ext" path="." />` —— 同样覆盖整个主外部存储根目录。
+
+    下面只保留代码里**真正**会走 FileProvider 的目录。逐条对照全部
+    `File.getUriCompat(context)` 调用点（全仓共 7 处，无其它 FileProvider 使用）：
+
+    1) cache-path "." —— 需要
+       * CrashLogUtil.dumpLogs()      → createFileInCacheDir("mihon_crash_logs.txt")
+       * LibraryUpdateJob.writeErrorFile() → createFileInCacheDir("mihon_update_errors.txt")
+       * BackupRestorer.writeErrorLog()    → createFileInCacheDir("mihon_restore_error.txt")
+       * ExtensionInstaller          → File(cacheDir, "extension_<pkg>.apk")
+       * ImageSaver（Location.Cache）  → Context.cacheImageDir（漫画页图片分享）
+
+    2) external-cache-path "." —— 需要
+       * NewUpdateScreenModel.installUpdate() → AppUpdateDownloadJob.updateApk()
+         即 File(context.externalCacheDir, "update.apk")
+
+    3) external-path "Pictures" —— 需要（仅 Android 10 以下）
+       * ImageSaver 在 SDK < Q 时把图片写进
+         Environment.getExternalStoragePublicDirectory(DIRECTORY_PICTURES)，
+         随后**直接**返回 destFile.getUriCompat(context)。
+         用 `external-path path="Pictures"` 而不是硬编码 `/storage/emulated/0/Pictures`，
+         可以自动跟随设备的主外部存储卷。
+         注意 Location 只有 Pictures / Cache 两种，Cache 走 (1)，所以这里只需 Pictures。
+
+    已删除：`root-path "/storage/"`（危险）、`external-path "."`（等于整个主外部存储）、
+    `external-files-path "."`（应用外部私有 files 目录，当前没有任何 getUriCompat
+    调用点使用它；CoverCache / DiskUtil 拿到的是 File 对象，不生成 content URI）。
+
+    保留 ext_cache_files 与 ext_files 之外的任何"宽"映射都会重新放大攻击面；
+    如果将来新增分享目录，请在这里**逐目录**添加，不要退回 "." 或 "/storage/"。
+-->
+<paths>
+    <!-- 应用内部缓存：崩溃日志、更新/恢复错误日志、扩展 APK、分享用的漫画页图片 -->
+    <cache-path
+        name="cache_files"
+        path="." />
+
+    <!-- 应用外部缓存：下载完成后用于安装的 update.apk -->
+    <external-cache-path
+        name="ext_cache_files"
+        path="." />
+
+    <!-- 仅 Android 10 以下：ImageSaver 写入的公开 Pictures 目录 -->
+    <external-path
+        name="ext_pictures"
+        path="Pictures" />
+</paths>

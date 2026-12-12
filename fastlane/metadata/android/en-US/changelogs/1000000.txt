@@ -1,0 +1,7 @@
+Yomik 1.0.0 - first release.
+
+* New Yomik branding, icon and launch screen.
+* Novels (.txt/.epub) and comics (folders and archives) in one library.
+* Server manga: read comics from a YACReader-compatible HTTP API server.
+* Optional: hide the Server manga entry from the navigation bar.
+* Removed the in-app updater.

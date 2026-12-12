@@ -1,0 +1,64 @@
+--
+-- 隐藏空间专用取数（与 libraryView 同形，但反过来只取 hidden = 1 的书）。
+--
+-- ## 为什么必须有这条查询
+--
+-- `libraryView` 的 WHERE 是 `M.favorite = 1 AND M.hidden = 0`：隐藏空间隔离被放在**视图层**，
+-- 于是所有走视图的消费点（书架、搜索、通知、小组件）默认安全。
+--
+-- 但这带来一个对称的副作用：**隐藏空间自己的书架也读不到这些书**。隐藏空间界面此前用
+-- `data.favorites.filter { -10 in it.categories }` 取数，而 `data.favorites` 来自视图 →
+-- 该列表里永远没有 hidden 的书 → 隐藏空间永远显示「书架为空」，用户把书放进去之后
+-- 再也无法在界面上看到它、更无法把它移回普通书架（"有房间、没有门"的最后一层）。
+--
+-- 因此这里提供一条**只取隐藏书**的查询。它与 `libraryView` 的 JOIN 结构逐字一致，
+-- 只把 `hidden = 0` 改成 `hidden = 1`，因此能用同一个 `MangaMapper::mapLibraryManga`
+-- 映射成相同的 `LibraryManga`。
+--
+-- ## 维护约束（重要）
+--
+-- 这是 `libraryView.sq` 的**镜像**：若将来给 `libraryView` 增加/修改 JOIN 或聚合列
+-- （例如新增加载/下载统计列），**必须同步修改这里**，否则隐藏空间书架会缺列或列序错位
+-- （列序错位会直接编译失败，缺列则会静默显示错误数据）。
+--
+-- 为什么不用「把视图的 WHERE 拆成两张视图」的做法：视图定义属于 schema，改动它需要对
+-- **既有安装**新增一次迁移（并正确推进 user_version），迁移失败会让整个书架不可用。
+-- 新增一条纯 SELECT 查询不改变任何 DDL，对已有数据库立即生效、零迁移风险。
+
+hiddenLibrary:
+SELECT
+    M.*,
+    coalesce(C.total, 0) AS totalCount,
+    coalesce(C.readCount, 0) AS readCount,
+    coalesce(C.latestUpload, 0) AS latestUpload,
+    coalesce(C.fetchedAt, 0) AS chapterFetchedAt,
+    coalesce(C.lastRead, 0) AS lastRead,
+    coalesce(C.bookmarkCount, 0) AS bookmarkCount,
+    coalesce(MC.categories, '0') AS categories
+FROM mangas M
+LEFT JOIN (
+    SELECT
+        chapters.manga_id,
+        count(*) AS total,
+        sum(read) AS readCount,
+        coalesce(max(chapters.date_upload), 0) AS latestUpload,
+        coalesce(max(history.last_read), 0) AS lastRead,
+        coalesce(max(chapters.date_fetch), 0) AS fetchedAt,
+        sum(chapters.bookmark) AS bookmarkCount
+    FROM chapters
+    LEFT JOIN excluded_scanlators
+    ON chapters.manga_id = excluded_scanlators.manga_id
+    AND chapters.scanlator = excluded_scanlators.scanlator
+    LEFT JOIN history
+    ON chapters._id = history.chapter_id
+    WHERE excluded_scanlators.scanlator IS NULL
+    GROUP BY chapters.manga_id
+) AS C
+ON M._id = C.manga_id
+LEFT JOIN (
+    SELECT manga_id, group_concat(category_id) AS categories
+    FROM mangas_categories
+    GROUP BY manga_id
+) AS MC
+ON MC.manga_id = M._id
+WHERE M.favorite = 1 AND M.hidden = 1;

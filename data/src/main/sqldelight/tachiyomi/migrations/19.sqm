@@ -1,0 +1,104 @@
+-- 迁移 19：隐藏空间从「分类魔法 id」升级为实体字段（P0-1 第二级）
+--
+-- 为什么需要这一步：隐藏空间此前只是 categories 里的 -10 / -20 两个分类 + 关联表，
+-- 因此**每一个展示点都必须自己记得去过滤**。搜索、更新通知、桌面小组件三处都漏过，
+-- 属于同一类结构性缺陷。把归属落成 `novels.hidden` / `mangas.hidden` 之后，
+-- 普通查询带上 `hidden = 0` 就默认安全（漏写 = 少显示，而不是漏隐藏）。
+--
+-- 安全约束（与需求 3「保护现有用户数据」一致）：
+--  1. 只加列、建索引、回填；没有 DELETE / DROP / 清表；
+--  2. 回填只把**当前已在隐藏空间分类里**的行置 1，其余保持默认 0 —— 不改变任何既有展示；
+--  3. 原有分类关联（mangas_categories / novels_categories 里的 -10 / -20 行）**原样保留**，
+--     字段只是它的物化视图，双向同步由 HiddenSpaceMembership 负责；
+--  4. 两处 ALTER 的幂等性由 `DatabaseMigrations` 的 pragma 探测 + 事务保证（历史 .sqm 的裸
+--     ALTER 在重跑时会报 duplicate column，迁移 19 不再叠加这个问题）。
+
+ALTER TABLE mangas ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE novels ADD COLUMN hidden INTEGER NOT NULL DEFAULT 0;
+
+-- 普通书架/搜索的过滤列，带上部分索引避免全表扫描。
+CREATE INDEX IF NOT EXISTS idx_mangas_hidden ON mangas(hidden) WHERE hidden = 1;
+CREATE INDEX IF NOT EXISTS idx_novels_hidden ON novels(hidden) WHERE hidden = 1;
+
+-- --- 回填：与既有隐藏空间分类关联对齐 -----------------------------------
+-- 只更新确实存在于关联表里的行；未命中的行保持 0。
+UPDATE mangas
+SET hidden = 1
+WHERE _id IN (SELECT manga_id FROM mangas_categories WHERE category_id = -10);
+
+UPDATE novels
+SET hidden = 1
+WHERE _id IN (SELECT novel_id FROM novels_categories WHERE category_id = -20);
+
+-- --- 重建受影响的视图 ---------------------------------------------------
+-- 视图定义已内置 `hidden = 0` 过滤，但**已存在的数据库里视图仍是旧定义**：视图不会因为
+-- 底层表加列而自动更新，必须显式重建。不重建的后果很直接——字段加上了、过滤却没生效。
+-- 重建顺序：先 DROP 再 CREATE（SQLite 无 CREATE OR REPLACE VIEW）。视图不持有数据，
+-- 重建不影响任何用户数据。
+DROP VIEW IF EXISTS libraryView;
+CREATE VIEW libraryView AS
+SELECT
+    M.*,
+    coalesce(C.total, 0) AS totalCount,
+    coalesce(C.readCount, 0) AS readCount,
+    coalesce(C.latestUpload, 0) AS latestUpload,
+    coalesce(C.fetchedAt, 0) AS chapterFetchedAt,
+    coalesce(C.lastRead, 0) AS lastRead,
+    coalesce(C.bookmarkCount, 0) AS bookmarkCount,
+    coalesce(MC.categories, '0') AS categories
+FROM mangas M
+LEFT JOIN (
+    SELECT
+        chapters.manga_id,
+        count(*) AS total,
+        sum(read) AS readCount,
+        coalesce(max(chapters.date_upload), 0) AS latestUpload,
+        coalesce(max(history.last_read), 0) AS lastRead,
+        coalesce(max(chapters.date_fetch), 0) AS fetchedAt,
+        sum(chapters.bookmark) AS bookmarkCount
+    FROM chapters
+    LEFT JOIN excluded_scanlators
+    ON chapters.manga_id = excluded_scanlators.manga_id
+    AND chapters.scanlator = excluded_scanlators.scanlator
+    LEFT JOIN history
+    ON chapters._id = history.chapter_id
+    WHERE excluded_scanlators.scanlator IS NULL
+    GROUP BY chapters.manga_id
+) AS C
+ON M._id = C.manga_id
+LEFT JOIN (
+    SELECT manga_id, group_concat(category_id) AS categories
+    FROM mangas_categories
+    GROUP BY manga_id
+) AS MC
+ON MC.manga_id = M._id
+WHERE M.favorite = 1 AND M.hidden = 0;
+
+DROP VIEW IF EXISTS updatesView;
+CREATE VIEW updatesView AS
+SELECT
+    mangas._id AS mangaId,
+    mangas.title AS mangaTitle,
+    chapters._id AS chapterId,
+    chapters.name AS chapterName,
+    chapters.scanlator,
+    chapters.url AS chapterUrl,
+    chapters.read,
+    chapters.bookmark,
+    chapters.last_page_read,
+    mangas.source,
+    mangas.favorite,
+    mangas.thumbnail_url AS thumbnailUrl,
+    mangas.cover_last_modified AS coverLastModified,
+    chapters.date_upload AS dateUpload,
+    chapters.date_fetch AS datefetch,
+    excluded_scanlators.scanlator AS excludedScanlator
+FROM mangas JOIN chapters
+ON mangas._id = chapters.manga_id
+LEFT JOIN excluded_scanlators
+ON mangas._id = excluded_scanlators.manga_id
+AND chapters.scanlator = excluded_scanlators.scanlator
+WHERE favorite = 1
+AND mangas.hidden = 0
+AND date_fetch > date_added
+ORDER BY date_fetch DESC;

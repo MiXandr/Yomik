@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Network security policy (P0-6 hardening, corrected 2026-11-29).
+
+  Kept from the P0-6 hardening (this is the part that actually mitigated MITM risk):
+   - `base-config` no longer trusts **user-installed CAs** — a malicious or compromised local proxy
+     can therefore no longer read release-build traffic (extension repositories, trackers, the
+     remote-comic server).
+   - user CAs are trusted in **debug** builds only (`debug-overrides`), so developers can still use
+     mitmproxy without weakening release builds.
+
+  **Cleartext is permitted again for all hosts (fixed 2026-11-29).**
+
+  The P0-6 revision also set `base-config cleartextTrafficPermitted="false"` and claimed the
+  "LAN-only" intent was preserved by "an app-side guard for LAN IPs". **That guard never existed and
+  cannot exist**: the Network Security Config is enforced by the platform inside the socket layer
+  (`NetworkSecurityPolicy.isCleartextTrafficPermitted`), *before* any OkHttp or app code runs, and
+  Android has no CIDR matching — a user-configured `host:port` (192.168.x.y, 10.x, a Tailscale 100.x
+  address, a DDNS name) can never be whitelisted dynamically.
+
+  Measured consequence of that misconfiguration (emulator, 2026-11-29): **every** request from the
+  computer-manga stack failed with
+  `java.net.UnknownServiceException: CLEARTEXT communication to <host> not permitted by network
+  security policy`, so the phone could never reach the YACReader desktop server at all — the whole
+  product feature was dead, and the UI only reported a vague "network error".
+
+  The self-hosted YACReader `/v2` server is plain HTTP only (no TLS support), so cleartext to it is
+  required by design. `base-config` therefore permits cleartext, matching the upstream default this
+  fork is based on. The loopback / `.local` entries below are now subsumed by the permissive base
+  config but are kept for documentation value.
+-->
+<network-security-config xmlns:tools="http://schemas.android.com/tools">
+    <base-config
+        cleartextTrafficPermitted="true"
+        tools:ignore="InsecureBaseConfiguration">
+        <trust-anchors>
+            <certificates src="system" />
+        </trust-anchors>
+    </base-config>
+
+    <!-- Loopback: the remote-comic server is frequently reached through adb reverse / local mock. -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">localhost</domain>
+        <domain includeSubdomains="false">127.0.0.1</domain>
+        <domain includeSubdomains="false">::1</domain>
+    </domain-config>
+
+    <!-- Private mDNS names commonly used for LAN servers. -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">local</domain>
+    </domain-config>
+
+    <!-- Debug-only: trust user CAs so an intercepting proxy can be used during development. -->
+    <debug-overrides>
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates
+                src="user"
+                tools:ignore="AcceptsUserCertificates" />
+        </trust-anchors>
+    </debug-overrides>
+</network-security-config>

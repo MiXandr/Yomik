@@ -1,0 +1,33 @@
+Yomik is a reader for the books you already own.
+
+It does not host content and it does not ship a catalogue. You point it at your own folders,
+files or server, and it gives you a fast, clean reader for them.
+
+NOVELS
+* Reads .txt and .epub files from a folder you choose.
+* Table of contents, chapter navigation, reading progress and bookmarks.
+* Typography controls: font, size, line spacing, paragraph spacing, margins and themes.
+* Built-in text-to-speech.
+
+COMICS
+* Local comics from folders and archives (.cbz, .zip, .cb7, .rar, .7z).
+* Paged left-to-right, right-to-left, vertical, and continuous webtoon reading modes.
+* Cover handling, categories and sorting.
+
+SERVER MANGA
+* Browse and read comics that live on a server exposing a YACReader-compatible HTTP API -
+  a NAS, a home server, a PC, or any remote host.
+* LAN and remote address slots with automatic fallback.
+* Cache-first index, so the library opens instantly and syncs in the background.
+
+LIBRARY AND INTERFACE
+* One local reading root shared by novels and comics.
+* Categories, filters, sorting and a reading dashboard with statistics.
+* Tracking integrations: MangaBaka, MyAnimeList, AniList, Kitsu, MangaUpdates, Shikimori,
+  Bangumi and Hikka.
+* Light, dark and AMOLED themes, with Material You dynamic colour on Android 12+.
+* Tablet layout with a navigation rail.
+* Local and cloud backups.
+
+The developers of this application have no affiliation with any content provider. The
+application hosts no content and ships no content catalogue.

@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    快捷方式图标「继续阅读」。
+
+    外观与既有的 sc_*.xml 快捷方式图标完全一致：同样是 adaptive-icon（黑底 + accent_blue
+    前景 + 相同 viewport/translate），因此长按菜单里三个新入口与图标风格统一，不会出现
+    "一个圆角方块、另一个是裸矢量图"的混搭。
+    前景图形沿用 Material 的 replay/undo 语义（继续上一次），与「继续阅读」含义一致。
+-->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@drawable/sc_continue_reading_48dp">
+    <background android:drawable="@color/icon_background" />
+    <foreground>
+        <vector
+            android:width="120dp"
+            android:height="120dp"
+            android:viewportWidth="56.0"
+            android:viewportHeight="56.0">
+            <group
+                android:translateX="16"
+                android:translateY="16">
+                <path
+                    android:fillColor="@color/accent_blue"
+                    android:pathData="M13,3c-4.97,0 -9,4.03 -9,9L1,12l3.89,3.89 0.07,0.14L9,12L6,12c0,-3.87 3.13,-7 7,-7s7,3.13 7,7 -3.13,7 -7,7c-1.93,0 -3.68,-0.79 -4.94,-2.06l-1.42,1.42C8.27,19.99 10.51,21 13,21c4.97,0 9,-4.03 9,-9s-4.03,-9 -9,-9zM12,8v5l4.28,2.54 0.72,-1.21 -3.5,-2.08L13.5,8L12,8z" />
+            </group>
+        </vector>
+    </foreground>
+</adaptive-icon>

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+      `splash` is defined by the app module (values/ + values-night/) because only the app
+      module owns the launch theme. It used to be duplicated here, which meant the value that
+      won depended on resource merge order instead of on the theme qualifier.
+    -->
+
+    <!-- Default Theme -->
+    <color name="divider_default">@color/md_white_1000_12</color>
+</resources>

@@ -1,0 +1,351 @@
+import eu.kanade.tachiyomi.source.model.UpdateStrategy;
+import kotlin.Boolean;
+import kotlin.String;
+import kotlin.collections.List;
+import kotlinx.serialization.json.JsonObject;
+
+CREATE TABLE mangas(
+    _id INTEGER NOT NULL PRIMARY KEY,
+    source INTEGER NOT NULL,
+    url TEXT NOT NULL,
+    artist TEXT,
+    author TEXT,
+    description TEXT,
+    genre TEXT AS List<String>,
+    title TEXT NOT NULL,
+    status INTEGER NOT NULL,
+    thumbnail_url TEXT,
+    favorite INTEGER AS Boolean NOT NULL,
+    last_update INTEGER,
+    next_update INTEGER,
+    initialized INTEGER AS Boolean NOT NULL,
+    viewer INTEGER NOT NULL,
+    chapter_flags INTEGER NOT NULL,
+    cover_last_modified INTEGER NOT NULL,
+    date_added INTEGER NOT NULL,
+    update_strategy INTEGER AS UpdateStrategy NOT NULL DEFAULT 0,
+    calculate_interval INTEGER DEFAULT 0 NOT NULL,
+    last_modified_at INTEGER NOT NULL DEFAULT 0,
+    favorite_modified_at INTEGER,
+    version INTEGER NOT NULL DEFAULT 0,
+    is_syncing INTEGER NOT NULL DEFAULT 0,
+    notes TEXT NOT NULL DEFAULT "",
+    memo BLOB AS JsonObject NOT NULL DEFAULT '{}',
+    -- P0-1（第二级）：隐藏空间归属的**字段化**表达。
+    --
+    -- 以前隐藏空间只是 categories 里的一个魔法 id（-10/-20）+ 关联表，任何新增展示点都必须
+    -- 「记得」去接 GetHiddenSpaceIds，漏接就泄露（搜索/通知/小组件三处都漏过）。
+    -- 现在归属直接挂在实体行上：普通查询只要带上 `hidden = 0` 就默认安全，
+    -- 漏写最多是"少显示"而不是"漏隐藏"。
+    --
+    -- 与分类的关系：分类关联仍保留（隐藏空间分类 -10/-20 的关联行继续维护），
+    -- 本字段是它的物化视图，双向由 HiddenSpaceMembership 同步，读取侧只信本字段。
+    hidden INTEGER AS Boolean NOT NULL DEFAULT 0
+);
+
+CREATE INDEX library_favorite_index ON mangas(favorite) WHERE favorite = 1;
+CREATE INDEX mangas_url_index ON mangas(url);
+CREATE INDEX idx_mangas_source ON mangas(source);
+
+CREATE TRIGGER update_last_favorited_at_mangas
+AFTER UPDATE OF favorite ON mangas
+BEGIN
+  UPDATE mangas
+  SET favorite_modified_at = strftime('%s', 'now')
+  WHERE _id = new._id;
+END;
+
+CREATE TRIGGER update_last_modified_at_mangas
+AFTER UPDATE ON mangas
+FOR EACH ROW
+BEGIN
+  UPDATE mangas
+  SET last_modified_at = strftime('%s', 'now')
+  WHERE _id = new._id;
+END;
+
+CREATE TRIGGER update_manga_version AFTER UPDATE ON mangas
+BEGIN
+    UPDATE mangas SET version = version + 1
+    WHERE _id = new._id AND new.is_syncing = 0 AND (
+        new.url != old.url OR
+        new.description != old.description OR
+        new.favorite != old.favorite
+    );
+END;
+
+getMangaById:
+SELECT *
+FROM mangas
+WHERE _id = :id;
+
+-- TODO: this should ideally never really have more than 1 result
+getMangaByUrlAndSource:
+SELECT *
+FROM mangas
+WHERE url = :url
+AND source = :source
+LIMIT 1;
+
+getFavorites:
+SELECT *
+FROM mangas
+WHERE favorite = 1;
+
+getReadMangaNotInLibrary:
+SELECT *
+FROM mangas
+WHERE favorite = 0 AND _id IN (
+    SELECT DISTINCT chapters.manga_id
+    FROM chapters
+    WHERE read = 1 OR last_page_read != 0
+);
+
+getAllManga:
+SELECT *
+FROM mangas;
+
+getAllMangaSourceAndUrl:
+SELECT source, url
+FROM mangas;
+
+getMangasWithFavoriteTimestamp:
+SELECT *
+FROM mangas
+WHERE favorite_modified_at IS NOT NULL;
+
+getSourceIdWithFavoriteCount:
+SELECT
+source,
+count(*)
+FROM mangas
+WHERE favorite = 1
+GROUP BY source;
+
+getFavoriteBySourceId:
+SELECT *
+FROM mangas
+WHERE favorite = 1
+AND source = :sourceId;
+
+-- 全部记录（含非收藏）：单行本/深层条目即使 favorite=0 也能被扫描器巡检到并补齐/恢复收藏。
+getAllMangaBySource:
+SELECT *
+FROM mangas
+WHERE source = :sourceId;
+
+/**
+ * 同一路径被多少条记录引用（删除文件的引用保护，0.21.3.16）。
+ *
+ * `mangas.url` 是相对 `comic/` 的路径（本地源），理论上一条物理条目只对应一条记录；
+ * 但历史迁移、备份恢复与手工导入都造得出重复行。删文件前必须知道"还有没有别人在用
+ * 这个路径"，否则会把另一条记录的阅读进度一起废掉。
+ *
+ * 只看**同一个源**：同一路径在不同源下指向完全不同的东西，不能互相算作引用。
+ */
+countMangaByUrlAndSource:
+SELECT count(*)
+FROM mangas
+WHERE source = :sourceId
+AND url = :url;
+
+getDuplicateLibraryManga:
+WITH
+track_dupes AS (
+    SELECT DISTINCT S2.manga_id
+    FROM manga_sync S1
+    INNER JOIN manga_sync S2
+    ON S1.sync_id = S2.sync_id
+    AND S1.remote_id = S2.remote_id
+    AND S1.manga_id != S2.manga_id
+    WHERE S1.manga_id = :id
+),
+duplicates AS (
+    SELECT M.*
+    FROM mangas M
+    LEFT JOIN track_dupes D
+    ON D.manga_id = _id
+    WHERE favorite = 1
+    AND _id != :id
+    AND (lower(title) LIKE '%' || lower(:title) || '%' OR D.manga_id IS NOT NULL)
+),
+chapter_counts AS (
+    SELECT
+        M._id AS manga_id,
+        count(*) AS chapter_count
+    FROM duplicates M
+    JOIN chapters C
+    ON M._id = C.manga_id
+    LEFT JOIN excluded_scanlators ES
+    ON C.manga_id = ES.manga_id
+    AND C.scanlator = ES.scanlator
+    WHERE ES.scanlator IS NULL
+    GROUP BY M._id
+)
+SELECT
+    M.*,
+    coalesce(CC.chapter_count, 0) AS chapter_count
+FROM duplicates M
+LEFT JOIN chapter_counts CC
+ON M._id = CC.manga_id;
+
+getUpcomingManga:
+SELECT *
+FROM mangas
+WHERE next_update >= :startOfDay
+AND favorite = 1
+AND status IN :statuses
+AND (
+    -- includedEmpty being true expresses "don't care" state and bypasses the membership filter
+    :includedEmpty
+    OR EXISTS (
+        SELECT 1 FROM mangas_categories
+        WHERE mangas_categories.manga_id = mangas._id
+        AND COALESCE(mangas_categories.category_id, 0) IN :includedCategories
+    )
+    OR (0 IN :includedCategories AND NOT EXISTS (
+        SELECT 1 FROM mangas_categories WHERE mangas_categories.manga_id = mangas._id)
+    )
+)
+AND (
+    -- excludedEmpty being true expresses "don't care" state and bypasses the membership filter
+    :excludedEmpty
+    OR (
+        NOT EXISTS (
+            SELECT 1 FROM mangas_categories
+            WHERE mangas_categories.manga_id = mangas._id
+            AND COALESCE(mangas_categories.category_id, 0) IN :excludedCategories
+        )
+        AND (
+            0 NOT IN :excludedCategories
+            OR EXISTS (SELECT 1 FROM mangas_categories WHERE mangas_categories.manga_id = mangas._id)
+        )
+    )
+)
+ORDER BY next_update ASC;
+
+-- P0-1：隐藏空间归属（由分类关联同步；视图以本字段过滤，新增展示点默认安全）。
+setHidden:
+UPDATE mangas SET hidden = :hidden WHERE _id = :id;
+
+resetViewerFlags:
+UPDATE mangas
+SET viewer = 0;
+
+resetIsSyncing:
+UPDATE mangas
+SET is_syncing = 0
+WHERE is_syncing = 1;
+
+getSourceIdsWithNonLibraryManga:
+SELECT source, COUNT(*) AS manga_count
+FROM mangas
+WHERE favorite = 0
+GROUP BY source;
+
+deleteNonLibraryManga:
+DELETE FROM mangas
+WHERE favorite = 0
+AND source IN :sourceIds
+AND (
+    :keepReadManga = 0
+    OR _id NOT IN (
+        SELECT DISTINCT manga_id
+        FROM chapters
+        WHERE read = 1
+        OR last_page_read != 0
+    )
+);
+
+insertReturningId:
+INSERT INTO mangas(source, url, artist, author, description, genre, title, status, thumbnail_url, favorite, last_update, next_update, initialized, viewer, chapter_flags, cover_last_modified, date_added, update_strategy, calculate_interval, last_modified_at, version, notes, memo)
+VALUES (:source, :url, :artist, :author, :description, :genre, :title, :status, :thumbnailUrl, :favorite, :lastUpdate, :nextUpdate, :initialized, :viewerFlags, :chapterFlags, :coverLastModified, :dateAdded, :updateStrategy, :calculateInterval, 0, :version, :notes, :memo)
+RETURNING _id;
+
+/**
+ * 删除本地漫画目录中已不存在的记录（自动书架同步；同小说逻辑：文件删除后刷新即移除）。
+ * 只清理**一级条目**（url 不含 `/`）——扫描器只管理 `comic/` 一级目录/文件；
+ * 嵌套路径的漫画（如 `Ri/Volume1`，由本地漫画浏览器按需创建）不属于扫描器管辖，不被误删。
+ */
+deleteLocalMangaNotInUrls:
+DELETE FROM mangas
+WHERE source = :sourceId
+AND instr(url, '/') = 0
+AND url NOT IN :urls;
+
+/**
+ * 按给定 url 列表批量删除本地一级记录（url 不含 `/`）——与 deleteLocalMangaNotInUrls
+ * 语义互补：大书库超过 IN 参数安全上限时，先求 DB 现存一级 url 与磁盘快照的差集，
+ * 再分小批按本条执行（分批并集 == 全集，行为一致），规避长 `NOT IN :urls` 展开成
+ * 上千绑定参数、旧设备 SQLite 变量上限触发整条失败的问题。
+ */
+deleteLocalMangaByUrls:
+DELETE FROM mangas
+WHERE source = :sourceId
+AND instr(url, '/') = 0
+AND url IN :urls;
+
+update:
+UPDATE mangas SET
+    source = coalesce(:source, source),
+    url = coalesce(:url, url),
+    artist = coalesce(:artist, artist),
+    author = coalesce(:author, author),
+    description = coalesce(:description, description),
+    genre = coalesce(:genre, genre),
+    title = coalesce(:title, title),
+    status = coalesce(:status, status),
+    thumbnail_url = coalesce(:thumbnailUrl, thumbnail_url),
+    favorite = coalesce(:favorite, favorite),
+    last_update = coalesce(:lastUpdate, last_update),
+    next_update = coalesce(:nextUpdate, next_update),
+    initialized = coalesce(:initialized, initialized),
+    viewer = coalesce(:viewer, viewer),
+    chapter_flags = coalesce(:chapterFlags, chapter_flags),
+    cover_last_modified = coalesce(:coverLastModified, cover_last_modified),
+    date_added = coalesce(:dateAdded, date_added),
+    update_strategy = coalesce(:updateStrategy, update_strategy),
+    calculate_interval = coalesce(:calculateInterval, calculate_interval),
+    version = coalesce(:version, version),
+    is_syncing = coalesce(:isSyncing, is_syncing),
+    notes = coalesce(:notes, notes),
+    memo = coalesce(:memo, memo)
+WHERE _id = :mangaId;
+
+insertNetworkManga {
+    -- Insert the manga if it doesn't exist already
+    INSERT INTO mangas(
+        source, url, artist, author, description, genre, title, status, thumbnail_url, favorite,
+        last_update, next_update, initialized, viewer, chapter_flags, cover_last_modified, date_added,
+        update_strategy, calculate_interval, last_modified_at, version, memo
+    )
+    SELECT
+        :source, :url, :artist, :author, :description, :genre, :title, :status, :thumbnailUrl, :favorite,
+        :lastUpdate, :nextUpdate, :initialized, :viewerFlags, :chapterFlags, :coverLastModified, :dateAdded,
+        :updateStrategy, :calculateInterval, 0, :version, :memo
+    WHERE NOT EXISTS(SELECT 0 FROM mangas WHERE source = :source AND url = :url);
+
+    -- Update the relevant details if applicable and not favorite
+    UPDATE mangas
+    SET
+        title = CASE WHEN :updateTitle THEN :title ELSE title END,
+        thumbnail_url = CASE WHEN :updateCover THEN :thumbnailUrl ELSE thumbnail_url END,
+        author = CASE WHEN :updateDetails THEN :author ELSE author END,
+        artist = CASE WHEN :updateDetails THEN :artist ELSE artist END,
+        description = CASE WHEN :updateDetails THEN :description ELSE description END,
+        genre = CASE WHEN :updateDetails THEN :genre ELSE genre END,
+        status = CASE WHEN :updateDetails THEN :status ELSE status END,
+        update_strategy = CASE WHEN :updateDetails THEN :updateStrategy ELSE update_strategy END,
+        initialized = :updateDetails,
+        memo = :memo
+    WHERE source = :source
+    AND url = :url
+    AND favorite = 0;
+
+    -- Finally return the manga
+    SELECT *
+    FROM mangas
+    WHERE source = :source
+    AND url = :url
+    LIMIT 1;
+}

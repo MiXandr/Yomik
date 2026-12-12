@@ -1,0 +1,40 @@
+-- 迁移 21：漫画重复检测的追踪索引（P2-39）
+--
+-- ## 加了什么
+--
+-- `manga_sync(sync_id, remote_id)`。
+--
+-- ## 为什么加这一条（而不是审计点名的其他"缺索引"位置）
+--
+-- `getDuplicateLibraryManga`（mangas.sq）里的 `track_dupes` CTE 是
+--
+--     FROM manga_sync S1 INNER JOIN manga_sync S2
+--       ON S1.sync_id = S2.sync_id AND S1.remote_id = S2.remote_id
+--      AND S1.manga_id != S2.manga_id
+--
+-- 现有索引只有 `manga_sync(manga_id)` 与 `UNIQUE(manga_id, sync_id)`，都无法服务
+-- 「按 sync_id + remote_id 找同作品的其他条目」。实测（5000 部漫画 / 200000 章 / 50000 条
+-- manga_sync）计划为 `SCAN S2 USING INDEX sqlite_autoindex_manga_sync_1`——**全表扫描 S2**，
+-- 也就是说每打开一次详情页/历史页就要把整张 manga_sync 扫一遍。
+-- 加索引后计划变为 `SEARCH S2 USING INDEX idx_manga_sync_sync_remote (sync_id=? AND remote_id=?)`。
+--
+-- ## 明确**不**加的索引及理由（实测否决，不要"顺手补上"）
+--
+-- 1. `history(chapter_id, last_read)`：`history.chapter_id` 已有 **UNIQUE 约束**
+--    （`sqlite_autoindex_history_1`），查询本就命中索引。实测 1500 部 / 60000 章 / 30000 条历史
+--    下，history 页签 −5.0%、getLatestHistory −13.3%、排除版 −4.0%，全部在噪声量级；
+--    代价是每次 `history` upsert 多维护一棵 B-Tree（阅读进度写入是最高频写路径之一）。
+--    **收益不足以抵消写代价，不加。**
+-- 2. `history(last_read DESC)`：同上，实测历史页签 −2% 到 +8% 抖动，`ORDER BY` 仍走临时 B-Tree
+--    （视图是 JOIN + 聚合，无法只靠单列索引消除排序）。**不加。**
+-- 3. `mangas(source, url)`：`deleteLocalMangaNotInUrls` / `deleteLocalMangaByUrls` 已经命中
+--    现有的 `idx_mangas_source` / `mangas_url_index`，实测 3000 条本地漫画下 0.30–2.36 ms，
+--    加复合索引反而退化到 3.13 ms。**不加。**
+--
+-- ## 安全约束
+--
+--  1. 只有一条 `CREATE INDEX IF NOT EXISTS`：不加列、不改列、不删表、不动任何行；
+--  2. 幂等：重跑（迁移中断后重试）为 no-op；SQLite 在创建时从既有行构建索引，无需回填脚本；
+--  3. 体积实测：50000 行 manga_sync 约 56 KB；
+--  4. 写入代价：`manga_sync` 只在追踪同步/备份恢复时写入（低频），可忽略。
+CREATE INDEX IF NOT EXISTS idx_manga_sync_sync_remote ON manga_sync(sync_id, remote_id);

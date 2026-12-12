@@ -1,0 +1,61 @@
+import kotlin.Boolean;
+
+CREATE TABLE novel_chapters(
+    _id INTEGER NOT NULL PRIMARY KEY,
+    novel_id INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    relative_path TEXT NOT NULL,
+    sort_index INTEGER NOT NULL,
+    size_bytes INTEGER NOT NULL,
+    last_modified INTEGER NOT NULL,
+    volume TEXT,
+    volume_index INTEGER,
+    read INTEGER AS Boolean NOT NULL DEFAULT 0,
+    position REAL NOT NULL DEFAULT 0,
+    FOREIGN KEY(novel_id) REFERENCES novels (_id)
+    ON DELETE CASCADE
+);
+
+CREATE INDEX novel_chapters_novel_id_index ON novel_chapters(novel_id);
+CREATE INDEX novel_chapters_relative_path_index ON novel_chapters(relative_path);
+
+getChaptersByNovelId:
+SELECT *
+FROM novel_chapters
+WHERE novel_id = :novelId
+ORDER BY sort_index;
+
+getAllChapters:
+SELECT *
+FROM novel_chapters;
+
+insert:
+INSERT INTO novel_chapters(novel_id, title, relative_path, sort_index, size_bytes, last_modified, volume, volume_index, read, position)
+VALUES (:novelId, :title, :relativePath, :sortIndex, :sizeBytes, :lastModified, :volume, :volumeIndex, :read, :position);
+
+updateFromScan:
+UPDATE novel_chapters SET
+    title = :title,
+    relative_path = :relativePath,
+    sort_index = :sortIndex,
+    size_bytes = :sizeBytes,
+    last_modified = :lastModified,
+    volume = :volume,
+    volume_index = :volumeIndex
+WHERE _id = :chapterId;
+
+updateReadState:
+UPDATE novel_chapters SET
+    read = :read,
+    position = :position
+WHERE _id = :chapterId;
+
+resetReadStateByNovel:
+UPDATE novel_chapters SET
+    read = 0,
+    position = 0
+WHERE novel_id = :novelId;
+
+deleteChapter:
+DELETE FROM novel_chapters
+WHERE _id = :chapterId;

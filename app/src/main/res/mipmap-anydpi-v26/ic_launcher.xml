@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Adaptive launcher icon (API 26+).
+
+  IMPORTANT: this file MUST live in `mipmap-anydpi-v26/`, not in `mipmap/`.
+
+  While it sat in the unqualified `mipmap/` directory, the density-qualified legacy
+  bitmaps (`mipmap-mdpi/ic_launcher.png` … `mipmap-xxxhdpi/ic_launcher.png`) won resource
+  resolution on every device: a density-qualified match beats an unqualified one. So the
+  launcher kept drawing the old square PNG and none of the adaptive layers (background,
+  foreground, monochrome) were ever applied — the "icon does not update" symptom.
+
+  The legacy PNGs are intentionally kept for two reasons:
+    * `android:roundIcon` / pre-26 fallbacks and any tooling that needs a bitmap;
+    * the launch window / notification code paths that decode a bitmap, not a drawable.
+-->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+    <background android:drawable="@color/ic_launcher_background" />
+    <foreground android:drawable="@mipmap/ic_launcher_foreground" />
+    <monochrome android:drawable="@mipmap/ic_launcher_monochrome" />
+</adaptive-icon>

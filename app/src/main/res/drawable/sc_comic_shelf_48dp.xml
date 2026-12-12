@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    快捷方式图标「漫画书架」。
+
+    与 sc_*.xml 系列同一套 adaptive-icon 外观（黑底 + accent_blue 前景）。
+    前景沿用 Material「collections_bookmark」（书架/合集），表示"进入书架"而不是"打开某一本"，
+    避免读者把这枚图标误解为"打开上次的漫画"。
+-->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@drawable/sc_comic_shelf_48dp">
+    <background android:drawable="@color/icon_background" />
+    <foreground>
+        <vector
+            android:width="120dp"
+            android:height="120dp"
+            android:viewportWidth="56.0"
+            android:viewportHeight="56.0">
+            <group
+                android:translateX="16"
+                android:translateY="16">
+                <path
+                    android:fillColor="@color/accent_blue"
+                    android:pathData="M20,2L8,2c-1.1,0 -2,0.9 -2,2v16c0,1.1 0.9,2 2,2h12c1.1,0 2,-0.9 2,-2L22,4c0,-1.1 -0.9,-2 -2,-2zM20,18L8,18L8,4h5v8l2.5,-1.5L18,12L18,4h2v14zM4,6L2,6v16c0,1.1 0.9,2 2,2h16v-2L4,22L4,6z" />
+            </group>
+        </vector>
+    </foreground>
+</adaptive-icon>

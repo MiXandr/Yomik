@@ -1,0 +1,26 @@
+CREATE TABLE novels(
+    _id INTEGER NOT NULL PRIMARY KEY,
+    title TEXT NOT NULL,
+    type TEXT NOT NULL,
+    format TEXT NOT NULL,
+    relative_path TEXT NOT NULL,
+    chapter_count INTEGER NOT NULL DEFAULT 0,
+    date_added INTEGER NOT NULL
+);
+
+CREATE INDEX novels_relative_path_index ON novels(relative_path);
+
+CREATE TABLE novel_chapters(
+    _id INTEGER NOT NULL PRIMARY KEY,
+    novel_id INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    relative_path TEXT NOT NULL,
+    sort_index INTEGER NOT NULL,
+    size_bytes INTEGER NOT NULL,
+    last_modified INTEGER NOT NULL,
+    FOREIGN KEY(novel_id) REFERENCES novels (_id)
+    ON DELETE CASCADE
+);
+
+CREATE INDEX novel_chapters_novel_id_index ON novel_chapters(novel_id);
+CREATE INDEX novel_chapters_relative_path_index ON novel_chapters(relative_path);

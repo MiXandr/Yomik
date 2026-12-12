@@ -1,0 +1,3795 @@
+package eu.kanade.tachiyomi.ui.novels.reader
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.RectF
+import android.graphics.Typeface
+import android.text.Layout
+import android.text.SpannableStringBuilder
+import android.text.StaticLayout
+import android.text.TextPaint
+import android.text.TextUtils
+import android.view.HapticFeedbackConstants
+import android.view.KeyEvent
+import android.view.MotionEvent
+import android.view.VelocityTracker
+import android.view.View
+import android.view.View.IMPORTANT_FOR_ACCESSIBILITY_YES
+import android.view.accessibility.AccessibilityEvent
+import android.view.ViewConfiguration
+import android.widget.OverScroller
+import androidx.core.view.ViewCompat
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
+import androidx.customview.widget.ExploreByTouchHelper
+import eu.kanade.tachiyomi.data.novel.epub.BlockType
+import eu.kanade.tachiyomi.data.novel.epub.EpubTextStyle
+import eu.kanade.tachiyomi.data.novel.epub.TextLink
+import logcat.LogPriority
+import tachiyomi.core.common.util.system.logcat
+import tachiyomi.domain.novel.content.NovelChapterTitles
+import tachiyomi.domain.novel.content.NovelTitleParts
+import tachiyomi.domain.novel.service.NovelTypography
+import kotlin.math.abs
+import kotlin.math.pow
+import kotlin.math.roundToInt
+
+/**
+ * A renderable text run; laid out once into a [StaticLayout] for its own style/paint/width.
+ *
+ * [text] is the DISPLAY text: list marker + first-line indent prefix + the paragraph's own text.
+ * [rawText] is the paragraph's content as the parser produced it (no layout prefixes). Search
+ * compares its quoted prefix against [rawText], so keeping both is what lets a hit land on the
+ * exact paragraph even when the reader is indenting or the block has a list marker.
+ */
+class TextSegment(
+    val text: CharSequence,
+    val rawText: CharSequence = text,
+) {
+    /**
+     * **已废弃：永远为 null。** 段落的排版结果现在保存在 [natural]（自然断行，与行距无关），
+     * 行距作为倍数在绘制时换算。
+     *
+     * 保留此字段的唯一原因是"被标题块吸收"的段需要一个显式的"没有排版结果"标记——那些段
+     * 保持 `layout = null` 且 `natural = null`，任何绘制/命中测试都会跳过它们。
+     * 新代码请用 [natural]，不要读写本字段。
+     */
+    @Deprecated("Use natural (NaturalLineGeometry); this is always null")
+    var layout: StaticLayout? = null
+    var docY: Int = 0
+    var height: Int = 0
+    var isHeading: Boolean = false
+    var headingLevel: Int = 0
+
+    /**
+     * True when this block belongs to the chapter's own leading heading run (the chapter-number /
+     * title / subtitle block). Such a block never draws the heading divider: the chapter title
+     * area is rule-free by explicit user requirement, and a content heading in the middle of the
+     * chapter keeps its divider.
+     */
+    var isChapterHead: Boolean = false
+    var blockType: BlockType = BlockType.PARAGRAPH
+    var listMarker: String? = null
+    var indentLevel: Int = 0
+
+    /** Anchor ids of this block (jump targets; offsets map to the block's top). */
+    var anchors: List<String> = emptyList()
+
+    /** Clickable ranges, offsets relative to the laid-out [text] (prefixes already applied). */
+    var links: List<TextLink> = emptyList()
+
+    /** Paint used for both layout and drawing (derived per block from the reader base paint). */
+    var paint: TextPaint? = null
+
+    /**
+     * 本书 CSS 声明的原始前景色（null = 未声明）。保存它是为了让"换主题"能只刷新
+     * [paint].color 而不重建 `StaticLayout` —— 见 `recolorSegments()`。
+     */
+    var cssColorArgb: Int? = null
+
+    /**
+     * 「自然断行」缓存：`setLineSpacing(0f, 1f)` 下的排版结果，**与行距无关**。
+     *
+     * 行距变化时直接用它换算几何（见 [NaturalLineGeometry]），不需要重新测量文字；
+     * 只有字号 / 字宽 / 字体 / 对齐 / 字间距这些**真正影响断行**的参数变化时才会失效重建。
+     */
+    var natural: NaturalLineGeometry? = null
+
+    /** 当前段实际使用的行距倍数（决定 [height] 与绘制时的几何换算）。 */
+    var lineSpacingMult: Float = 1f
+
+    /**
+     * 本书 CSS 声明的 line-height 倍数（无声明时为 1）。
+     *
+     * 它和用户行距**相乘**得到 [lineSpacingMult]，因此"只重算几何"的快速路径必须能重新组合
+     * 出这个乘积，否则调行距时 CSS 行高会被丢掉。
+     */
+    var cssLineHeightRatio: Float = 1f
+
+    /**
+     * 本段底部空白的来源，记录 [ChapterDoc.build] 当时实际采用的规则。
+     *
+     * - [BottomGap.Paragraph]：正文段，空白 = 阅读器段落间距
+     * - [BottomGap.Heading]：标题，空白 = 标题间距
+     * - [BottomGap.Css]：本书 CSS 声明了更大的下边距，空白 = `max(CSS, 段落间距)`
+     *
+     * 之所以记下来而不是在复算时重新推断：CSS 下边距依赖像素换算，重算容易与 build 产生
+     * 细微差异，进而让滚动位置漂移。记录"当时用了哪条规则 + CSS 的像素值"最可靠。
+     */
+    var bottomGapKind: BottomGap = BottomGap.Paragraph
+
+    /** [BottomGap.Css] 时 CSS 下边距的像素值（build 时算好）。 */
+    var cssBottomGapPx: Float = 0f
+
+    /** 本段所在文档的 CSS 间距上限（build 时算好，后台重排时按同一上限截断）。 */
+    var maxCssGapPx: Int = 0
+
+    /** 有可绘制的断行缓存（被标题块吸收的段为 false）。 */
+    fun layoutAvailable(): Boolean = natural != null
+
+    /** 按当前参数算出本段下方应加的空白（与 [ChapterDoc.build] 的 bottomSpace 完全一致）。 */
+    fun bottomGapFor(paragraphSpacing: Int, headingSpacing: Int): Int = when (bottomGapKind) {
+        BottomGap.Heading -> headingSpacing
+        BottomGap.Css -> maxOf(cssBottomGapPx, paragraphSpacing.toFloat()).toInt()
+        BottomGap.Paragraph -> paragraphSpacing
+    }
+
+    /** 底部空白的来源类型（见 [bottomGapKind]）。 */
+    enum class BottomGap { Paragraph, Heading, Css }
+
+    /** Extra left indent (list/quote nesting + CSS margin-left), in px. */
+    var indentLeftPx: Int = 0
+
+    /**
+     * True when this block's text begins with [prefix] (search-landing disambiguation).
+     *
+     * The prefix comes from the search subsystem's *content* text (`paragraphText`, i.e. no layout
+     * prefixes), while [text] is the display text and may start with a list marker or up to four
+     * U+3000 first-line-indent characters. Both sides are therefore compared with their **leading**
+     * whitespace trimmed, and both forms are accepted:
+     *
+     * - trimming only the leading edge keeps the comparison meaningful (a paragraph that itself
+     *   begins with whitespace still matches, because the search prefix was already trimmed);
+     * - indent characters and list markers are pure layout product, never content, so a hit must
+     *   not be lost just because the reader indents paragraphs.
+     *
+     * A blank prefix matches anything: it means "this ordinal is enough" (e.g. a hit at the very
+     * start of a paragraph whose prefix could not be extracted).
+     */
+    fun textStartsWith(prefix: String): Boolean {
+        if (prefix.isEmpty()) return true
+        val p = prefix.trimStart(' ', '\u3000', '\t')
+        if (p.isEmpty()) return true
+        return text.trimStart(' ', '\u3000', '\t').startsWith(p) ||
+            rawText.trimStart(' ', '\u3000', '\t').startsWith(p)
+    }
+}
+
+/** A full-content-width image block; aspect ratio preserved from intrinsic dimensions. */
+class ImageBlock(val bitmap: Bitmap?, val intrinsicW: Int, val intrinsicH: Int) {
+    var docY: Int = 0
+    var width: Int = 0
+    var height: Int = 0
+}
+
+/**
+ * 一段文字的**自然断行**（`setLineSpacing(0f, 1f)` 下的排版结果），与「行距」无关。
+ *
+ * ## 为什么需要它
+ *
+ * 行距只改变"行与行之间的距离"，**不改变文字怎么断行**。但旧实现每次调行距都把整章所有
+ * `StaticLayout` 重建一遍——重新测量每个字、重新断行——而这些结果和之前**完全一样**。
+ * 一章 100+ 段的重排因此白花 ~36ms，滑块只能靠节流勉强跟手。
+ *
+ * 这里把「断行结果」与「行距」拆开：断行只由（文本、字号、字宽、字体、字间距、对齐）决定，
+ * 缓存一次；行距变化时只用算术把几何换算过去。
+ *
+ * ## 换算为什么是精确的
+ *
+ * `StaticLayout.setLineSpacing(0f, mult)` 的语义是每行高度乘 `mult`，于是
+ *
+ * ```
+ * 实际 top(i)  = Σ_{k<i} (自然行高(k) × mult) = mult × 自然 top(i)
+ * 实际 height  = mult × 自然 height
+ * ```
+ *
+ * 行内文字位置（baseline 相对行顶的偏移）不随 mult 变化，所以
+ * `实际 baseline(i) = mult × 自然 top(i) + (自然 baseline(i) − 自然 top(i))`。
+ *
+ * 这三条是**等式而非近似**，因此行距调整后不会出现文字错位或高度漂移。
+ */
+class NaturalLineGeometry(
+    val layout: StaticLayout,
+    /** 自然行数（断行结果，与行距无关）。 */
+    val lineCount: Int,
+) {
+    /** 自然行高合计（= layout.height at mult 1）。 */
+    val naturalHeight: Int = layout.height
+
+    /** 自然状态下第 [line] 行顶部相对本段顶的偏移。 */
+    fun naturalTop(line: Int): Int = layout.getLineTop(line)
+}
+
+/** A horizontal rule block (`<hr/>`), drawn as a divider line across the text column. */
+class HrBlock {
+    var docY: Int = 0
+    var height: Int = 1
+}
+
+// ---- title-block metrics ----------------------------------------------------
+// Every value is expressed in em of the body font size F (or a fraction of the element's own size),
+// so the whole title block scales with the reader's 字号 setting and stays proportionally identical
+// at any density or screen width.
+//
+// Sizes were derived from the reference screenshots by measuring the CJK **advance**, which for an
+// ideograph equals the em — the only unbiased way to read a font size out of a JPEG:
+//   ref2 (body em 59.5px): kicker advance 74 = 1.24 F, main 93 = 1.56 F, subtitle cap-height → 1.30 F
+//   ref1 (body em 75.0px): kicker ~88 = 1.17 F,    main 117 = 1.56 F, subtitle → 1.30 F
+// The vertical rhythm is the reference's "underlined label" pattern: the hairline sits essentially
+// at its element's layout-box edge (0.06-0.14 F below), and all the air opens AFTER the rule.
+
+/** Size of the kicker row relative to the body font (refs: 1.17-1.24). */
+private const val TitleKickerSizeEm = 1.20f
+
+/** Main title size relative to the body font. Both refs measure 1.56 F by advance. */
+private const val TitleMainSizeEm = 1.56f
+
+/** Size of the Latin subtitle relative to the body font (refs: ~1.30 by cap-height). */
+private const val TitleSubtitleSizeEm = 1.30f
+
+/** Kicker is a quiet label: fg at 0.72 alpha (visibly dimmer than the main title in both refs). */
+private const val TitleKickerAlpha = 0.72f
+
+/** Subtitle is quieter still. */
+private const val TitleSubtitleAlpha = 0.58f
+
+/** Wide tracking on the kicker (0.18 em). */
+private const val TitleKickerTrackingEm = 0.18f
+
+/** Wider tracking on the Latin subtitle (0.22 em), per the reference's airy transliteration. */
+private const val TitleSubtitleTrackingEm = 0.22f
+
+/** Gap from the top of the content area to the kicker (1.60 F). */
+private const val TitleStartGapEm = 1.60f
+
+/**
+ * Vertical rhythm, now carrying the separation that the hairlines used to provide.
+ *
+ * The rules were removed by explicit user request ("去掉章节标题区域的横向分隔线… 更喜欢没有横线的
+ * 版本，更大气、简洁、沉浸"). Removing them without compensating would make the block read cramped,
+ * so each former `gapBeforeRule + ruleThickness + gapAfterRule` has been folded into ONE pure
+ * whitespace gap (and slightly reduced, because contiguous white space reads larger than the same
+ * distance split by a line). The values stay proportional to the body font F.
+ */
+private const val TitleKickerToMainGapEm = 2.10f
+
+/** Main title to subtitle (0.0 when the subtitle is absent — see the build code). */
+private const val TitleMainToSubtitleGapEm = 1.30f
+
+/** Last title row into the body **when a subtitle exists**. */
+private const val TitleSubtitleToBodyGapEm = 2.90f
+
+/** Last title row into the body **when the title has no subtitle** (compensates the missing row). */
+private const val TitleMainToBodyGapEm = 3.30f
+
+/**
+ * How many leading heading blocks are considered part of the chapter head (marker + title +
+ * Latin subtitle). Bounded so a malformed chapter cannot make the resolver scan its whole body.
+ */
+private const val MAX_LEADING_HEADINGS = 3
+
+/**
+ * Lower bound for the subtitle's shrink-to-fit, in em of the body font.
+ *
+ * A transliteration subtitle must stay on ONE line (a two-line orphan reads as a broken header),
+ * so the row shrinks instead of wrapping. 0.72 F is the floor: below that the subtitle would stop
+ * being subordinate-but-legible and start competing with the body text for attention.
+ */
+private const val TitleMinShrinkEm = 0.72f
+
+/**
+ * A laid-out chapter title block: kicker / main title / Latin subtitle, separated purely by
+ * whitespace (the hairlines were removed by user request). Every row is its own [StaticLayout]
+ * centred on the body text column; all rows live in the SAME document-Y space as the chapter's text
+ * segments. [rules] is retained as an always-empty list so existing call sites stay valid.
+ *
+ * All geometry derives from the body font size F (`basePaint.textSize`), so the block scales with
+ * the reader's font-size setting and stays proportionally correct at any density/screen width. The
+ * exact per-element metrics are the `Title*` constants at the top of this file, together with the
+ * reference measurements they were derived from.
+ */
+class TitleBlock {
+    /** One text row (kicker / main / subtitle): a centred [StaticLayout] drawn like a segment. */
+    class Row {
+        var layout: StaticLayout? = null
+        var paint: TextPaint? = null
+
+        /** Document Y of the row's top (the layout's own top: no extra padding). */
+        var docY: Int = 0
+
+        /** Row height = `layout.height`. */
+        var height: Int = 0
+
+        /** Left edge of the laid-out column (document X); rows are centred inside it. */
+        var columnLeft: Float = 0f
+
+        /** Width of the laid-out column; StaticLayout centres the line box inside it. */
+        var columnWidth: Int = 0
+    }
+
+    /** One horizontal hairline. Rules span exactly the body text column (`hPad .. width - hPad`). */
+    class Rule {
+        var docY: Int = 0
+        var thickness: Int = 1
+        var left: Float = 0f
+        var right: Float = 0f
+    }
+
+    val rows = mutableListOf<Row>()
+    val rules = mutableListOf<Rule>()
+
+    /** Offset of this block's first pixel in document Y, and its total extent. */
+    var docY: Int = 0
+    var height: Int = 0
+
+    /** Document-Y top of the main-title row (0 when there is none); the absorb target for search. */
+    var mainRowTop: Int? = null
+
+    /** The parts this block renders (may be the chapter title's own parts, or an absorbed heading's). */
+    var parts: NovelTitleParts = NovelTitleParts(kicker = null, main = "", subtitle = null)
+}
+
+/**
+ * Landing target for a character range in this chapter (full-text search "open at this hit").
+ *
+ * [ordinal] indexes [ChapterDoc.segments] (text-block ordinal, the contract shared with the search
+ * subsystem); [textPrefix] disambiguates it (the segment's text must start with it, so a re-parsed
+ * chapter whose block count shifted does not silently land on the wrong paragraph);
+ * [fallbackFraction] is the plain within-chapter position used when neither the ordinal nor the
+ * prefix matches.
+ */
+data class SegmentLanding(
+    val ordinal: Int,
+    val textPrefix: String,
+    val fallbackFraction: Float,
+)
+
+/**
+ * Immutable render spec for one chapter, produced by the ViewModel (bitmaps decoded on IO).
+ * [BlockSpec.Text] carries the structured XHTML block (heading level, semantic kind, CSS style,
+ * anchors, clickable links) so [ChapterDoc] can render headings with real level differences and
+ * apply the book's CSS on top of the reader's global settings.
+ *
+ * [titleParts] is the chapter title pre-split by `NovelChapterTitles.split` in the ViewModel. It is
+ * optional: when null the document derives the parts from [title] itself, so a call site that has
+ * not been updated yet still renders a correct title block.
+ */
+data class ChapterSpec(
+    val index: Int,
+    val title: String,
+    val prevTitle: String?,
+    val nextTitle: String?,
+    val blocks: List<BlockSpec>,
+    val titleParts: NovelTitleParts? = null,
+) {
+    sealed interface BlockSpec {
+        data class Text(
+            val text: CharSequence,
+            val isHeading: Boolean = false,
+            val headingLevel: Int = if (isHeading) 1 else 0,
+            val style: EpubTextStyle = EpubTextStyle.NONE,
+            val blockType: BlockType = if (isHeading) BlockType.HEADING else BlockType.PARAGRAPH,
+            val listMarker: String? = null,
+            val indentLevel: Int = 0,
+            val anchors: List<String> = emptyList(),
+            val links: List<TextLink> = emptyList(),
+        ) : BlockSpec
+        data class Image(val bitmap: Bitmap?, val intrinsicW: Int, val intrinsicH: Int) : BlockSpec
+        object Hr : BlockSpec
+    }
+}
+
+/**
+ * Laid-out document for one chapter: title block + text segments + full-width images + rules. All
+ * coordinates live in ONE document space:
+ *
+ * ```
+ * docY: [title block][content: segments+images+rules]
+ *        0 .. contentHeight
+ * ```
+ * `scrollOffset` lives in `[0, maxScroll]`; pushing past either end triggers a chapter switch
+ * exactly once per gesture (see [NovelPagedView]). No transition band between chapters: crossing
+ * is a hard cut (user preference, 0.20.4.15).
+ *
+ * **Title-block invariant (required by full-text search).** Every chapter renders a [TitleBlock]
+ * above its content. When the chapter's own opening text block is a heading that merely repeats the
+ * chapter title (`<h1>第一章 剑来</h1>` as the first block of chapter "第一章 剑来"), that block is
+ * *absorbed*: it keeps its index in [segments] (so search/landing ordinals never shift) but gets
+ * `height = 0` and a [TextSegment.docY] pointing at the title block's main-title row — it contributes
+ * no visible band, and [TitleBlock] supplies the visuals. `segments.size` is therefore unchanged by
+ * title rendering, which is what the search subsystem's ordinal contract relies on.
+ */
+class ChapterDoc {
+    val segments = mutableListOf<TextSegment>()
+    val images = mutableListOf<ImageBlock>()
+    val rules = mutableListOf<HrBlock>()
+
+    /**
+     * build 时的**块顺序**：文字段（含被标题块吸收的空段）、图片、分隔线、空元素 spacer。
+     *
+     * 「只重算几何」的快速路径必须按这个顺序重放，才能同时正确累加文字高度、图片高度、
+     * 分隔线上下间距——否则有图/有空段的章节会算出不同的高度，表现为滚动位置漂移。
+     */
+    internal val flow = mutableListOf<FlowItem>()
+
+    /** [flow] 的一项。 */
+    internal sealed interface FlowItem {
+        /** 文字段：按 [maxGap] 截断底部空白（与 build 中 `coerceAtMost(maxCssGapPx)` 一致）。 */
+        data class Text(val maxGap: Int) : FlowItem
+
+        /** 图片块，[index] 指向 [images]。 */
+        data class Image(val index: Int) : FlowItem
+
+        /** 分隔线，[index] 指向 [rules]。 */
+        data class Rule(val index: Int) : FlowItem
+
+        /** 空元素 spacer：固定高度，不随行距/段距变化。 */
+        data class Space(val height: Int) : FlowItem
+    }
+
+    /** Rendered chapter title (always present after [build]; may hold absorbed-heading parts). */
+    var title: TitleBlock? = null
+
+    /** anchor id -> document Y of the block's top (landing offset for anchor jumps). */
+    val anchorOffsets = mutableMapOf<String, Int>()
+    var contentHeight: Int = 0
+    var minScroll: Int = 0
+    var maxScroll: Int = 0
+    var ready: Boolean = false
+    private var viewportHint: Int = 0
+
+    /**
+     * Last fraction requested through [offsetForFraction]; reported by [fractionAt] when the
+     * chapter has no scroll range at all (short chapters — see [fractionAt]).
+     */
+    private var fractionHint: Float = 0f
+
+    /**
+     * 渐进排版的游标：下一个待排的块索引，以及当前累积的文档高度。
+     *
+     * 见 [beginBuild] / [buildStep]：排版可以**分帧继续**，因此任何一帧都不会被整章
+     * 逐段 `StaticLayout` 阻塞。
+     */
+    private var cursorBlock: Int = 0
+    private var cursorY: Int = 0
+
+    /** 本次渐进排版是否已把最后一个块排完（true 才能标 ready）。 */
+    var buildComplete: Boolean = false
+        private set
+
+    /**
+     * 这份文档当前的排版任务指纹（`null` = 还没有排版任务）。
+     *
+     * **必须包含所有影响断行的输入**，不只是章索引：字号、字体、内容宽度（左右边距）、
+     * 对齐、首行缩进、字间距。只比章索引是不够的 —— 同一章里改字号时索引不变，
+     * 于是文档不会被重建，绘制却用新的列宽去翻译旧断行，文字就整体移出屏幕。
+     */
+    internal var layoutToken: String? = null
+
+    /** 已完成的块数 / 总块数（调试与自检用）。 */
+    val buildProgress: Pair<Int, Int>
+        get() = cursorBlock to (buildSpecBlocks ?: 0)
+
+    private var buildSpecBlocks: Int? = null
+
+    /**
+     * 一次性完整排版。语义与历史版本完全一致（供 `buildDoc` 同步路径使用）。
+     *
+     * 内部就是"一次 buildStep 把预算给到无限"，因此两条路径的排版结果**逐字节相同**，
+     * 不存在"渐进版和一次性版排版不一样"的风险。
+     */
+    fun build(
+        spec: ChapterSpec,
+        basePaint: TextPaint,
+        contentWidth: Int,
+        viewWidth: Int,
+        viewportHeight: Int,
+        paragraphSpacing: Int,
+        headingSpacing: Int,
+        lineSpacingMult: Float,
+        defaultAlignment: Layout.Alignment,
+        firstLineIndentCount: Int,
+        background: Int,
+        foreground: Int,
+        startSpacerPx: Int,
+        endSpacerPx: Int,
+        /**
+         * Band the title block must keep free above its first row, so the chapter-pull indicator
+         * ("上一章 · 卡塞尔之门" + progress line + badge) — which is anchored to the seam exactly at
+         * this document's top and paints *downwards* into it — can never touch the title. Computed
+         * from the indicator's real geometry; see [ChapterPullIndicatorGeometry.titleTopInsetPx].
+         */
+        titleTopInsetPx: Int,
+        density: Float,
+    ) {
+        beginBuild(
+            spec, basePaint, contentWidth, viewWidth, viewportHeight, paragraphSpacing,
+            headingSpacing, lineSpacingMult, defaultAlignment, firstLineIndentCount,
+            background, foreground, startSpacerPx, endSpacerPx, titleTopInsetPx, density,
+        )
+        // 不设预算上限：一次排完（与历史行为一致）。
+        buildStep(Long.MAX_VALUE)
+    }
+
+    /** 一次渐进排版的全部输入（[beginBuild] 与 [buildStep] 之间传递）。 */
+    private class BuildJob(
+        val spec: ChapterSpec,
+        val basePaint: TextPaint,
+        val contentWidth: Int,
+        val viewWidth: Int,
+        val viewportHeight: Int,
+        val paragraphSpacing: Int,
+        val headingSpacing: Int,
+        val lineSpacingMult: Float,
+        val defaultAlignment: Layout.Alignment,
+        val firstLineIndentCount: Int,
+        val background: Int,
+        val foreground: Int,
+        val startSpacerPx: Int,
+        val endSpacerPx: Int,
+        val titleTopInsetPx: Int,
+        val density: Float,
+    )
+
+    private var buildJob: BuildJob? = null
+
+    /** 与排版输入一起保存的派生量（beginBuild 时算好，buildStep 复用）。 */
+    private var jobBaseFontPx: Float = 0f
+    private var jobMaxCssGapPx: Int = 0
+    private var jobAbsorbedRanges: Set<Int> = emptySet()
+    private var jobChapterHeadIndices: Set<Int> = emptySet()
+
+    /**
+     * **开始一次可中断的排版**：只做"零块"的部分（清空 + 标题块 + 起始留白），
+     * 正文块留给 [buildStep] 分帧推进。
+     *
+     * 这样即使调用方在本帧只给它极小预算，屏幕上也已经有正确的章末/标题几何，
+     * 不会出现"什么都不知道"的中间态。
+     */
+    fun beginBuild(
+        spec: ChapterSpec,
+        basePaint: TextPaint,
+        contentWidth: Int,
+        viewWidth: Int,
+        viewportHeight: Int,
+        paragraphSpacing: Int,
+        headingSpacing: Int,
+        lineSpacingMult: Float,
+        defaultAlignment: Layout.Alignment,
+        firstLineIndentCount: Int,
+        background: Int,
+        foreground: Int,
+        startSpacerPx: Int,
+        endSpacerPx: Int,
+        titleTopInsetPx: Int,
+        density: Float,
+    ) {
+        buildJob = BuildJob(
+            spec, basePaint, contentWidth, viewWidth, viewportHeight, paragraphSpacing,
+            headingSpacing, lineSpacingMult, defaultAlignment, firstLineIndentCount,
+            background, foreground, startSpacerPx, endSpacerPx, titleTopInsetPx, density,
+        )
+        segments.clear()
+        images.clear()
+        rules.clear()
+        flow.clear()
+        anchorOffsets.clear()
+        buildComplete = false
+        cursorBlock = 0
+        cursorY = 0
+        viewportHint = viewportHeight
+        minScroll = 0
+        maxScroll = 0
+        ready = false
+        // A rebuild must not inherit the previous layout's fraction position: the caller re-applies
+        // the real position (deferred fraction / oldFraction / anchor) right after building.
+        fractionHint = 0f
+        val baseFontPx = basePaint.textSize
+        // 单块 CSS 上下间距/空元素 spacer 的最大高度上限（约 12 行），防止病态样式
+        // （如 margin:100em）制造整屏空白页；正常书籍的 margin/padding 远小于此值。
+        val maxCssGapPx = (baseFontPx * 12f).toInt().coerceAtLeast(24)
+        jobBaseFontPx = baseFontPx
+        jobMaxCssGapPx = maxCssGapPx
+        buildSpecBlocks = spec.blocks.size
+
+        // ---- title block ---------------------------------------------------
+        // Every chapter renders its title here, before any content. The chapter's own leading
+        // heading run repeats the title (`<h3>第二十幕</h3><h1>漆黑之日</h1><h2>Dark Night</h2>` is
+        // exactly how the user's EPUB marks a chapter head): that whole run is resolved into the
+        // title block's three rows and *absorbed* — each block keeps its index in segments (so
+        // search/landing ordinals never shift) but gets height 0, so it is never drawn twice.
+        val leading = leadingHeadingRun(spec)
+        val resolved = NovelChapterTitles.resolve(spec.title, leading.blocks)
+        val parts = resolved.parts
+        val absorbedRanges = resolved.absorbedIndices
+            ?.mapNotNull { leading.blockIndices.getOrNull(it) }
+            .orEmpty()
+            .toSet()
+        val chapterHeadIndices = leading.blockIndices.toSet()
+        jobAbsorbedRanges = absorbedRanges
+        jobChapterHeadIndices = chapterHeadIndices
+        val titleBlock = TitleBlock()
+        layoutTitleBlock(
+            title = titleBlock,
+            parts = parts,
+            basePaint = basePaint,
+            hPad = (viewWidth - contentWidth) / 2,
+            contentWidth = contentWidth,
+            background = background,
+            foreground = foreground,
+            topInsetPx = titleTopInsetPx,
+            density = density,
+        )
+        title = titleBlock
+        cursorY = titleBlock.height
+
+        // Empty zone above the first line (text-only chapters; a chapter that opens with an image
+        // keeps the image flush to the top, e.g. the merged cover page): the backward chapter-pull
+        // indicator lives there instead of on top of the first line. The title block now occupies
+        // the top of the document, so this zone (and its indicator) sits between the title block
+        // and the first line of body text.
+        if (spec.blocks.firstOrNull() is ChapterSpec.BlockSpec.Text) cursorY += startSpacerPx
+    }
+
+    /**
+     * **继续排版，直到用完 [budgetNanos] 时间预算**（或整章排完）。
+     *
+     * 这是"滑动时文字不会迟到"的核心机制：排版工作可以被切成任意小的片，
+     * 因此**没有任何一帧需要把整章 100+ 段 `StaticLayout` 一次做完**。
+     *
+     * @param budgetNanos 本帧允许花在排版上的纳秒数。用 `Long.MAX_VALUE` 表示"一次排完"。
+     * @return true 表示整章已排完（`buildComplete`）；false 表示还有剩余块，调用方应尽快再调一次。
+     */
+    fun buildStep(budgetNanos: Long): Boolean {
+        val job = buildJob ?: return true
+        if (buildComplete) return true
+        val startedAt = System.nanoTime()
+        // 每排完一个块检查一次预算：单块排版 ≤ 一两毫秒，这个粒度足以把误差控制在预算附近。
+        fun budgetLeft(): Boolean = budgetNanos == Long.MAX_VALUE ||
+            System.nanoTime() - startedAt < budgetNanos
+        val spec = job.spec
+        val basePaint = job.basePaint
+        val baseFontPx = jobBaseFontPx
+        val maxCssGapPx = jobMaxCssGapPx
+        val absorbedRanges = jobAbsorbedRanges
+        val chapterHeadIndices = jobChapterHeadIndices
+        val titleBlock = title ?: return true
+        val startSpacerPx = job.startSpacerPx
+        val endSpacerPx = job.endSpacerPx
+        val paragraphSpacing = job.paragraphSpacing
+        val headingSpacing = job.headingSpacing
+        val lineSpacingMult = job.lineSpacingMult
+        val firstLineIndentCount = job.firstLineIndentCount
+        val defaultAlignment = job.defaultAlignment
+        val background = job.background
+        val foreground = job.foreground
+        val contentWidth = job.contentWidth
+        val viewWidth = job.viewWidth
+        val viewportHeight = job.viewportHeight
+        while (cursorBlock < spec.blocks.size) {
+            if (!budgetLeft()) {
+                // 预算用完：把当前几何作为"到此为止"的有效文档（可绘制、可滚动），
+                // 下一帧继续。**绝不**在这里把整章排完 —— 这正是"滑动到边界才突然出现
+                // 下一段文字"的根因。
+                contentHeight = cursorY
+                maxScroll = maxOf(0, contentHeight - viewportHint)
+                ready = true
+                return false
+            }
+            val blockIndex = cursorBlock
+            val block = spec.blocks[blockIndex]
+            when (block) {
+                is ChapterSpec.BlockSpec.Text -> {
+                    // 空元素 spacer（<p></p> / &nbsp; / spacer div）：只占垂直间距，不产生文本行。
+                    if (block.blockType == BlockType.SPACE) {
+                        val gap = (
+                            (block.style.marginTopRatio ?: 0f) +
+                                (block.style.marginBottomRatio ?: 0f) +
+                                (block.style.paddingTopRatio ?: 0f) +
+                                (block.style.paddingBottomRatio ?: 0f)
+                            ) * baseFontPx
+                        // 上限保护：病态的 margin:100em 不应制造整屏空白页。
+                        val space = if (gap > 0f) {
+                            gap.toInt().coerceAtMost(maxCssGapPx)
+                        } else {
+                            paragraphSpacing.coerceAtLeast(4)
+                        }
+                        flow += FlowItem.Space(space)
+                        cursorY += space
+                        cursorBlock++
+                        continue
+                    }
+                    // CSS margin-top / padding-top 在块**之前**（正文前的分隔间距正确落在块上方）。
+                    val topSpace = (
+                        (block.style.marginTopRatio ?: 0f) + (block.style.paddingTopRatio ?: 0f)
+                        ) * baseFontPx
+                    val topSpacePx = topSpace.toInt().coerceAtMost(maxCssGapPx)
+                    if (topSpacePx > 0) {
+                        // CSS 上边距与文字语义无关（不随行距/段距变化），记为固定高度项，
+                        // 让快速路径按同样顺序累加。
+                        flow += FlowItem.Space(topSpacePx)
+                        cursorY += topSpacePx
+                    }
+
+                    // Compose the laid-out text: list marker + first-line indent (reader global or
+                    // the book's CSS text-indent) precede the raw text; link offsets shift by the
+                    // prefix length so hit-testing matches the laid-out characters.
+                    val marker = block.listMarker
+                    // **用户设置优先于本书 CSS**（实测修复）。
+                    //
+                    // 旧逻辑是 `if (css != null) 用 CSS else 用全局设置`：只要书里写了
+                    // `p { text-indent: 2em }`，阅读器面板上的「首行缩进」就完全失效 ——
+                    // 用户看到的现象正是"首行缩进怎么调都没反应"（实测 indent 0 与 4 渲染
+                    // 逐像素相同）。
+                    //
+                    // 缩进属于**阅读器偏好**（用户的），不属于书。因此：
+                    //   · 普通值(0..4)：始终按用户设置缩进；
+                    //   · -1 = "跟随本书"：才采用 CSS 的 text-indent。
+                    val cssIndent = block.style.textIndentRatio
+                    val indentCount = if (cssIndent != null && firstLineIndentCount < 0) {
+                        cssIndent.roundToInt()
+                    } else {
+                        firstLineIndentCount
+                    }
+                    val indentSpaces = if (!block.isHeading && block.blockType != BlockType.LIST_ITEM) {
+                        if (indentCount > 0) "\u3000".repeat(indentCount.coerceIn(0, 8)) else ""
+                    } else {
+                        ""
+                    }
+                    val prefix = (marker?.let { "$it  " } ?: "") + indentSpaces
+                    val display = if (prefix.isEmpty()) {
+                        block.text
+                    } else {
+                        SpannableStringBuilder().append(prefix).append(block.text)
+                    }
+                    val prefixLen = display.length - block.text.length
+
+                    val seg = TextSegment(display, block.text)
+                    seg.isHeading = block.isHeading
+                    seg.headingLevel = block.headingLevel
+                    seg.isChapterHead = blockIndex in chapterHeadIndices
+                    seg.blockType = block.blockType
+                    seg.listMarker = block.listMarker
+                    seg.indentLevel = block.indentLevel
+                    seg.anchors = block.anchors
+                    seg.links = block.links.map { TextLink(it.start + prefixLen, it.end + prefixLen, it.href) }
+                    seg.indentLeftPx = (
+                        block.indentLevel * baseFontPx * 1.5f +
+                            (block.style.marginLeftRatio ?: 0f) * baseFontPx +
+                            (block.style.paddingLeftRatio ?: 0f) * baseFontPx
+                        ).toInt()
+
+                    // Absorbed heading (see the ChapterDoc invariant): the block keeps its ordinal
+                    // and its text, but occupies no vertical space — the title block already draws
+                    // exactly these parts. `height = 0` keeps it out of every draw/hit-test window,
+                    // and `layout = null` makes sure nothing can render it even if a window test
+                    // ever admits the zero band. `docY` points at the title block's main row so a
+                    // search hit on this ordinal lands on the visible title, not on empty space.
+                    if (blockIndex in absorbedRanges) {
+                        seg.layout = null
+                        seg.paint = null
+                        seg.docY = titleBlock.docY + (titleBlock.mainRowTop ?: 0)
+                        seg.height = 0
+                        block.anchors.forEach { anchorOffsets[it] = seg.docY }
+                        segments += seg
+                        // 记录在 flow 里（占位、零高度），保证快速路径的段索引与 build 完全对齐。
+                        flow += FlowItem.Text(maxCssGapPx)
+                        cursorBlock++
+                        continue
+                    }
+
+                    // Per-block paint derived from the reader base paint: CSS/UA heading sizes,
+                    // weight, italics, family and (contrast-gated) color on top of the reader's
+                    // global font size / theme.
+                    val segPaint = TextPaint(basePaint)
+                    val ratio = (block.style.fontSizeRatio ?: 1f).coerceIn(0.5f, 2.5f)
+                    segPaint.textSize = baseFontPx * ratio
+                    val bold = block.style.bold
+                    val italic = block.style.italic
+                    val styleMask = when {
+                        bold == true && italic == true -> Typeface.BOLD_ITALIC
+                        bold == true -> Typeface.BOLD
+                        italic == true -> Typeface.ITALIC
+                        else -> Typeface.NORMAL
+                    }
+                    val baseFace = basePaint.typeface ?: Typeface.DEFAULT
+                    segPaint.typeface = when (block.style.fontFamily) {
+                        "serif" -> Typeface.create(Typeface.SERIF, styleMask)
+                        "monospace" -> Typeface.create(Typeface.MONOSPACE, styleMask)
+                        "sans-serif" -> Typeface.create(Typeface.SANS_SERIF, styleMask)
+                        else -> Typeface.create(baseFace, styleMask)
+                    }
+                    seg.cssColorArgb = block.style.colorArgb
+                    segPaint.color = readableColor(block.style.colorArgb, background, foreground)
+                    seg.paint = segPaint
+
+                    val layoutWidth = (contentWidth - seg.indentLeftPx).coerceAtLeast(1)
+                    val segAlignment = when (block.style.textAlign) {
+                        "center" -> Layout.Alignment.ALIGN_CENTER
+                        "right" -> Layout.Alignment.ALIGN_OPPOSITE
+                        else -> defaultAlignment
+                    }
+                    // **自然断行缓存**：layout 一律用 setLineSpacing(0f, 1f) 建 —— 行距（无论来自
+                    // 用户设置还是本书 CSS）都**不进** StaticLayout。
+                    //
+                    // 关键事实：`StaticLayout` 的 lineSpacing 只改变行高，**不改变断行**（每行放几个字
+                    // 由 Paint 度量与宽度决定，与行高无关）。所以这份测量结果在行距变化时可以完整
+                    // 复用，调整行距只需按倍数换算几何（见 NaturalLineGeometry），
+                    // 一次文字测量都不用重做 —— 这就是「行距近乎实时」的来源。
+                    //
+                    // 本书 CSS 的 line-height 是"这本书的排版语义"，同样只是一个倍数；它和用户
+                    // 行距相乘后一并作用于几何，因此**不需要**分别进 StaticLayout（那样会重复放大）。
+                    val naturalLayout = StaticLayout.Builder
+                        .obtain(display, 0, display.length, segPaint, layoutWidth)
+                        .setLineSpacing(0f, 1f)
+                        .setAlignment(segAlignment)
+                        .setIncludePad(false)
+                        .setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE)
+                        .setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE)
+                        .build()
+                    val naturalGeo = NaturalLineGeometry(naturalLayout, naturalLayout.lineCount)
+                    seg.natural = naturalGeo
+                    seg.layout = null
+                    // 用户行距 × 本书 CSS 行高：两者都只是"行高倍数"，合成一个 mult。
+                    seg.cssLineHeightRatio = block.style.lineHeightRatio ?: 1f
+                    val effectiveMult = lineSpacingMult * seg.cssLineHeightRatio
+                    seg.lineSpacingMult = effectiveMult
+                    seg.height = scaledLineHeight(naturalGeo.naturalHeight, effectiveMult)
+                    // 记录断行几何：后台渐进重排（字号变化）时需要据此精确重算本段高度，
+                    // 避免"整章一次性重排"。
+                    seg.maxCssGapPx = maxCssGapPx
+                    seg.docY = cursorY
+                    block.anchors.forEach { anchorOffsets[it] = cursorY }
+                    segments += seg
+                    cursorY += seg.height
+                    // 块下间距。**标题**用标题间距；**正文段落**取「阅读器全局段距」与「本书 CSS
+                    // 声明的外边距」中更大的一个 —— 这一点是踩过的坑：很多书的样式表写着
+                    // `.main-text p { margin: 0; padding: 0 }` 只为「段间不留额外空白」，
+                    // 旧实现把这条声明当成「段距 = 0」直接覆盖掉阅读器的段落间距，
+                    // 于是正文段落贴在一起（段间视觉间隔甚至小于行距），用户侧表现就是
+                    // 「段落粘连、分不清段落」。CSS 只应**增大**间距，不应抹掉阅读器的设置。
+                    val cssBottom = if (block.style.marginBottomRatio != null ||
+                        block.style.paddingBottomRatio != null
+                    ) {
+                        (
+                            (block.style.marginBottomRatio ?: 0f) + (block.style.paddingBottomRatio ?: 0f)
+                            ) * baseFontPx
+                    } else {
+                        null
+                    }
+                    val bottomSpace = when {
+                        block.isHeading -> headingSpacing.toFloat()
+                        cssBottom != null -> maxOf(cssBottom, paragraphSpacing.toFloat())
+                        else -> paragraphSpacing.toFloat()
+                    }
+                    // 记录本条规则的来源，让「只重算几何」的快速路径（relayoutVertically）
+                    // 与这里逐字一致，不可能算出不同的段间距。
+                    seg.bottomGapKind = when {
+                        block.isHeading -> TextSegment.BottomGap.Heading
+                        cssBottom != null -> TextSegment.BottomGap.Css
+                        else -> TextSegment.BottomGap.Paragraph
+                    }
+                    seg.cssBottomGapPx = cssBottom ?: 0f
+                    // 记录块顺序：快速路径据此按同一顺序累加，段索引与 build 严格对齐。
+                    flow += FlowItem.Text(maxCssGapPx)
+                    cursorY += bottomSpace.toInt().coerceAtMost(maxCssGapPx)
+                }
+                is ChapterSpec.BlockSpec.Image -> {
+                    val img = ImageBlock(block.bitmap, block.intrinsicW, block.intrinsicH)
+                    // Images span the full view width edge-to-edge (manga-strip style); text keeps
+                    // its horizontal padding.
+                    img.width = viewWidth
+                    img.height = if (block.intrinsicW > 0 && block.intrinsicH > 0) {
+                        (viewWidth.toLong() * block.intrinsicH / block.intrinsicW).toInt().coerceAtLeast(1)
+                    } else {
+                        (viewWidth * 3 / 4).coerceAtLeast(1)
+                    }
+                    img.docY = cursorY
+                    images += img
+                    flow += FlowItem.Image(images.size - 1)
+                    cursorY += img.height
+                }
+                is ChapterSpec.BlockSpec.Hr -> {
+                    val rule = HrBlock()
+                    cursorY += paragraphSpacing.coerceAtLeast(6)
+                    rule.docY = cursorY
+                    rule.height = 1
+                    rules += rule
+                    flow += FlowItem.Rule(rules.size - 1)
+                    cursorY += rule.height + paragraphSpacing.coerceAtLeast(6)
+                }
+            }
+            cursorBlock++
+        }
+        // 全部块排完：补章末留白并标 ready。
+        if (spec.blocks.isNotEmpty()) cursorY += endSpacerPx
+        contentHeight = cursorY
+        maxScroll = maxOf(0, contentHeight - viewportHint)
+        ready = true
+        buildComplete = true
+        return true
+    }
+
+    /**
+     * 把自然高度按行距倍数换算成实际高度。
+     *
+     * 换算口径统一在 [LineGeometry]（纯函数、有 JVM 单测），这里只做转发，避免"绘制用一套、
+     * 布局用另一套"导致文字错位。
+     */
+    private fun scaledLineHeight(naturalHeight: Int, mult: Float): Int =
+        LineGeometry.scaledHeight(naturalHeight, mult)
+
+    /**
+     * **只重算垂直几何，不重新测量任何文字。**
+     *
+     * 这是「行距 / 段落间距近乎实时」的核心：两者都不改变断行，所以每段的 `natural` 断行缓存
+     * 依然有效，只需用新参数把各段的 `docY` / `height` 与段间空白重算一遍——纯算术，一章
+     * 两百段也只是微秒级，可以每帧都做。
+     *
+     * 只对**纯行距/段距变化**生效；字号、字宽、字体、对齐、字间距这些影响断行的参数必须走
+     * [build]（判定见 [TypographyChangeKind.classify]）。
+     *
+     * @return true 表示成功按新参数重算；false 表示缓存不可用，调用方必须 [build]。
+     */
+    fun relayoutVertically(
+        paragraphSpacing: Int,
+        headingSpacing: Int,
+        lineSpacingMult: Float,
+        startSpacerPx: Int,
+        endSpacerPx: Int,
+        /** 首块是否为文字（决定是否加起始留白，与 build 的判断逐字一致）。 */
+        firstBlockIsText: Boolean,
+        /** 章内是否有任何内容块（决定是否加末尾留白，与 build 判断一致）。 */
+        hasBlocks: Boolean,
+    ): Boolean {
+        if (!ready) return false
+        val t = title ?: return false
+        if (flow.isEmpty()) return false
+        var y = t.height
+        if (firstBlockIsText) y += startSpacerPx
+
+        // **按 build 时的原始块顺序重放垂直布局**：文字段与图片/分隔线是交错的，只遍历
+        // segments 会把图片高度漏掉（整章会变矮、滚动位置漂移）。flow 记录了当时的顺序。
+        var textIndex = 0
+        for (item in flow) {
+            when (item) {
+                is FlowItem.Text -> {
+                    val seg = segments.getOrNull(textIndex) ?: return false
+                    textIndex++
+                    if (seg.natural == null) {
+                        // 被标题块吸收的段：不占垂直空间，docY 指向标题主行（与 build 一致）。
+                        continue
+                    }
+                    // 与 build 相同：用户行距 × 本书 CSS 行高。
+                    val effectiveMult = lineSpacingMult * seg.cssLineHeightRatio
+                    seg.lineSpacingMult = effectiveMult
+                    seg.height = scaledLineHeight(seg.natural!!.naturalHeight, effectiveMult)
+                    seg.docY = y
+                    y += seg.height
+                    // 底部空白：与 build 完全同源（bottomGapFor），并同样按 maxCssGapPx 截断。
+                    val gap = seg.bottomGapFor(paragraphSpacing, headingSpacing)
+                    y += gap.coerceAtMost(item.maxGap)
+                }
+                is FlowItem.Image -> {
+                    val img = images.getOrNull(item.index) ?: return false
+                    img.docY = y
+                    y += img.height
+                }
+                is FlowItem.Rule -> {
+                    val rule = rules.getOrNull(item.index) ?: return false
+                    // 与 build 一致：分隔线上下各留 paragraphSpacing（下限 6）。
+                    y += paragraphSpacing.coerceAtLeast(6)
+                    rule.docY = y
+                    y += rule.height + paragraphSpacing.coerceAtLeast(6)
+                }
+                is FlowItem.Space -> y += item.height
+            }
+        }
+        if (hasBlocks) y += endSpacerPx
+        contentHeight = y
+        maxScroll = maxOf(0, contentHeight - viewportHint)
+        // 重新对齐 anchor：它们指向段顶（被吸收的段指向标题主行，build 里已写好，不动）。
+        for (seg in segments) {
+            if (seg.natural == null) continue
+            seg.anchors.forEach { anchorOffsets[it] = seg.docY }
+        }
+        return true
+    }
+
+    // ---- 标题块 --------------------------------------------------------------
+
+    /**
+     * The chapter's opening title run: the blocks that may be repeating the chapter title.
+     *
+     * Collected from the very first content block, stopping at the first block that cannot be part
+     * of it:
+     * - EPUB chapters mark their head with `<h1>`..`<h6>` headings — those are collected wherever
+     *   they are, because the markup itself vouches for them;
+     * - TXT chapters have no such markup and open with a plain paragraph that repeats the parsed
+     *   title verbatim (`第一章 元老 Old Head`). Only that **first** block is offered, and only its
+     *   exact text match is used (see `NovelChapterTitles.resolve`), so no body text is at risk.
+     *
+     * [blockIndices] maps each collected entry back to its index in [ChapterSpec.blocks], which is
+     * what the absorption step needs: an absorbed block MUST keep its ordinal, because the
+     * full-text search subsystem addresses paragraphs by that index.
+     */
+    private class LeadingRun(
+        val blocks: List<NovelChapterTitles.LeadingBlock>,
+        val blockIndices: List<Int>,
+    )
+
+    private fun leadingHeadingRun(spec: ChapterSpec): LeadingRun {
+        val blocks = mutableListOf<NovelChapterTitles.LeadingBlock>()
+        val indices = mutableListOf<Int>()
+        for ((index, block) in spec.blocks.withIndex()) {
+            val text = block as? ChapterSpec.BlockSpec.Text ?: break
+            if (text.blockType == BlockType.SPACE || text.blockType == BlockType.HR) break
+            // The chapter's first block may be a plain paragraph (TXT); any later block must be an
+            // actual heading to stay part of the run.
+            if (!text.isHeading && blocks.isNotEmpty()) break
+            blocks += NovelChapterTitles.LeadingBlock(text.text.toString().trim(), text.isHeading)
+            indices += index
+            // A chapter head is at most marker + title + subtitle; never scan the whole chapter.
+            if (blocks.size >= MAX_LEADING_HEADINGS) break
+        }
+        return LeadingRun(blocks, indices)
+    }
+
+    /**
+     * Lays out [parts] as a centred title block starting at document Y 0 (the block is always the
+     * first thing in the chapter, so its [TitleBlock.docY] is 0).
+     *
+     * Metric derivation (all from the body font size F, so the block scales with 字号):
+     *
+     * | element  | size    | weight | colour          | letterSpacing | vertical gap above           |
+     * |----------|---------|--------|-----------------|---------------|------------------------------|
+     * | kicker   | 1.10 F  | normal | fg @ 0.72 alpha | 0.18 em       | 1.60 F (block top)           |
+     * | rule 1   | 1dp     | —      | blend(bg,fg,.26)| —            | 0.75 F after kicker          |
+     * | main     | 1.60 F  | bold   | fg (full)       | —             | 1.00 F after rule            |
+     * | rule 2   | 1dp     | —      | blend(bg,fg,.26)| —            | 0.85 F after main            |
+     * | subtitle | 1.00 F  | normal | fg @ 0.58 alpha | 0.22 em       | 0.85 F after rule            |
+     * | rule 3   | 1dp     | —      | blend(bg,fg,.26)| —            | 0.60 F after subtitle        |
+     * | body     | F       | —      | fg              | —             | 1.60 F after the closing rule|
+     *
+     * Rules span exactly the body text column (`hPad .. width - hPad`, i.e. the same `contentWidth`
+     * the body paragraphs are laid out in) and every row is centred on the same column axis as the
+     * body text, which is what makes the block read as one system with the prose below it.
+     *
+     * When there is no subtitle the closing rule still follows [parts] `.main` (with the 1.60 F gap
+     * into the body), so the area always reads as a closed system rather than an unfinished header.
+     *
+     * [topInsetPx] is the **minimum** band above the first row: the block takes whichever is larger,
+     * the design gap ([TitleStartGapEm]) or the space the chapter-pull indicator needs (see
+     * [ChapterPullIndicatorGeometry.titleTopInsetPx]). The title block therefore grows with the
+     * reader's font size and with the indicator's real extent instead of relying on one fixed
+     * offset that happened to look right in one screenshot — which is exactly what used to make the
+     * "上一章 · …" pill cover the kicker row.
+     */
+    private fun layoutTitleBlock(
+        title: TitleBlock,
+        parts: NovelTitleParts,
+        basePaint: TextPaint,
+        hPad: Int,
+        contentWidth: Int,
+        background: Int,
+        foreground: Int,
+        topInsetPx: Int,
+        density: Float,
+    ) {
+        title.parts = parts
+        title.docY = 0
+        // Design gap (proportional to the body font) vs. the band the pull indicator actually
+        // occupies. The larger wins; nothing is ever clipped, shrunk or hidden.
+        val designTopGapPx = (basePaint.textSize * TitleStartGapEm).roundToInt()
+        var y = maxOf(designTopGapPx, topInsetPx)
+
+        // Hairlines removed by user request: no rule geometry is derived any more, and `title.rules`
+        // stays empty for every chapter. The drawing loop still handles an empty list, so no other
+        // code needed to change.
+
+        fun addRow(
+            text: String,
+            sizeEm: Float,
+            bold: Boolean,
+            colorArgB: Int,
+            letterSpacingEm: Float,
+            fitToOneLine: Boolean = false,
+        ) {
+            val paint = TextPaint(basePaint)
+            paint.textSize = basePaint.textSize * sizeEm
+            paint.typeface = Typeface.create(basePaint.typeface ?: Typeface.DEFAULT, if (bold) Typeface.BOLD else Typeface.NORMAL)
+            paint.color = colorArgB
+            paint.letterSpacing = letterSpacingEm
+            if (fitToOneLine) {
+                // Shrink to fit instead of wrapping. A transliteration subtitle that breaks into a
+                // two-line orphan (`Bai Di` / `Cheng`) reads as a broken header, and the reference
+                // never does it; the floor keeps it legible rather than microscopic.
+                val limit = contentWidth.coerceAtLeast(1).toFloat()
+                var guard = 0
+                while (paint.measureText(text) > limit && paint.textSize > basePaint.textSize * TitleMinShrinkEm && guard++ < 32) {
+                    paint.textSize *= 0.96f
+                }
+            }
+            val layout = StaticLayout.Builder
+                .obtain(text, 0, text.length, paint, contentWidth.coerceAtLeast(1))
+                .setLineSpacing(0f, 1f)
+                .setAlignment(Layout.Alignment.ALIGN_CENTER)
+                .setIncludePad(false)
+                .setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE)
+                .setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE)
+                .build()
+            val row = TitleBlock.Row()
+            row.paint = paint
+            row.layout = layout
+            row.docY = y
+            row.height = layout.height
+            row.columnLeft = hPad.toFloat()
+            row.columnWidth = contentWidth
+            title.rows += row
+            if (text == parts.main && title.mainRowTop == null) title.mainRowTop = y
+            y += layout.height
+        }
+
+        val kicker = parts.kicker
+        if (kicker != null) {
+            addRow(kicker, TitleKickerSizeEm, bold = false, alphaColor(foreground, TitleKickerAlpha), TitleKickerTrackingEm)
+            y += (basePaint.textSize * TitleKickerToMainGapEm).roundToInt()
+        }
+        val hasSubtitle = !parts.subtitle.isNullOrBlank()
+        if (parts.main.isNotBlank()) {
+            addRow(parts.main, TitleMainSizeEm, bold = true, foreground, 0f)
+            // No rules any more: the gap to whatever follows carries the separation. A title with a
+            // subtitle keeps a tighter gap to it; a subtitle-less title opens straight into the body
+            // with a slightly LARGER gap, so it still reads as a finished block rather than a header
+            // that is missing something.
+            y += (basePaint.textSize * if (hasSubtitle) TitleMainToSubtitleGapEm else TitleMainToBodyGapEm)
+                .roundToInt()
+        }
+        val subtitle = parts.subtitle
+        if (subtitle != null) {
+            addRow(
+                subtitle,
+                TitleSubtitleSizeEm,
+                bold = false,
+                alphaColor(foreground, TitleSubtitleAlpha),
+                TitleSubtitleTrackingEm,
+                fitToOneLine = true,
+            )
+            y += (basePaint.textSize * TitleSubtitleToBodyGapEm).roundToInt()
+        }
+        title.height = y
+    }
+
+    /** [color]'s RGB at [alpha] (0..1), preserving the source colour, for title-block text. */
+    private fun alphaColor(color: Int, alpha: Float): Int {
+        val a = (alpha.coerceIn(0f, 1f) * 255f).roundToInt().coerceIn(0, 255)
+        return (a shl 24) or (color and 0x00FFFFFF)
+    }
+
+    /**
+     * Resolves the book CSS color against the theme: applied only when it stays readable on the
+     * current page background (relative-luminance contrast >= 2.0), so a dark/colored chapter
+     * style never renders invisible text on the user's chosen reading theme.
+     */
+    private fun readableColor(cssColor: Int?, background: Int, foreground: Int): Int {
+        if (cssColor == null) return foreground
+        val l1 = luminance(cssColor)
+        val l2 = luminance(background)
+        val contrast = (maxOf(l1, l2) + 0.05f) / (minOf(l1, l2) + 0.05f)
+        return if (contrast >= 2.0f) cssColor else foreground
+    }
+
+    private fun luminance(argb: Int): Float {
+        fun lin(c: Int): Float {
+            val s = c / 255f
+            return if (s <= 0.03928f) s / 12.92f else ((s + 0.055f) / 1.055f).pow(2.4f)
+        }
+        return 0.2126f * lin(Color.red(argb)) + 0.7152f * lin(Color.green(argb)) + 0.0722f * lin(Color.blue(argb))
+    }
+
+    /**
+     * 用新的主题色刷新本 doc 内**所有已排好的段**的绘制颜色，不重建任何 `StaticLayout`。
+     *
+     * 颜色变化（切换阅读主题 / 自定义前景背景）只影响绘制，不影响断行与行高 —— 不需要重新
+     * 测量文字。旧实现把 background/foreground 放进 `layoutTokenFor` 指纹，于是换一次主题
+     * 就等于三章全量重建；现在只做纯算术重着色（每段一次 `luminance`）。
+     *
+     * @return 是否有任何颜色真的变了。
+     */
+    fun recolor(background: Int, foreground: Int): Boolean {
+        var changed = false
+        for (seg in segments) {
+            val p = seg.paint ?: continue
+            val wanted = readableColor(seg.cssColorArgb, background, foreground)
+            if (p.color != wanted) {
+                p.color = wanted
+                changed = true
+            }
+        }
+        title?.let { t ->
+            for (row in t.rows) {
+                val p = row.paint ?: continue
+                if (p.color != foreground) {
+                    p.color = foreground
+                    changed = true
+                }
+            }
+        }
+        return changed
+    }
+
+    /**
+     * Scroll offset for a within-content fraction (0..1); transitions excluded.
+     *
+     * A chapter that fits entirely on screen has no scroll range, so the fraction cannot be
+     * recovered from the offset alone. The request is remembered in [fractionHint] so
+     * [fractionAt] can still report it (see that function).
+     */
+    fun offsetForFraction(fraction: Float): Int {
+        val f = fraction.coerceIn(0f, 1f)
+        fractionHint = f
+        val scrollable = maxOf(0, contentHeight - viewportHint)
+        return if (scrollable > 0) {
+            minScroll + (f * scrollable).roundToInt()
+        } else {
+            minScroll
+        }
+    }
+
+    /**
+     * Within-content fraction at [offset].
+     *
+     * When the chapter fits on one screen there is nothing to scroll, so the position is the last
+     * requested fraction (see [offsetForFraction]) rather than a hard 0: the whole chapter is on
+     * screen, which for a *deliberate* 100% jump means "you have seen all of it". Without this,
+     * `offsetForFraction(1f)` on a short last chapter came back as 0 and overall progress could
+     * never reach 100%.
+     */
+    fun fractionAt(offset: Int): Float {
+        val scrollable = maxOf(0, contentHeight - viewportHint)
+        if (scrollable <= 0) return fractionHint
+        val clamped = (offset - minScroll).coerceIn(0, scrollable)
+        return (clamped.toFloat() / scrollable).coerceIn(0f, 1f)
+    }
+
+    /** Document Y of the block containing anchor [id], or null when the anchor is missing. */
+    fun anchorOffset(id: String): Int? = anchorOffsets[id]
+}
+
+/**
+ * Self-drawn continuous reader view.
+ *
+ * - Each chapter becomes a [ChapterDoc] (text segments + full-width image blocks in one
+ *   document-Y space). No transition band between chapters: crossing a boundary is a hard cut
+ *   (user preference, 0.20.4.15).
+ * - Documents for the current and both adjacent chapters are pre-built from the adjacent
+ *   [ChapterSpec]s, so crossing a boundary swaps instantly (same frame, no decode/IO wait);
+ *   if a neighbor document is not ready (fast fling / preload lag), [onChapterRequested] asks
+ *   the ViewModel to load that chapter and land at its start/end.
+ * - A chapter switch fires exactly once per gesture (never per MOVE event).
+ * - Every frame draws only the visible region: per text segment only its visible line range;
+ *   per image only the intersecting band. Scrolling only mutates [scrollOffset].
+ *
+ * Vertical chapter-pull gesture (see [ChapterGestureController]): once the document is scrolled to
+ * a chapter boundary, continuing to drag in the reading direction no longer hard-cuts to the
+ * neighbour. Instead the boundary resists with a progressive rubber-band, a threshold indicator
+ * appears in the seam between the two chapters, the already-laid-out neighbour document is dragged
+ * in continuously, and releasing past the threshold (or with a fast flick) plays a spatial chapter
+ * transition; releasing below it springs back. At the first/last chapter the boundary only bounces.
+ */
+class NovelPagedView(
+    context: Context,
+    private val onPositionChange: (index: Int, fraction: Float) -> Unit,
+    private val onToggleControls: () -> Unit,
+    private val onChapterRequested: (index: Int, forward: Boolean) -> Unit,
+    private val onLinkClick: (href: String) -> Unit = {},
+    private val gestureConfig: ChapterGestureConfig = ChapterGestureConfig(),
+) : View(context) {
+
+    private var currentSpec: ChapterSpec? = null
+    private var prevSpec: ChapterSpec? = null
+    private var nextSpec: ChapterSpec? = null
+
+    private val docs = mutableMapOf<Int, ChapterDoc>()
+
+    /**
+     * 章节索引集合：**已知有文档但需要按当前排版参数重建**的章节。
+     *
+     * 注意（审计 R18 结论）：当前实现里参数变化时 `setContent` 会对三章都调用 `startDocLayout`
+     * （分帧推进），并用 `layoutTokenFor` 指纹判定是否需要重排，所以本集合**目前不会被填充**；
+     * `docFor` 仍然检查它，是为了在将来恢复"只重建当前章、邻章延后"的策略时不必改调用方。
+     * 真正保证"永远不画旧排版"的是 [layoutTokenFor] 指纹（见 `setContent`）。
+     */
+    private val staleDocs = mutableSetOf<Int>()
+
+    private var activeIndex: Int = -1
+    private val chapterScrolls = mutableMapOf<Int, Int>()
+
+    /**
+     * Position request received while the view was still unmeasured (see the size guard in
+     * [setContent]). Consumed exactly once by [onSizeChanged]; `null` means "no explicit request".
+     */
+    private var deferredInitialFraction: Float? = null
+    private var deferredInitialAnchor: String? = null
+
+    /**
+     * Search landing request received while unmeasured (same lifecycle as
+     * [deferredInitialFraction]): consumed exactly once by [onSizeChanged].
+     */
+    private var deferredInitialLanding: SegmentLanding? = null
+
+    /**
+     * 「排版参数变化 → 屏幕外重排当前章 → 排完换入并还原位置」的待办（P1-1）。
+     *
+     * 为什么不能原地重排：`startDocLayout` 会 `beginBuild` 清空 `segments`，而
+     * `restoreReadingAnchor` 紧接着就要用 `segments[anchor.segmentIndex]` 定位 —— 半成品里
+     * 那个段通常还没排到，于是退化成用半成品 `contentHeight` 换算的 `offsetForFraction`，
+     * 落点既不是原来那一行也不是原来的比例。屏幕外重排让"换入"和"还原"同时发生，
+     * 屏幕上始终保持一份**完整**文档（不闪白、不跳动）。
+     */
+    private val pendingRelayout = PendingRelayout()
+
+    /** 屏幕外正在重排的当前章文档：换入前绝不绘制，也不参与滚动/手势计算。 */
+    private var stagingDoc: ChapterDoc? = null
+
+    /**
+     * 待还原的阅读位置（**只消费一次**）。
+     *
+     * 参数变化时从**完整**的旧文档上捕获，等新文档排完（`buildComplete`）再消费；
+     * 中途再次变化/换章则整体丢弃，绝不把过期锚点套到新几何上。
+     */
+    private var pendingPositionRestore: PendingPositionRestore? = null
+
+    private class PendingPositionRestore(
+        val chapterIndex: Int,
+        val anchor: ReadingAnchor?,
+        val oldFraction: Float,
+    )
+
+    /** Background texture toggle (reader preference); see [setBackgroundTexture]. */
+    private var backgroundTextureEnabled: Boolean = true
+
+    /** 用户纹理背景主题（[NovelReaderTheme.TEXTURE]）；独占背景绘制。 */
+    private var themeBackdrop: Boolean = false
+
+    private var background: Int = 0xFF000000.toInt()
+    private var foreground: Int = 0xFFFFFFFF.toInt()
+    private var hPad: Int = 0
+    private var topPad: Int = 0
+    private var bottomPad: Int = 0
+    private var lineSpacingMult: Float = 1f
+    private var paragraphSpacingPx: Int = 0
+    /** Letter spacing in em; applied to [paint] so layout and drawing agree. */
+    private var letterSpacingEm: Float = 0f
+
+    /**
+     * 两端对齐开关：绘制时把**除了段落最后一行之外**的行拉伸到满列宽。
+     *
+     * Android 的 `Layout.Alignment` 没有两端对齐选项，所以它必须由绘制端实现。
+     * 只拉伸行内**字间距**（不缩放字形），这样文字形状不变形，只是行尾被推到列右边界。
+     */
+    private var justifyText: Boolean = false
+    private var alignment: Layout.Alignment = Layout.Alignment.ALIGN_NORMAL
+    private var firstLineIndentCount: Int = 0
+    private var lastTextSize: Float = 0f
+    private var lastTypeface: Typeface? = null
+
+    /**
+     * **物理安全下限**：当前字体/字号下"相邻行不重叠"的最小行距倍数。
+     *
+     * 逻辑刻度已经把最紧的一端限制在 0.86×，但不同字体的墨迹占行框比例并不相同
+     * （实测本机默认字体：行框 80px、代表字墨迹 64px，比例 0.80；衬线/等宽字体各不相同）。
+     * 所以绘制前再按真实度量夹一次，保证"任何允许的逻辑值 + 任何字体"都不会重叠。
+     *
+     * 只在字号/字体真正变化时重算（缓存），不进入每帧路径。
+     */
+    private var safeLineSpacingFloor: Float = 1f
+    private var safeFloorKey: Pair<Float, Typeface?>? = null
+
+    /** 按 [paint] 的真实度量算出安全下限（带缓存）。 */
+    private fun refreshSafeLineSpacingFloor() {
+        val key = paint.textSize to paint.typeface
+        if (key == safeFloorKey) return
+        safeFloorKey = key
+        // 行框高：用真实 StaticLayout 量（26sp 下 80px），比 ascent/descent 之和更接近实际行高。
+        val probe = StaticLayout.Builder
+            .obtain("汉字国永", 0, 4, paint, 800)
+            .setLineSpacing(0f, 1f)
+            .setIncludePad(false)
+            .setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE)
+            .setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE)
+            .build()
+        val lineBox = probe.getLineTop(1).toFloat()
+        // 墨迹高：取一组"上下都伸得最远"的汉字（含下沉的竖钩与上伸的撇）实测边界盒。
+        val bounds = Rect()
+        paint.getTextBounds("国永夏簿", 0, 4, bounds)
+        safeLineSpacingFloor = NovelTypography.minSafeLineSpacingMultiplier(
+            lineBoxHeightPx = lineBox,
+            inkHeightPx = bounds.height().toFloat(),
+        )
+    }
+
+    /** 把用户行距倍数夹到物理安全下限之上（**只夹下限**，上限交给逻辑刻度）。 */
+    private fun safeLineSpacingMultiplier(requested: Float): Float {
+        refreshSafeLineSpacingFloor()
+        return if (requested.isNaN() || requested <= 0f) 1f else requested.coerceAtLeast(safeLineSpacingFloor)
+    }
+
+    /**
+     * 真正参与几何的行距倍数 = 逻辑刻度给出的倍数，再按本机字体度量夹住安全下限。
+     *
+     * 所有排版/绘制路径都必须用它 —— 这样"逻辑值 -3"在任何字体下都不会让相邻行重叠。
+     * 字段 [lineSpacingMult] 保留**用户请求的原始倍数**，只用于变化检测。
+     */
+    private val effectiveLineSpacingMult: Float
+        get() = safeLineSpacingMultiplier(lineSpacingMult)
+
+    private var contentId: Int = -1
+
+    // --- gestures -----------------------------------------------------------
+
+    private var lastY: Float = 0f
+    private var downX: Float = 0f
+    private var downY: Float = 0f
+    private var dragging = false
+    private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
+    private val flingMinVelocity = ViewConfiguration.get(context).scaledMinimumFlingVelocity.toFloat()
+    private val flingMaxVelocity = ViewConfiguration.get(context).scaledMaximumFlingVelocity.toFloat()
+    private var velocityTracker: VelocityTracker? = null
+    private var flingActive = false
+
+    /**
+     * Platform inertia integrator (`android.widget.OverScroller`, the same physics ScrollView and
+     * RecyclerView use). Time-based, frame-rate independent, with a continuous decay curve; it is
+     * also given the chapter's scroll range so the coast stops exactly at the boundary.
+     */
+    private val scroller = OverScroller(context)
+
+    /** One chapter per gesture: cleared on ACTION_DOWN, set when an edge switch fires. */
+    private var edgeConsumedInGesture = false
+
+    /**
+     * Largest raw pull (px) a single touch event may contribute towards arming the chapter-pull.
+     *
+     * A fast swipe can push past the chapter boundary by more than the arm threshold in one MOVE
+     * event (finger travels hundreds of px between frames). Seeding the pull with the full leftover
+     * — or letting a few fast MOVE events accumulate the whole distance — would start the pull
+     * already ARMED, so releasing the quick swipe switches chapters without the user deliberately
+     * pulling the indicator to the threshold ("快速滑动直接跳过页面"). Capping both the seed and
+     * each per-event drag step means arming requires a *sustained* drag past the boundary: a flick
+     * springs back, a deliberate pull fills the ring and switches. Fast swipes still scroll fast
+     * within the chapter (the fling is preserved); only unintended chapter jumps are prevented.
+     */
+    private fun maxPullStepPx(): Float =
+        viewportHeight() * gestureConfig.triggerThresholdFraction * 0.25f
+
+    // --- vertical chapter-pull gesture --------------------------------------
+
+    private val gesture = ChapterGestureController(gestureConfig)
+
+    /** Chapter being pulled in while [gesture] is active (documents live in [docs]). */
+    private var gestureTargetIndex = -1
+    private var gestureTargetSnapshot: ChapterDoc? = null
+    private var gestureTargetTitle: String? = null
+    private var gestureFrameNanos = 0L
+
+    /** Theme accent for the threshold indicator; defaults to the reader foreground colour. */
+    private var accentColor: Int = 0xFFFFFFFF.toInt()
+    private var nextLabelPrefix: String = ""
+    private var prevLabelPrefix: String = ""
+
+    /**
+     * 点击两侧翻页：开启时点击屏幕左/右区域翻上一页/下一页（保持原有行为）；
+     * 关闭时点击两侧不再翻页，任意位置点击都只切换控制栏。
+     */
+    private var tapPageTurn: Boolean = true
+
+    /** ACTION_DOWN 时刻（毫秒），用于把长按排除在点击翻页之外。 */
+    private var downTimeMs: Long = 0L
+
+    /** 长按判定阈值（毫秒），来自系统 ViewConfiguration（静态 getLongPressTimeout）。 */
+    private var longPressTimeoutMs: Int = ViewConfiguration.getLongPressTimeout()
+
+    /**
+     * 边界确认震动去重：一次滑动（一次边界确认）只震一次；拉回阈值以下或新的触摸后允许再次触发。
+     */
+    private var pullHapticFired = false
+
+    private val paint = TextPaint().apply { isAntiAlias = true }
+    private val imagePaint = Paint().apply {
+        isAntiAlias = true
+        isFilterBitmap = true
+    }
+    private val transitionPaint = Paint()
+
+    /** Reused per-frame draw rects for image bands (avoids per-frame allocations while scrolling). */
+    private val imageSrcRect = Rect()
+    private val imageDstRect = Rect()
+
+    // Threshold indicator paints/geometry (allocated once; the gesture only mutates values).
+    private val gesturePaint = Paint().apply {
+        isAntiAlias = true
+        style = Paint.Style.FILL
+    }
+    private val gestureRingPaint = Paint().apply {
+        isAntiAlias = true
+        style = Paint.Style.STROKE
+    }
+    private val gestureLabelPaint = TextPaint().apply { isAntiAlias = true }
+    private val gestureArcRect = RectF()
+    private val gestureLabelRect = RectF()
+    private val gestureDensity = context.resources.displayMetrics.density
+
+    /**
+     * Single source of the pull indicator's vertical metrics: the drawing code below and the
+     * chapter title block's top inset both read it, so the two can never drift apart again (the
+     * "上一章 · …" pill overlapping the first title row was exactly such a drift).
+     */
+    private val indicatorGeometry = ChapterPullIndicatorGeometry(gestureConfig, gestureDensity)
+
+    /**
+     * Bridging layer to `ExploreByTouchHelper`'s protected `createNodeForChild`.
+     *
+     * `ExploreByTouchHelper` enables accessibility focus movement, so it cannot be replaced by a
+     * plain node-info override.
+     */
+    private inner class PageAccessibilityHelper : ExploreByTouchHelper(this) {
+        private val virtualIdToOrdinal = HashMap<Int, Int>()
+        private val ordinalToVirtualId = HashMap<Int, Int>()
+        private var cachedKey: String? = null
+        private var cachedNodes: List<NovelAccessibilityBlocks.Node> = emptyList()
+
+        override fun getVirtualViewAt(x: Float, y: Float): Int {
+            val nodes = currentNodes()
+            if (nodes.isEmpty()) return HOST_ID
+            val docY = (y - topPad).toInt() + scrollOffset()
+            val hit = nodes.firstOrNull { docY >= it.top && docY < it.bottom } ?: return HOST_ID
+            return virtualIdFor(hit.ordinal)
+        }
+
+        override fun getVisibleVirtualViews(virtualViewIds: MutableList<Int>) {
+            currentNodes().forEach { virtualViewIds += virtualIdFor(it.ordinal) }
+        }
+
+        override fun onPopulateNodeForVirtualView(
+            virtualViewId: Int,
+            node: AccessibilityNodeInfoCompat,
+        ) {
+            val ordinal = virtualIdToOrdinal[virtualViewId]
+            val block = currentNodes().firstOrNull { it.ordinal == ordinal }
+            if (block == null) {
+                // The helper requires a non-empty text/bounds pair; report an empty node that is
+                // immediately excluded so a stale id never produces a bogus announcement.
+                node.contentDescription = ""
+                node.setBoundsInParent(android.graphics.Rect(0, 0, 1, 1))
+                return
+            }
+            node.contentDescription = block.text
+            node.className = "android.widget.TextView"
+            node.isFocusable = true
+            node.isEnabled = true
+            node.isVisibleToUser = true
+            val top = block.top - scrollOffset() + topPad
+            val bottom = block.bottom - scrollOffset() + topPad
+            node.setBoundsInParent(
+                android.graphics.Rect(hPad, top, width - hPad, bottom.coerceAtLeast(top + 1)),
+            )
+        }
+
+        override fun onPerformActionForVirtualView(
+            virtualViewId: Int,
+            action: Int,
+            arguments: android.os.Bundle?,
+        ): Boolean {
+            if (action == AccessibilityNodeInfoCompat.ACTION_CLICK) {
+                // A click on a paragraph moves the reading position there and re-announces it, so
+                // talk-back users can navigate the chapter paragraph by paragraph.
+                val ordinal = virtualIdToOrdinal[virtualViewId] ?: return false
+                val block = currentNodes().firstOrNull { it.ordinal == ordinal } ?: return false
+                scrollToDocumentOffset(block.top)
+                sendEventForVirtualView(virtualViewId, AccessibilityEvent.TYPE_VIEW_FOCUSED)
+                return true
+            }
+            return false
+        }
+
+        /** Visible blocks for the current scroll/typo state, recomputed only when the page moves. */
+        fun currentNodes(): List<NovelAccessibilityBlocks.Node> {
+            val doc = activeDoc() ?: return emptyList()
+            val key = "${activeIndex}:${scrollOffset()}:${doc.contentHeight}:${doc.segments.size}:${width}x$height"
+            if (key == cachedKey) return cachedNodes
+            val scrolled = scrollOffset()
+            val blocks = buildList {
+                doc.segments.forEachIndexed { ordinal, seg ->
+                    val text = NovelAccessibilityBlocks.announceableText(seg.text) ?: return@forEachIndexed
+                    add(
+                        NovelAccessibilityBlocks.Node(
+                            ordinal = ordinal,
+                            top = seg.docY,
+                            bottom = seg.docY + seg.height,
+                            text = text,
+                            isHeading = seg.isHeading,
+                        ),
+                    )
+                }
+            }
+            cachedNodes = NovelAccessibilityBlocks.visible(
+                blocks = blocks,
+                viewportTop = scrolled,
+                viewportHeight = viewportHeight(),
+                overscanPx = viewportHeight() / 4,
+            )
+            cachedKey = key
+            return cachedNodes
+        }
+
+        fun virtualIdFor(ordinal: Int): Int {
+            ordinalToVirtualId[ordinal]?.let { return it }
+            val id = ordinalToVirtualId.size + 1
+            ordinalToVirtualId[ordinal] = id
+            virtualIdToOrdinal[id] = ordinal
+            return id
+        }
+
+        /** Drops geometry caches after a chapter switch or typography change. */
+        fun invalidateNodes() {
+            cachedKey = null
+            cachedNodes = emptyList()
+            ordinalToVirtualId.clear()
+            virtualIdToOrdinal.clear()
+        }
+    }
+
+    private val pageAccessibilityHelper = PageAccessibilityHelper()
+
+    /** Scrolls so [docY] sits near the top of the viewport (used by accessibility paragraph taps). */
+    private fun scrollToDocumentOffset(docY: Int) {
+        val d = activeDoc() ?: return
+        setScrollOffset(docY.coerceIn(d.minScroll, d.maxScroll))
+        invalidate()
+    }
+
+    init {
+        isFocusableInTouchMode = true
+        // The chapter is drawn with StaticLayout and has no child views, so TalkBack would otherwise
+        // see a single opaque node. ExploreByTouchHelper publishes the blocks that are actually on
+        // screen as virtual nodes (paragraph granularity), which is the accessibility layer the
+        // audit asked for — without adding View children or changing the drawing path.
+        ViewCompat.setAccessibilityDelegate(this, pageAccessibilityHelper)
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        requestFocus()
+    }
+
+    override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
+        return when (keyCode) {
+            KeyEvent.KEYCODE_VOLUME_UP -> {
+                pageUp()
+                true
+            }
+            KeyEvent.KEYCODE_VOLUME_DOWN -> {
+                pageDown()
+                true
+            }
+            else -> super.onKeyDown(keyCode, event)
+        }
+    }
+
+    // --- auto scroll / page -------------------------------------------------
+
+    private var autoMode: Int = AUTO_OFF
+    private var autoSpeedPx: Int = 30
+
+    /**
+     * 自动滚动的小数像素累积量。
+     *
+     * ## 为什么必须累积（不能直接把速度取整）
+     *
+     * 速度刻度改成 1.0..10.0 档（见 [NovelAutoScroll]）后，最低档的每帧位移只有 **0.6px**。
+     * `advanceBy(delta: Int)` 只接受整数，若每帧传 `0.6.toInt()` = 0，画面**完全不动**；
+     * 若四舍五入成 1，则最慢档又被钉死在 1px/帧，用户要求的"更慢"就无法实现。
+     *
+     * 因此这里保留浮点累积：每帧把 `autoSpeedPxExact` 加到 [autoScrollAccumulator]，
+     * 满 1px 才真正滚动一次，余数留到下一帧。这样平均速度**精确**等于设定值，
+     * 且位移在时间上是均匀的（不会出现"攒 2 帧跳 1px"这种可感知的顿挫，因为 16ms 的
+     * 间隔下 1px 的跳动肉眼不可见）。
+     */
+    private var autoSpeedPxExact: Float = 30f
+    private var autoScrollAccumulator: Float = 0f
+
+    private var autoIntervalMs: Long = 8000L
+    private val autoRunnable = object : Runnable {
+        override fun run() {
+            if (autoMode == AUTO_SCROLL) {
+                // 浮点累积 → 整数位移，余数保留到下一帧（见 autoSpeedPxExact 的说明）。
+                autoScrollAccumulator += autoSpeedPxExact
+                val step = autoScrollAccumulator.toInt()
+                if (step > 0) {
+                    autoScrollAccumulator -= step
+                    if (!advanceBy(step)) {
+                        // reached the forward edge: auto-advance chapters (allowed to chain).
+                        edgeConsumedInGesture = false
+                        switchChapter(1)
+                    }
+                }
+                postDelayed(this, 16L)
+            } else if (autoMode == AUTO_PAGE) {
+                pageDown()
+                postDelayed(this, autoIntervalMs)
+            }
+        }
+    }
+
+    /**
+     * 启动自动滚动。
+     *
+     * @param speedPx 每帧滚动像素（**浮点**）。调用方应传入
+     *   `NovelAutoScroll.pixelsPerFrame(stored)` 的结果，而不是存储的档位值 ——
+     *   档位（1..10）与像素速度是两套刻度，直接把档位当像素会让最低档几乎静止。
+     *   保留 `Float` 重载是为了让"档位 → 像素"的换算**只发生在一处**。
+     */
+    fun startAutoScroll(speedPx: Float) {
+        stopFling()
+        autoMode = AUTO_SCROLL
+        autoSpeedPxExact = speedPx.coerceAtLeast(MIN_AUTO_SCROLL_PX_PER_FRAME)
+        autoSpeedPx = autoSpeedPxExact.toInt()
+        autoScrollAccumulator = 0f
+        removeCallbacks(autoRunnable)
+        postDelayed(autoRunnable, 16L)
+    }
+
+    /** 兼容旧调用点的整数重载：语义是「每帧像素」，不是「档位」。 */
+    fun startAutoScroll(speedPx: Int) = startAutoScroll(speedPx.toFloat())
+
+    fun startAutoPage(intervalMs: Long) {
+        stopFling()
+        autoMode = AUTO_PAGE
+        autoIntervalMs = intervalMs.coerceAtLeast(1000L)
+        removeCallbacks(autoRunnable)
+        postDelayed(autoRunnable, autoIntervalMs)
+    }
+
+    fun stopAuto() {
+        autoMode = AUTO_OFF
+        removeCallbacks(autoRunnable)
+    }
+
+    /**
+     * Indicator styling: theme accent colour plus the localized "next/previous chapter" prefixes
+     * drawn next to the threshold indicator (reuses the existing reader strings).
+     */
+    fun setGestureStyle(accentColor: Int, nextLabel: String, previousLabel: String) {
+        this.accentColor = accentColor
+        this.nextLabelPrefix = nextLabel
+        this.prevLabelPrefix = previousLabel
+    }
+
+    /** Enables/disables tap-to-turn-pages (点击左右区域翻页). When off, taps only toggle the controls. */
+    fun setTapPageTurn(enabled: Boolean) {
+        this.tapPageTurn = enabled
+    }
+
+    override fun onDetachedFromWindow() {
+        super.onDetachedFromWindow()
+        removeCallbacks(autoRunnable)
+        // 预排版泵也是自续的帧回调：detach 后必须停掉，否则"离开阅读器时仍在排版"，
+        // 既多付一次排版成本，也延长 View 的生命周期（runnable 一直持有它）。
+        removeCallbacks(layoutPumpRunnable)
+        layoutPumpActive = false
+        stopFling()
+        cancelGesture()
+        velocityTracker?.recycle()
+        velocityTracker = null
+    }
+
+    /**
+     * 窗口不可见时（Activity 进入后台 / 被其它页面覆盖）暂停一切自驱动画。
+     *
+     * `onDetachedFromWindow` 只在真正离开视图树时触发，而 App 退到后台时 View 仍然 attached。
+     * 若不在这里停，自动滚动/自动翻页会在用户看不见的情况下继续推进章节、持续写阅读进度，
+     * 甚至解析与解码后续章节（后台耗电 + 阅读位置被推走）。
+     */
+    override fun onWindowVisibilityChanged(visibility: Int) {
+        super.onWindowVisibilityChanged(visibility)
+        if (visibility != View.VISIBLE) {
+            removeCallbacks(autoRunnable)
+            removeCallbacks(layoutPumpRunnable)
+            layoutPumpActive = false
+            stopFling()
+        }
+    }
+
+    companion object {
+        private const val AUTO_OFF = 0
+        private const val AUTO_SCROLL = 1
+        private const val AUTO_PAGE = 2
+
+        /**
+         * 自动滚动的物理下限（每帧像素）。
+         *
+         * 0.6px/帧 ≈ 36px/s，约 50 秒滚过一屏 —— 这是"最慢但仍能感知到在动"的量级。
+         * 低于它用户会以为自动滚动坏了。由 [NovelAutoScroll.pixelsPerFrame] 保证下限，
+         * 这里再兜一次，防止外部调用传入 0 或负数导致完全不动。
+         */
+        private const val MIN_AUTO_SCROLL_PX_PER_FRAME = 0.6f
+
+        /**
+         * 预排版泵每帧的时间预算（纳秒）。
+         *
+         * 3ms 的依据：模拟器/中端机 60fps 的一帧是 16.6ms，本视图的绘制实测约 1ms，
+         * 所以 3ms 排版预算约占一帧的 18%，即使它和滚动动画挤在同一帧也不会掉帧；
+         * 而整章（165 章的书，典型 100~200 段）排版约 20~40ms，因此一屏之外的章
+         * 大约 10 帧内就能排完 —— 远早于用户滑到它。
+         */
+        private const val LAYOUT_BUDGET_NANOS = 3_000_000L
+
+        /** [ChapterDoc.buildStep] 内层单片预算：比外层的帧预算更细，便于均匀分配。 */
+        private const val LAYOUT_STEP_NANOS = 1_500_000L
+    }
+
+    private fun viewportHeight(): Int = (height - topPad - bottomPad).coerceAtLeast(1)
+
+    private fun contentWidth(): Int = (width - 2 * hPad).coerceAtLeast(1)
+
+    /**
+     * The document for [index], rebuilt on demand when it was invalidated by a typography change.
+     *
+     * `staleDocs` holds the chapters whose layout predates the current 行距 / 段间距 / 字号 settings
+     * (only the on-screen chapter is rebuilt eagerly — see [setContent]). Building it here means
+     * every consumer — drawing, scrolling, the chapter-pull gesture — transparently gets the fresh
+     * layout, so a stale document can never be committed or drawn.
+     *
+     * Returns null when the spec for [index] is not known yet (neighbour preload lag).
+     */
+    /**
+     * The document for [index], rebuilt on demand when it was invalidated by a typography change.
+     *
+     * @param budgetNanos 本帧允许花在排版上的时间。默认 [LAYOUT_STEP_NANOS]（约 1.5ms）：
+     *   **绘制 / 触摸 / 滚动路径一律给有限预算**，因为 `buildStep` 在预算用完时会把"到此为止"
+     *   的几何提交为可绘制文档（见其 KDoc），所以半成品也能正确画出来，下一帧继续。
+     *   只有"必须立刻拿到完整几何"的少数场景（翻章提交、`onSizeChanged` 的 fraction 换算）
+     *   才传 [Long.MAX_VALUE] 一次性排完。
+     *
+     * 历史缺陷（本轮修）：本函数曾在**所有**调用点用 `Long.MAX_VALUE` 整章同步排版，而它位于
+     * `onDraw` / `onTouchEvent` MOVE / `setScrollOffset` 等热路径上；配合 `pumpLayout` 在
+     * 手势/fling 期间主动让位，存在一条确定的"把整章 StaticLayout 塞进绘制帧"的路径。
+     *
+     * Returns null when the spec for [index] is not known yet (neighbour preload lag).
+     */
+    private fun docFor(index: Int, budgetNanos: Long = LAYOUT_STEP_NANOS): ChapterDoc? {
+        // 已存在但还没排完的文档：在给定预算内往前推一片。
+        if (index !in staleDocs) {
+            val d = docs[index]
+            if (d != null && !d.buildComplete) {
+                d.buildStep(budgetNanos)
+                // 还有剩余工作 → 让预排版泵在后续帧继续（它会在排完后自行停止）。
+                if (!d.buildComplete) kickLayoutPump()
+            }
+            return d
+        }
+        val spec = specOf(index) ?: run {
+            staleDocs -= index
+            docs.remove(index)
+            return null
+        }
+        staleDocs -= index
+        // 作废的文档必须立刻用当前参数重建；先只做"零块"部分（标题/起始几何）+ 一片正文，
+        // 余下交给预排版泵分帧推进 —— 绝不在绘制帧里排完整章。
+        return ChapterDoc().also {
+            startDocLayout(it, spec)
+            docs[index] = it
+        }
+    }
+
+    /** [index] 对应的 spec（当前章 / 前后邻章之一），未知时 null。 */
+    private fun specOf(index: Int): ChapterSpec? = when (index) {
+        currentSpec?.index -> currentSpec
+        prevSpec?.index -> prevSpec
+        nextSpec?.index -> nextSpec
+        else -> null
+    }
+
+    /**
+     * **预排版泵**：把还没排完的章（当前章优先，其次前后邻章）用固定时间预算往前推进。
+     *
+     * ## 为什么需要它（用户的第二个问题）
+     *
+     * 旧实现只在"真的要用某章文档"时才 build（绘制、触摸 MOVE、翻章），而 build 是**整章**
+     * 逐段 `StaticLayout`。于是快滑到章边界、或刚改过排版参数再切章时，那一帧要临时排一整章，
+     * 视觉上就是"滑到某个位置，下一段文字才突然冒出来"。
+     *
+     * 现在改成两段式：
+     * 1. `beginBuild` + `buildStep` 把排版切成可按帧推进的片；
+     * 2. 本方法在**每帧动画回调**里用 [LAYOUT_BUDGET_NANOS] 预算推进，当前章排完就排邻章。
+     *
+     * 因此用户看到的那一屏，以及下一屏会被用到的文字，**在进入可视区域之前就已完成排版**。
+     * 预算固定 + 只在帧回调里跑 ⇒ 不会为了"提前排"而拖垮滚动帧率或内存
+     * （同时只保留 current±1 三章文档，见 [setContent] 的 docs 裁剪）。
+     *
+     * 触摸进行中（`dragging`/手势中/fling 中）暂停：手势优先，避免和滚动抢主线程。
+     *
+     * @return true 表示还有活要干（调用方应继续排下一帧）。
+     */
+    private fun pumpLayout(): Boolean {
+        if (width <= 1 || height <= 1) return false
+        // 手势期间不抢主线程：滚动流畅度优先，排版在手指离开后的帧里补齐。
+        if (dragging || flingActive || gesture.state != ChapterGestureState.IDLE) return false
+        val deadline = System.nanoTime() + LAYOUT_BUDGET_NANOS
+        // 优先级：当前章（屏幕上正在读）→ 下一章 → 上一章。
+        val order = listOfNotNull(
+            activeIndex.takeIf { it >= 0 },
+            activeIndex + 1,
+            activeIndex - 1,
+        )
+        for (index in order) {
+            if (System.nanoTime() >= deadline) return true
+            val spec = specOf(index) ?: continue
+            val token = layoutTokenFor(spec)
+            // **当前章的屏幕外重排优先**（P1-1）：在换入之前，屏幕上那份完整文档绝不能动，
+            // 否则用户会看到半成品版式（甚至空白）—— 这正是旧实现"调字号位置跳动"的成因。
+            // 必须先于下面的 buildComplete 跳过判断，否则已经完整（但版式过期）的旧文档会让
+            // 循环直接 `continue`，屏幕外文档永远得不到推进。
+            val staging = stagingDoc
+            if (staging != null && index == activeIndex) {
+                if (pendingRelayout.isArmedFor(index, token)) {
+                    while (!staging.buildStep(LAYOUT_STEP_NANOS)) {
+                        if (System.nanoTime() >= deadline) return true
+                    }
+                    commitStaging(staging, index, token)
+                    continue
+                }
+                // 屏幕外文档已不对应当前排版指纹（理论上 setContent 会先整对作废，
+                // 这里是兜底）：直接丢弃，避免排版泵为了它持续空转。
+                discardPendingRelayout()
+            }
+            if (index !in staleDocs && docs[index]?.buildComplete == true) continue
+            val doc = docs[index] ?: ChapterDoc().also { docs[index] = it }
+            if (doc.buildComplete) continue
+            if (doc.layoutToken != token) {
+                // 还没有（或不再对应）这次排版任务：从头开始（同样只是"开始"，随后分帧推进）。
+                startDocLayout(doc, spec, token)
+            }
+            while (!doc.buildStep(LAYOUT_STEP_NANOS)) {
+                if (System.nanoTime() >= deadline) {
+                    // 让"半成品"也能正确绘制：几何已经按到此为止的块算好（buildStep 内部处理）。
+                    invalidate()
+                    return true
+                }
+            }
+            // 排完了：这一章不再是 stale，并且它现在有完整几何。
+            staleDocs -= index
+            if (index == activeIndex) {
+                // 当前章排版推进后，百分比/位置要跟上（纯算术）。
+                // 若本轮是"参数变化后的重排"，待还原的位置**只在这里**消费一次。
+                val restored = consumePendingPositionRestore()
+                notifyPosition()
+                if (restored) invalidate()
+            }
+            invalidate()
+        }
+        // 屏幕外重排还没排完（可能因为本帧预算用尽而提前 return 已覆盖，这里兜底）：
+        // 必须让泵继续跑，否则"参数变化"会永远停在旧版式上（用户会以为字号没生效）。
+        return stagingDoc?.buildComplete == false
+    }
+
+    /**
+     * 把屏幕外排完的当前章文档换入并**在完整几何上**还原阅读位置（P1-1 的唯一同步点）。
+     *
+     * 换入条件由 [PendingRelayout.tryConsume] 判定：章节索引与排版指纹都必须仍是当前值，
+     * 因此"排版途中又改了参数/换了章"的过期结果绝不会被换入（要求 7）。
+     */
+    private fun commitStaging(doc: ChapterDoc, index: Int, token: String) {
+        val currentToken = specOf(index)?.let { layoutTokenFor(it) }
+        if (currentToken == null || !pendingRelayout.tryConsume(index, token, currentToken)) {
+            // 过期结果：整对丢弃（文档 + 待还原位置），绝不换入、也不还原到过期版式。
+            discardPendingRelayout()
+            return
+        }
+        stagingDoc = null
+        docs[index] = doc
+        staleDocs -= index
+        val restored = consumePendingPositionRestore()
+        if (!restored) {
+            // 没有可还原的锚点（例如锚点源文档当时还不完整）：至少保证滚动位落在新几何的
+            // 合法区间内，绝不让旧版式的像素偏移把视图推到空白处。
+            chapterScrolls[index] = chapterScrolls[index]
+                ?.coerceIn(doc.minScroll, doc.maxScroll) ?: 0
+        }
+        notifyPosition()
+        invalidate()
+        kickLayoutPump()
+    }
+
+    /**
+     * 排版任务指纹：**所有影响断行/几何的输入**都必须在里面。
+     *
+     * 这曾经是一个真实缺陷（本轮修）：指纹只含章索引，于是改字号/字体/左右边距/对齐/
+     * 首行缩进/字间距时文档不重建，绘制却用新参数去翻译旧断行 —— 表现为"字号调不动、
+     * 边距把整行文字移出屏幕、对齐和缩进完全没反应"。
+     */
+    private fun layoutTokenFor(spec: ChapterSpec): String = buildString {
+        append(spec.index).append('|')
+        append(spec.blocks.size).append('|')
+        append(paint.textSize).append('|')
+        append(fontFamilyKey).append('|')
+        append(typefaceKeyOf(paint.typeface)).append('|')
+        append(paint.letterSpacing).append('|')
+        append(contentWidth()).append('|')
+        append(topPad).append('|')
+        append(bottomPad).append('|')
+        append(alignment).append('|')
+        append(justifyText).append('|')
+        append(firstLineIndentCount).append('|')
+        append(lineSpacingMult).append('|')
+        append(paragraphSpacingPx)
+        // 注意：**不要**把 background / foreground 放进指纹。
+        // 颜色只影响绘制（readableColor 的对比度门控与 blend 装饰），不影响 StaticLayout 的
+        // 断行与行高。放进来会让"切换主题"变成三章全量重建 —— 现在改由 setContent 的
+        // "只重着色"快速路径处理（recolorSegments）。
+    }
+
+    /**
+     * 一个 [Typeface] 的**稳定标识**。
+     *
+     * `Typeface.create()` 每次返回新对象，`==`/`hashCode` 都不是"同一字体"的可靠判据，
+     * 而 `toString()` 是 `Object` 默认实现（形如 `android.graphics.Typeface@bb3a13a0`），
+     * 每次都不一样 —— 用它们判断"字体是否变了"会永远得到"变了"。
+     *
+     * 更关键的是：`Typeface.create(SERIF/DEFAULT/SANS_SERIF, NORMAL)` 的 style/bold/italic
+     * **完全相同**（实测 tfKey 都等于 `0:00`），所以这三个标志根本无法区分字体族！
+     * 真正可靠的判据是调用方传进来的**族名**（[fontFamilyKey]），这里只做兜底。
+     */
+    private fun typefaceKeyOf(t: Typeface?): String {
+        val face = t ?: return "none"
+        return "s${face.style}b${if (face.isBold) 1 else 0}i${if (face.isItalic) 1 else 0}"
+    }
+
+    /**
+     * 当前字体族的名字（由 `setContent` 传入，例如 "" / serif / monospace / sans-serif）。
+     *
+     * 这是判断"字体是否真的换了"的唯一可靠依据 —— 见 [typefaceKeyOf] 的说明。
+     */
+    private var fontFamilyKey: String = ""
+
+    /**
+     * [TypographyChangeKind] 用的**稳定**字体标识：族名 + style 位。
+     *
+     * 为什么不用 `Typeface.toString()`：那是 `Object` 默认实现，形如
+     * `android.graphics.Typeface@bb3a13a0`，其是否稳定完全取决于平台有没有缓存 `Typeface`
+     * 实例（`Typeface.create(Typeface, int)` 在 style 相同时会提前返回同一实例，但这属于
+     * 实现细节，跨版本/跨厂商不保证）。一旦它不稳定，`TypographyChangeKind` 就会恒判
+     * `FULL_RELAYOUT`，「只重算几何」的快速路径永久关闭 —— 那正是本架构要消除的
+     * 每次调行距重建整章。族名（用户/调用方明确选择的族）与 style 位是确定的。
+     */
+    private fun stableTypefaceId(familyKey: String, t: Typeface?): String =
+        "$familyKey/${typefaceKeyOf(t)}"
+
+    /**
+     * **开始**一章的排版（不排完）：只做标题块与起始几何，正文块留给 [ChapterDoc.buildStep]。
+     *
+     * 这样事件回调（`setContent` / `onSizeChanged`）永远不会被整章 `StaticLayout` 阻塞，
+     * 排版成本被摊到后续帧里（由 [pumpLayout] 推进）。
+     */
+    private fun startDocLayout(doc: ChapterDoc, spec: ChapterSpec, token: String? = null) {
+        val cw = contentWidth()
+        val vh = viewportHeight()
+        val mult = effectiveLineSpacingMult
+        val headingSpacing = (paint.textSize * mult * 1.3f).toInt()
+        val startSpacer = (gestureConfig.chapterStartSpacerDp * gestureDensity).toInt()
+        val endSpacer = (gestureConfig.chapterEndSpacerDp * gestureDensity).toInt()
+        val titleTopInset = indicatorGeometry.titleTopInsetPx(paint.textSize)
+        val paragraphSpacingScaled = NovelTypography.paragraphGapPx(paragraphSpacingPx, paint.textSize)
+        doc.beginBuild(
+            spec, paint, cw, width, vh,
+            paragraphSpacingScaled, headingSpacing, mult, alignment,
+            firstLineIndentCount, background, foreground, startSpacer, endSpacer,
+            titleTopInset, gestureDensity,
+        )
+        doc.layoutToken = token ?: layoutTokenFor(spec)
+        // 立刻推进一小片：让首帧就有一批可画的块，同时保证不占用太多主线程时间。
+        doc.buildStep(LAYOUT_STEP_NANOS)
+        kickLayoutPump()
+    }
+
+    /**
+     * 在**屏幕外**开始一份当前章的重排（P1-1）。
+     *
+     * 与 [startDocLayout] 的唯一区别是它不换入：`docs[activeIndex]` 保持为完整旧文档，
+     * 因此屏幕上不会出现半成品版式；排完由 [commitStaging] 一次性换入并还原阅读位置。
+     */
+    private fun startStagingLayout(doc: ChapterDoc, spec: ChapterSpec, token: String) {
+        startDocLayout(doc, spec, token)
+    }
+
+    /**
+     * 作废"屏幕外重排 + 待还原位置"这一对状态（换章 / 尺寸变化 / 参数再次变化时调用）。
+     *
+     * 两步必须一起丢弃：只丢文档会把旧锚点套到新几何上，只丢锚点会让过期文档被换入。
+     */
+    private fun discardPendingRelayout() {
+        if (stagingDoc != null || pendingRelayout.isArmed) pendingRelayout.discard()
+        stagingDoc = null
+        pendingPositionRestore = null
+    }
+
+    private fun activeDoc(): ChapterDoc? = docFor(activeIndex)
+
+    private fun scrollOffset(): Int = chapterScrolls[activeIndex] ?: 0
+
+    private fun setScrollOffset(v: Int) {
+        val d = activeDoc() ?: return
+        chapterScrolls[activeIndex] = v.coerceIn(d.minScroll, d.maxScroll)
+    }
+
+    private fun fraction(): Float {
+        val d = activeDoc() ?: return 0f
+        return d.fractionAt(scrollOffset())
+    }
+
+    /**
+     * 记录当前屏幕顶端的**阅读锚点**：哪一段、段内第几行、该行行首字符偏移。
+     *
+     * 参数变化后如果只按像素位移还原，段落高度变了就会落到别的段落里（用户会看到"跳"）。
+     * 用「段索引 + 行索引 + 行首字符偏移」定位，即使行距/字号变化也能回到同一个字的附近。
+     */
+    private class ReadingAnchor(
+        val segmentIndex: Int,
+        /** 锚点行的行首字符偏移（跨字号也能定位到同一处文字）。 */
+        val charOffset: Int,
+        /**
+         * 锚点行的行顶相对视口顶的偏移（px）。
+         *
+         * 记录它是为了让"位置还原"精确到行内：正常情况锚点行就是视口里的第一条完整行，
+         * 该值 ≈ 0；若首段本身已跨过视口顶（行顶在视口之上），这个值会是负数，必须原样保留，
+         * 否则重排后会把整段往下推，表现为"阅读位置整体位移"。
+         */
+        val lineTopFromViewTop: Int,
+    )
+
+    private fun captureReadingAnchor(d: ChapterDoc, viewTop: Int): ReadingAnchor? {
+        for ((index, seg) in d.segments.withIndex()) {
+            val natural = seg.natural ?: continue
+            val segBottom = seg.docY + seg.height
+            if (segBottom <= viewTop) continue
+            val layout = natural.layout
+            val mult = seg.lineSpacingMult.coerceAtLeast(0.01f)
+
+            if (seg.docY > viewTop) {
+                // 视口顶部落在两段之间的空白里：这一段的第 0 行就是屏幕上的第一行文字。
+                return anchorForLine(seg, index, 0, viewTop)
+            }
+
+            // 段顶在视口之上：找到第一条**行顶不高于视口顶之下**的完整行。
+            // 用 getLineForVertical 配合逐个回退更稳：natY 恰好落在行间空白时，
+            // getLineForVertical 会返回**上一行**，直接拿来当锚点会整体偏一行。
+            val natY = ((viewTop - seg.docY) / mult).toInt()
+                .coerceIn(0, (natural.naturalHeight - 1).coerceAtLeast(0))
+            var line = layout.getLineForVertical(natY)
+            // 跳过所有"行底仍在视口顶之上"的行（即完全滚出屏幕的行）。
+            while (line < natural.lineCount - 1 &&
+                LineGeometry.scaledLineTop(layout.getLineBottom(line), mult) + seg.docY <= viewTop
+            ) {
+                line++
+            }
+            // 回退语义：如果这一行的**行顶**还在视口顶之上（行被截断），说明它是"部分可见"的
+            // 第一行。用户实际在读的是它，保留它的行顶偏移（负值），还原时才能回到同一位置。
+            return anchorForLine(seg, index, line, viewTop)
+        }
+        return null
+    }
+
+    /** 用段 [seg] 的第 [line] 行构造阅读锚点。 */
+    private fun anchorForLine(seg: TextSegment, index: Int, line: Int, viewTop: Int): ReadingAnchor? {
+        val natural = seg.natural ?: return null
+        val layout = natural.layout
+        val safeLine = line.coerceIn(0, (natural.lineCount - 1).coerceAtLeast(0))
+        val lineTopScaled = LineGeometry.scaledLineTop(layout.getLineTop(safeLine), seg.lineSpacingMult)
+        return ReadingAnchor(
+            segmentIndex = index,
+            charOffset = layout.getLineStart(safeLine),
+            // 锚点行顶相对视口顶的偏移：正常 ≈ 0，被截断时为负。
+            lineTopFromViewTop = (seg.docY + lineTopScaled - viewTop).toInt(),
+        )
+    }
+
+    /**
+     * 参数变化后把滚动位置还原到 [anchor] 指向的那一行行首。
+     *
+     * **只接受完整几何**（P1-1）：`ChapterDoc.segments` 是逐块增长的，`contentHeight` 在
+     * `buildStep` 预算用完时会被提交成一个"到此为止"的中间值。在那种半成品上取
+     * `segments[anchor.segmentIndex]` 多半取不到（退化成 `offsetForFraction(oldFraction)`），
+     * 而 `offsetForFraction` 又用半成品的 `contentHeight` 换算 —— 两者都算不出用户原来那一行，
+     * 于是"调完字号，内容窜一屏"。
+     *
+     * 因此这里分两步：
+     * - 文档完整 → 立刻按完整几何还原（[restoreReadingAnchorNow]）；
+     * - 文档还在排 → 只登记 [pendingPositionRestore]，由 [consumePendingPositionRestore]
+     *   在这一章**排完之后**消费一次。锚点只消费一次，反复恢复不会累积漂移。
+     *
+     * 找不到锚点（或它已越界）时退化为按 fraction 还原，保证任何情况下阅读位置都不会乱跳。
+     */
+    private fun restoreReadingAnchor(anchor: ReadingAnchor?, oldFraction: Float) {
+        val d = docs[activeIndex] ?: return
+        if (!d.buildComplete) {
+            pendingPositionRestore = PendingPositionRestore(activeIndex, anchor, oldFraction)
+            return
+        }
+        restoreReadingAnchorNow(d, anchor, oldFraction)
+    }
+
+    /**
+     * 消费待还原的阅读位置（**最多一次**）。
+     *
+     * 只在该章文档 `buildComplete` 之后调用：这是"排版重建"与"锚点还原"之间唯一的同步点。
+     * 消费后立刻清空槽位，因此后续帧（pumpLayout 继续推进邻章、普通绘制）绝不会再次还原，
+     * 也就不会出现"反复恢复导致越跳越远"。
+     *
+     * @return true 表示本次真的还原了位置（调用方需要重新 `notifyPosition()`）。
+     */
+    private fun consumePendingPositionRestore(): Boolean {
+        val pending = pendingPositionRestore ?: return false
+        if (pending.chapterIndex != activeIndex) {
+            // 已经换章：旧锚点对新章毫无意义，直接作废。
+            pendingPositionRestore = null
+            return false
+        }
+        val d = docs[activeIndex] ?: return false
+        if (!d.buildComplete) return false
+        pendingPositionRestore = null
+        restoreReadingAnchorNow(d, pending.anchor, pending.oldFraction)
+        return true
+    }
+
+    /**
+     * 在**已完整排版**的 [d] 上还原阅读位置。
+     *
+     * 调用方必须保证 `d.buildComplete`（见 [restoreReadingAnchor] 的说明）。
+     */
+    private fun restoreReadingAnchorNow(d: ChapterDoc, anchor: ReadingAnchor?, oldFraction: Float) {
+        if (anchor == null) {
+            chapterScrolls[activeIndex] = d.offsetForFraction(oldFraction)
+            return
+        }
+        val seg = d.segments.getOrNull(anchor.segmentIndex)
+        val natural = seg?.natural
+        if (seg == null || natural == null) {
+            chapterScrolls[activeIndex] = d.offsetForFraction(oldFraction)
+            return
+        }
+        // 在新几何下，把锚点行的行顶放回它原来相对视口顶的位置：
+        //   新滚动位 = 段顶 + 自然行顶 × 新行距倍数 − 锚点行顶相对视口顶的偏移
+        //
+        // 减号不能省：`lineTopFromViewTop` 记录的是"锚点行顶比视口顶低了/高了多少"。
+        // 正常情况它 ≈0（锚点行就是第一条完整行）；当锚点行本身被视口顶截断时它是负数，
+        // 表示这一行有一部分在视口之上，还原时必须把它推回去同样的量，否则每次调参数
+        // 都会把整段往下推，表现为"阅读位置系统性位移"。
+        val layout = natural.layout
+        val targetLine = layout.getLineForOffset(
+            anchor.charOffset.coerceIn(0, layout.text.length),
+        )
+        val newLineTop = LineGeometry.scaledLineTop(layout.getLineTop(targetLine), seg.lineSpacingMult)
+        chapterScrolls[activeIndex] = ReadingAnchorMath.restoreScroll(
+            newSegmentDocY = seg.docY,
+            newLineTop = newLineTop,
+            lineTopFromViewTop = anchor.lineTopFromViewTop,
+            minScroll = d.minScroll,
+            maxScroll = d.maxScroll,
+        )
+    }
+
+    /**
+     * Updates content + parameters. [contentId] identifies a chapter open/seek so the initial
+     * position is applied only then; font/size changes re-layout in place. [initialAnchor] is an
+     * XHTML anchor id to land at on open/seek (TOC fragment or internal link); it wins over
+     * [initialFraction] when the target exists, and degrades to the fraction position otherwise.
+     */
+    fun setContent(
+        contentId: Int,
+        current: ChapterSpec?,
+        prev: ChapterSpec?,
+        next: ChapterSpec?,
+        textPaint: TextPaint,
+        backgroundColor: Int,
+        textColor: Int,
+        horizontalPadding: Int,
+        topPadding: Int,
+        bottomPadding: Int,
+        lineSpacingMultiple: Float,
+        paragraphSpacing: Int,
+        alignment: Layout.Alignment,
+        firstLineIndentCount: Int,
+        /** Letter spacing in em (0f = none). Scales with font size, so it stays constant with 字号. */
+        letterSpacingEm: Float,
+        /**
+         * 当前字体族的名字（"" = 系统默认）。用于判断"字体是否真的换了"：
+         * `Typeface` 的 style/bold/italic 无法区分 serif/默认/无衬线（实测三者完全相同），
+         * 只有族名才是可靠判据。
+         */
+        fontFamilyName: String = "",
+        /**
+         * 两端对齐：绘制时把**除段落最后一行之外**的每一行拉伸到满列宽。
+         *
+         * 为什么不在 `StaticLayout` 里做：Android 的 `Layout.Alignment` 只有
+         * NORMAL/CENTER/OPPOSITE 三种，**没有两端对齐**。旧实现把 JUSTIFY 映射成 NORMAL，
+         * 于是"左对齐"和"两端对齐"完全一样 —— 这正是用户反馈"三个选项一个样子"的原因。
+         */
+        justify: Boolean = false,
+        initialFraction: Float?,
+        initialAnchor: String?,
+        initialLanding: SegmentLanding? = null,
+    ) {
+        val chapterChanged = contentId != this.contentId
+        this.contentId = contentId
+        if (chapterChanged && gesture.state != ChapterGestureState.IDLE) {
+            // External chapter open/seek while a pull was in flight: drop the pull so a stale
+            // target document can never be committed.
+            cancelGesture()
+        }
+        val fontChanged = textPaint.textSize != lastTextSize ||
+            fontFamilyName != fontFamilyKey ||
+            typefaceKeyOf(textPaint.typeface) != typefaceKeyOf(lastTypeface)
+        val paramsChanged = fontChanged || horizontalPadding != hPad || topPadding != topPad ||
+            bottomPadding != bottomPad || lineSpacingMultiple != lineSpacingMult ||
+            paragraphSpacing != paragraphSpacingPx || alignment != this.alignment ||
+            firstLineIndentCount != this.firstLineIndentCount ||
+            letterSpacingEm != this.letterSpacingEm
+
+        // ---------------------------------------------------------------
+        // **判定是否只需重算几何**（必须在下面把新参数写进字段之前算，否则会变成"自己和自己比"，
+        // 导致字号变化也被误判成几何变化 → 用旧断行画新字号，文字会重叠/错位）。
+        //
+        // 只有"不影响断行"的参数变化才走快速路径：
+        //   · lineSpacingMultiple（行距）—— 只改行高，不改每行放几个字
+        //   · paragraphSpacing（段距）—— 只改段间空白
+        // 其余（字号、字体、宽度、对齐、缩进、字间距）都会改变断行，必须完整重建。
+        // ---------------------------------------------------------------
+        val breaksLinesChanged = fontChanged ||
+            horizontalPadding != hPad ||
+            alignment != this.alignment ||
+            firstLineIndentCount != this.firstLineIndentCount ||
+            letterSpacingEm != this.letterSpacingEm
+        val lineSpacingChanged = lineSpacingMultiple != this.lineSpacingMult
+        val paragraphSpacingChanged = paragraphSpacing != paragraphSpacingPx
+        // 颜色（主题/自定义前景背景）只影响绘制，不影响断行 —— 单独识别出来走"只重着色"路径。
+        val colorOnlyChanged = (backgroundColor != background || textColor != foreground) &&
+            !fontChanged &&
+            horizontalPadding == hPad && topPadding == topPad &&
+            bottomPadding == bottomPad && !lineSpacingChanged && !paragraphSpacingChanged &&
+            alignment == this.alignment &&
+            firstLineIndentCount == this.firstLineIndentCount &&
+            letterSpacingEm == this.letterSpacingEm
+        val specs = listOfNotNull(prev, current, next)
+        // 用与单测同一套判据（TypographyChangeKind），避免这里手写的条件与测试脱节。
+        val changeKind = TypographyChangeKind.classify(
+            old = TypographyChangeKind.LayoutParams(
+                fontPx = lastTextSize,
+                typefaceId = stableTypefaceId(fontFamilyKey, lastTypeface),
+                contentWidth = 0, // 宽度变化由 onSizeChanged 全量重建处理，这里不参与判定
+                alignment = this.alignment.name,
+                firstLineIndent = this.firstLineIndentCount,
+                letterSpacingEm = this.letterSpacingEm,
+                lineSpacing = this.lineSpacingMult,
+                paragraphSpacing = this.paragraphSpacingPx,
+            ),
+            new = TypographyChangeKind.LayoutParams(
+                fontPx = textPaint.textSize,
+                // 用**稳定标识**（族名 + style 位），不用 `Typeface.toString()`：
+                // 后者是 Object 默认实现（`android.graphics.Typeface@bb3a13a0`），其稳定性取决于
+                // 平台是否缓存 Typeface 实例；一旦某版本/厂商返回新实例，这里就会恒判"字体变了"，
+                // 从而永久关闭「只重算几何」的快速路径。族名 + style 位才是本文件自己定义的可靠判据。
+                typefaceId = stableTypefaceId(fontFamilyName, textPaint.typeface),
+                contentWidth = 0,
+                alignment = alignment.name,
+                firstLineIndent = firstLineIndentCount,
+                letterSpacingEm = letterSpacingEm,
+                lineSpacing = lineSpacingMultiple,
+                paragraphSpacing = paragraphSpacing,
+            ),
+        )
+        val geometryOnlyChange = changeKind == TypographyChangeKind.Kind.GEOMETRY_ONLY &&
+            !breaksLinesChanged &&
+            (lineSpacingChanged || paragraphSpacingChanged) &&
+            !specs.any { it.index !in docs } &&
+            current?.index == activeIndex && prev == prevSpec && next == nextSpec
+
+        this.background = backgroundColor
+        this.foreground = textColor
+        this.hPad = horizontalPadding
+        this.topPad = topPadding
+        this.bottomPad = bottomPadding
+        this.lineSpacingMult = lineSpacingMultiple
+        this.letterSpacingEm = letterSpacingEm
+        this.justifyText = justify
+        this.fontFamilyKey = fontFamilyName
+        this.paragraphSpacingPx = paragraphSpacing
+        this.firstLineIndentCount = firstLineIndentCount
+        // 对齐方式必须写回字段：参数与同名字段重名，参数在函数体内遮蔽字段，漏掉这一行会让
+        // 排版路径（buildDoc / startDocLayout 都读字段）永远停在 ALIGN_NORMAL ——
+        // 用户选「居中」完全无效，并且因为 `alignment != this.alignment` 恒为 true，
+        // 连「只重算几何」的快速路径也会被永久关闭（拖行距/段距退化为每帧重建三章）。
+        // 必须放在上面 1955/1946 的比较之后，否则会变成"自己和自己比"。
+        this.alignment = alignment
+        paint.textSize = textPaint.textSize
+        paint.typeface = textPaint.typeface
+        paint.color = foreground
+        // 字间距：Paint.letterSpacing 以 em 为单位，随字号等比缩放，因此"每字呼吸感"
+        // 不随用户调整字号而失真。绘制与 StaticLayout 排版共用同一 paint，断行位置一致。
+        paint.letterSpacing = letterSpacingEm
+        if (fontChanged) {
+            lastTextSize = textPaint.textSize
+            lastTypeface = textPaint.typeface
+        }
+
+        // **首帧尺寸守卫（实测修复）**：`AndroidView.update` 在视图完成测量之前就会调用本方法，
+        // 此时 width/height == 0，`contentWidth()/viewportHeight()` 退化成 1px。
+        // 实测证据（emulator-5554，121 段章节，`NOVELPERF` 日志）：
+        //   setContent(w=0,h=0) → DOCBUILD ch=0 **3163ms**（主线程）
+        //   onSizeChanged(w=1080,h=2400) → 同一章重建 **36ms**
+        // 即首开白等 3.1 秒，**而那一版文档立刻被 `docs.clear()` 丢弃**。这是"长篇小说打开很卡"
+        // 的主要可感知来源之一（解析在 IO 线程，这一段在主线程）。
+        // 修复：未测量时只记录 spec 与目标章，不建文档；`onSizeChanged` 拿到真实尺寸后会无条件
+        // 全量重建（current/prev/next），因此不会漏建。0 与 1px 都视为未测量。
+        if (width <= 1 || height <= 1) {
+            this.prevSpec = prev
+            this.nextSpec = next
+            this.currentSpec = current
+            if (activeIndex < 0 && current != null) activeIndex = current.index
+            // The position request must survive the deferral: `onSizeChanged` restores from
+            // these instead of `fraction()` (which is 0 while no document exists yet, so
+            // dropping them would silently lose the saved reading progress on every open).
+            if (chapterChanged) {
+                deferredInitialFraction = initialFraction
+                deferredInitialAnchor = initialAnchor
+                deferredInitialLanding = initialLanding
+            }
+            invalidate()
+            return
+        }
+
+        // (re)build docs for the three specs when specs or layout params change
+        val specsChanged = specs.any { it.index !in docs } ||
+            current?.index != activeIndex || prev != prevSpec || next != nextSpec ||
+            paramsChanged
+
+        // ---------------------------------------------------------------
+        // **快速路径 0：只变了颜色 → 只刷新每段 paint.color，不重排任何文字**
+        //
+        // 主题切换（SYSTEM/WHITE/DARK/SEPIA/AMOLED/TEXTURE）只改 background/foreground，
+        // 它们只影响绘制颜色（readableColor 的对比度门控），**不影响断行与行高**。
+        // 旧实现对颜色变化也走整章重建（因为 background/foreground 曾经在 layoutToken 指纹里），
+        // 换一次主题 = 三章 StaticLayout 全量重建。现在只做纯算术重着色。
+        // ---------------------------------------------------------------
+        if (!specsChanged && colorOnlyChanged) {
+            for (doc in docs.values) doc.recolor(background, foreground)
+            notifyPosition()
+            invalidate()
+            return
+        }
+
+        // ---------------------------------------------------------------
+        // **快速路径：只变行距 / 段距 → 不重排文字，只重算几何**
+        //
+        // 行距与段落间距都不改变断行，所以每段缓存的「自然断行」依然有效，只需要按新参数把
+        // 各段的 docY / height 与段间空白重算一遍（纯算术）。一章两百段也只是微秒级，因此
+        // 这两个滑块可以每帧都真正更新正文，而不需要节流。
+        // （判定见上面的 geometryOnlyChange，已在写入字段前算好。）
+        // ---------------------------------------------------------------
+        if (geometryOnlyChange && !pendingRelayout.isArmed) {
+            val geomMult = safeLineSpacingMultiplier(lineSpacingMultiple)
+            val headingSpacing = (paint.textSize * geomMult * 1.3f).toInt()
+            val startSpacer = (gestureConfig.chapterStartSpacerDp * gestureDensity).toInt()
+            val endSpacer = (gestureConfig.chapterEndSpacerDp * gestureDensity).toInt()
+            val paraGap = NovelTypography.paragraphGapPx(paragraphSpacingPx, paint.textSize)
+            val oldFraction = fraction()
+            // **先捕获阅读锚点再重排**：锚点引用的是"旧几何 + 旧行距"，重排后旧坐标不再有意义。
+            val anchor = docs[activeIndex]?.let { captureReadingAnchor(it, chapterScrolls[activeIndex] ?: 0) }
+            var allOk = true
+            for (s in specs) {
+                val doc = docs[s.index] ?: continue
+                val sIsText = s.blocks.firstOrNull() is ChapterSpec.BlockSpec.Text
+                val sHasBlocks = s.blocks.isNotEmpty()
+                if (!doc.relayoutVertically(
+                        paraGap, headingSpacing, geomMult, startSpacer, endSpacer,
+                        firstBlockIsText = sIsText,
+                        hasBlocks = sHasBlocks,
+                    )
+                ) {
+                    allOk = false
+                    break
+                }
+            }
+            if (allOk) {
+                restoreReadingAnchor(anchor, oldFraction)
+                staleDocs.clear()
+                notifyPosition()
+                kickLayoutPump()
+                invalidate()
+                return
+            }
+            // 缓存不可用（例如有图片/分隔线的章节）：落到完整重建路径。
+        }
+
+        if (specsChanged) {
+            prevSpec = prev
+            nextSpec = next
+            currentSpec = current
+            val oldFraction = fraction()
+            // **字号等"会改变断行"的参数变化时，必须先捕获阅读锚点**：这类变化会让整章高度
+            // 整体改变，若只按 fraction（比例位置）还原，用户看到的那一行会漂到别处。
+            // 锚点 = (段索引, 行首字符偏移)，还原时能精确回到同一个字所在的行。
+            //
+            // 注意锚点必须从**完整**的旧文档上捕获：半成品文档里锚点段可能还没排到，
+            // 捕出来的锚点本身就是错的。
+            val activeDocBefore = docs[activeIndex]
+            // 只有**完整**的旧文档才能给出可信锚点：半成品的 segments 是残缺的，
+            // 捕出来的 (段索引, 字符偏移) 可能指向不存在的段（P1-1）。
+            val anchorSourceIsComplete = activeDocBefore != null && activeDocBefore.buildComplete
+            val paramChangeAnchor = if (paramsChanged && !chapterChanged && anchorSourceIsComplete) {
+                captureReadingAnchor(activeDocBefore!!, chapterScrolls[activeIndex] ?: 0)
+            } else {
+                null
+            }
+            if (chapterChanged) {
+                // 换章：屏幕外那份文档与待还原锚点都属于**上一章**，必须一起作废，
+                // 否则会把上一章的锚点套到新章的新几何上（跳章即跳动）。
+                discardPendingRelayout()
+            }
+            // **排版参数变化时不再同步整章重建**：行距 / 段间距 / 字号这类改动过去会把
+            // 「当前章 + 前一章 + 后一章」三份文档全部重排一遍（StaticLayout 逐段重建），
+            // 实测单次提交要 ~630ms，松手后有明显顿挫。
+            //
+            // 现在：
+            //   · **当前章**（P1-1）：在**屏幕外**重排一份新文档，屏幕上继续显示完整旧版式；
+            //     排完后在 pumpLayout 里换入并还原阅读位置。这样"重建"与"锚点还原"之间
+            //     不再存在半成品窗口 —— 旧实现在这里原地 beginBuild，锚点还原必然读到半成品
+            //     的 contentHeight，于是"调完字号内容窜一屏"。
+            //   · 相邻章：同样只"开始"排版，由 pumpLayout 在后续帧里用预算补齐，
+            //     用户滑到它们之前就已经排好（它们不在屏幕上，原地重建不会造成可见跳动）。
+            //
+            // 正确性由 `layoutTokenFor` 指纹保证：任何影响断行/几何的输入变化都会让指纹失配，
+            // 从而触发重建（见该函数说明）。
+            for (s in specs) {
+                val token = layoutTokenFor(s)
+                if (s.index == activeIndex && activeDocBefore != null && activeDocBefore.buildComplete) {
+                    if (activeDocBefore.layoutToken == token) {
+                        // 指纹没变：这份文档就是当前版式，不需要重排。
+                        // 若之前登记过（参数改过又改回来），同样作废，避免换入等价版式时
+                        // 多做一次锚点还原（那会让位置"闪一下"）。
+                        if (pendingRelayout.isArmed) discardPendingRelayout()
+                        continue
+                    }
+                    // 版式过期但文档完整：登记一次屏幕外重排（重复 setContent 幂等）。
+                    // 若之前已按**旧指纹**登记过（用户连续拖拽导致参数又变了），先整对作废，
+                    // 再用"屏幕上这份完整文档"重新捕获锚点 —— 过期结果绝不换入（要求 7）。
+                    if (!pendingRelayout.isArmedFor(s.index, token)) {
+                        discardPendingRelayout()
+                        pendingRelayout.arm(s.index, token)
+                        pendingPositionRestore = PendingPositionRestore(s.index, paramChangeAnchor, oldFraction)
+                        stagingDoc = ChapterDoc().also { startStagingLayout(it, s, token) }
+                    }
+                    continue
+                }
+                val existing = docs[s.index]
+                if (existing == null) {
+                    docs[s.index] = ChapterDoc().also { startDocLayout(it, s, token) }
+                } else if (existing.layoutToken != token) {
+                    // 章内容或**任何排版输入**变了（字号/字体/边距/对齐/缩进/字间距/行距/段距）：
+                    // 必须从头排版，旧几何立刻失效。
+                    startDocLayout(existing, s, token)
+                }
+            }
+            // 当前章还没建好（例如首次进入且 activeIndex 尚未对齐）：以 current 为准立即补齐，
+            // 否则屏幕上会短暂没有内容。
+            if (activeIndex !in docs && current != null) {
+                docs[current.index] = ChapterDoc().also { startDocLayout(it, current) }
+                staleDocs -= current.index
+            }
+            staleDocs.retainAll { it in specs.map { s -> s.index }.toSet() }
+            if (chapterChanged) {
+                // External open/resume: the ViewModel bumped the content id and wants the
+                // position at [initialFraction] (see also the chapterChanged-only branch below).
+                activeIndex = current?.index ?: activeIndex
+                val f = initialFraction ?: oldFraction
+                chapterScrolls[activeIndex] = activeDoc()?.offsetForFraction(f) ?: 0
+                // Precedence on open: anchor > landing > fraction (see setContent's doc).
+                if (!applyInitialAnchor(initialAnchor)) applyInitialLanding(initialLanding)
+            } else if (activeIndex < 0 && current != null) {
+                activeIndex = current.index
+                chapterScrolls[activeIndex] = activeDoc()?.offsetForFraction(initialFraction ?: 0f) ?: 0
+                if (!applyInitialAnchor(initialAnchor)) applyInitialLanding(initialLanding)
+            } else if (paramChangeAnchor != null) {
+                // 纯排版参数变化（字号/边距/字体等）：按阅读锚点还原位置，保证"正在读的那一行
+                // 还在原来的位置"，不会因为整章高度变化而跳动。
+                // 若当前章已登记屏幕外重排（P1-1），这里**不还原** —— 屏幕上那份文档仍是旧版式，
+                // 换入前先动滚动位只会让内容先跳一次；还原统一由 commitStaging 在换入时完成。
+                if (!pendingRelayout.isArmed) restoreReadingAnchor(paramChangeAnchor, oldFraction)
+            }
+            // drop docs far outside the window to bound memory
+            val keep = specs.map { it.index }.toSet()
+            docs.keys.retainAll { it in keep }
+        } else if (chapterChanged) {
+            // Within-chapter seek (e.g. dragging the chapter-scoped progress slider, or an
+            // internal anchor jump inside the same file): the specs are unchanged (same
+            // chapter/layout), so only the content id changed. The position must still be
+            // re-applied, otherwise the slider never moves the content.
+            activeIndex = current?.index ?: activeIndex
+            val f = initialFraction ?: fraction()
+            chapterScrolls[activeIndex] = activeDoc()?.offsetForFraction(f) ?: 0
+            if (!applyInitialAnchor(initialAnchor)) applyInitialLanding(initialLanding)
+        }
+        if (specsChanged || chapterChanged) {
+            notifyPosition()
+        }
+        invalidate()
+    }
+
+    /**
+     * 锚点落点（anchor id -> document Y 的定位目标）。第一次 setContent 在视图完成布局前
+     * 执行（宽度尚未确定，按 1px 布局的文档偏移无效），因此这里只记录锚点，真正的落点在
+     * [onSizeChanged] 用真实尺寸重建文档后应用（[applyInitialAnchor] 也会尝试即时应用，
+     * 用于同章 seek/已有真实尺寸的场景）。
+     */
+    private var pendingAnchorLanding: String? = null
+
+    /**
+     * Lands the current chapter at [anchor]'s block top when the anchor exists (else keeps the
+     * fraction position). Returns true when the anchor actually placed the view, which is what
+     * gives the documented precedence: anchor > landing > fraction.
+     */
+    private fun applyInitialAnchor(anchor: String?): Boolean {
+        if (anchor == null) return false
+        pendingAnchorLanding = anchor
+        val d = activeDoc() ?: return false
+        val offset = d.anchorOffset(anchor) ?: return false
+        chapterScrolls[activeIndex] = offset.coerceIn(d.minScroll, d.maxScroll)
+        return true
+    }
+
+    /**
+     * Lands the current chapter at [landing]'s segment top (full-text-search hit): scrolls so that
+     * the segment's top edge is at the viewport top.
+     *
+     * Resolution order is ordinal first, then a text-prefix scan, then [SegmentLanding.fallbackFraction];
+     * the prefix check makes a stale ordinal harmless (a re-parsed chapter whose block count shifted
+     * lands by text instead of at a random paragraph). Returns true when a segment was found.
+     */
+    private fun applyInitialLanding(landing: SegmentLanding?): Boolean {
+        val request = landing ?: return false
+        val d = activeDoc() ?: run {
+            // No document yet (first open before a real size is known): keep the request in the one
+            // deferral slot, so `onSizeChanged` consumes it exactly once together with the deferred
+            // anchor/fraction and clears it. A single slot means a stale landing can never survive a
+            // second size change (e.g. a rotation right after a search jump).
+            deferredInitialLanding = request
+            return false
+        }
+        val direct = d.segments.getOrNull(request.ordinal)
+        val seg = if (direct != null && direct.textStartsWith(request.textPrefix)) {
+            direct
+        } else {
+            d.segments.firstOrNull { it.textStartsWith(request.textPrefix) }
+        }
+        if (seg == null) {
+            // No match at all: fall back to the plain fraction (never leave the view where a
+            // previous chapter left it).
+            chapterScrolls[activeIndex] = d.offsetForFraction(request.fallbackFraction)
+            return false
+        }
+        chapterScrolls[activeIndex] = seg.docY.coerceIn(d.minScroll, d.maxScroll)
+        return true
+    }
+
+    private fun buildDoc(doc: ChapterDoc, spec: ChapterSpec) {
+        val cw = contentWidth()
+        val vh = viewportHeight()
+        // Heading spacing: ~1.3x the (body) line height, per the 1.2-1.5x guideline.
+        val mult = effectiveLineSpacingMult
+        val headingSpacing = (paint.textSize * mult * 1.3f).toInt()
+        val startSpacer = (gestureConfig.chapterStartSpacerDp * gestureDensity).toInt()
+        val endSpacer = (gestureConfig.chapterEndSpacerDp * gestureDensity).toInt()
+        // Band the title block must keep free above its first row so the backward chapter-pull
+        // indicator (progress line + badge + "上一章 · …" pill, anchored to this document's top)
+        // can never overlap the title. Derived from the indicator's real geometry and the body
+        // font size, so it stays correct for every 字号 / density / title length.
+        val titleTopInset = indicatorGeometry.titleTopInsetPx(paint.textSize)
+        // 段落间距改为**只依赖字号**的绝对像素（见 NovelTypography.paragraphGapPx）：
+        // 旧实现是 `字号 × 行距 × paragraphSpacing/10`，把行距混进了段间距 —— 这正是
+        // 「调行距时段间距跟着变、调段间距时段内行高也像变了」的根因。现在行距只作用于
+        // StaticLayout 的行框，段间距只作用于块与块之间，两者正交。
+        val paragraphSpacingScaled = NovelTypography.paragraphGapPx(paragraphSpacingPx, paint.textSize)
+        doc.build(
+            spec, paint, cw, width, vh,
+            paragraphSpacingScaled, headingSpacing, mult, alignment,
+            firstLineIndentCount, background, foreground, startSpacer, endSpacer,
+            titleTopInset, gestureDensity,
+        )
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        if (w <= 0 || h <= 0) return
+        // A size change invalidates the viewport-relative threshold and every laid-out document:
+        // drop any in-flight pull so a stale offset can never survive a configuration change.
+        cancelGesture()
+        val oldFraction = fraction()
+        val pendingAnchor = pendingAnchorLanding
+        // 尺寸变化会重建所有文档：屏幕外那份（按旧视口高度排的）与待还原锚点都已失效，
+        // 必须一起丢弃，否则会在新尺寸下用旧视口几何还原位置（旋转即跳动）。
+        discardPendingRelayout()
+        docs.clear()
+        // Size changes rebuild every document below, so nothing is stale any more. Clearing this
+        // set is what keeps `docFor` from trying to rebuild an index whose documents were dropped.
+        staleDocs.clear()
+        // 尺寸变化必须重新排版（断行变了）。当前章**一次排完**：下面的 anchor / fraction →
+        // offset 换算需要完整几何（`maxScroll`、`anchorOffset` 依赖整章高度），若只排一半，
+        // 旋转/分屏后落点会算错，用户会看到阅读位置跳动。相邻章交给预排版泵分帧推进。
+        //
+        // 已知代价（审计记录 N-03）：段落极多的章节 + 旋转屏幕时，这一帧是整章排版。
+        // 不改的理由：改成"分帧排完再定位"会让落点延迟到后续帧，期间的 anchor 依赖
+        // `deferred*` 槽位（只有一个槽位，旋转紧接着搜索跳转时会覆盖），风险高于收益。
+        for (spec in listOfNotNull(currentSpec, prevSpec, nextSpec)) {
+            docs[spec.index] = ChapterDoc()
+        }
+        activeIndex = currentSpec?.index ?: activeIndex
+        currentSpec?.let { spec ->
+            docs[spec.index]?.let { doc ->
+                buildDoc(doc, spec)
+                doc.layoutToken = layoutTokenFor(spec)
+            }
+        }
+        for (spec in listOfNotNull(prevSpec, nextSpec)) {
+            if (spec.index == activeIndex) continue
+            docs[spec.index]?.let { doc -> startDocLayout(doc, spec) }
+        }
+        if (activeIndex in docs) {
+            val d = docs[activeIndex] ?: return
+            // 首次布局：第一次 setContent 时视图尺寸未定（1px 布局的锚点偏移无效），
+            // 这里用真实尺寸重建后重新应用锚点落点；无锚点时按原 fraction 恢复。
+            //
+            // 尺寸守卫生效时 `deferred*` 才是权威请求（`oldFraction` 此时恒为 0）。用完之后
+            // 必须清空，否则下次旋转屏幕/尺寸变化会把旧位置再应用一次，覆盖用户已读到的位置。
+            val anchor = pendingAnchor ?: deferredInitialAnchor
+            val requestedFraction = if (deferredInitialFraction != null) {
+                deferredInitialFraction!!
+            } else {
+                oldFraction
+            }
+            val anchorOffset = anchor?.let { d.anchorOffset(it) }
+            if (anchorOffset != null) {
+                chapterScrolls[activeIndex] = anchorOffset.coerceIn(d.minScroll, d.maxScroll)
+                pendingAnchorLanding = null
+            } else {
+                chapterScrolls[activeIndex] = d.offsetForFraction(requestedFraction)
+            }
+            // Landing applies only when the anchor did not place the view (anchor > landing > fraction).
+            if (anchorOffset == null) {
+                applyInitialLanding(deferredInitialLanding)
+            }
+            deferredInitialFraction = null
+            deferredInitialAnchor = null
+            deferredInitialLanding = null
+        }
+        notifyPosition()
+        invalidate()
+    }
+
+    /**
+     * Paints the page background: the flat theme colour, or — on dark themes with the texture
+     * preference on — the seamless woven tile tiled at 1:1 physical pixels.
+     *
+     * The texture only ever modulates the *background*: the tile is re-centred on the theme colour
+     * by a ColorMatrix (see [NovelBackgroundTexture]), text is drawn on top by [drawDoc] with its
+     * own fully opaque paint, and the per-frame cost is a single fillRect through a cached
+     * BitmapShader (no allocation, no scaling, no filtering).
+     */
+    private fun drawBackground(canvas: Canvas) {
+        // 用户自绘纹理主题优先：它是一整张等比铺满的图片，不是可叠加的色调调制，
+        // 因此独占背景绘制（不与 setBackgroundTexture 的细密颗粒叠加，避免两套纹理打架）。
+        if (themeBackdrop) {
+            val coverPaint = NovelThemeBackdrop.paintFor(resources, width, height)
+            if (coverPaint != null) {
+                canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), coverPaint)
+                return
+            }
+            // 资源不可用：退回图片主色纯色，绝不闪白/留空。
+            canvas.drawColor(NovelThemeBackdrop.FALLBACK_BACKGROUND)
+            return
+        }
+        if (backgroundTextureEnabled && NovelBackgroundTexture.isDarkBackground(background)) {
+            val texturePaint = NovelBackgroundTexture.paintFor(resources, background)
+            if (texturePaint != null) {
+                canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), texturePaint)
+                return
+            }
+            // Asset failed to decode: fall through to the flat colour rather than leaving the
+            // reading surface unpainted.
+        }
+        canvas.drawColor(background)
+    }
+
+    /**
+     * 切换到「用户纹理背景」主题（[NovelReaderTheme.TEXTURE]）。
+     *
+     * 与 [setBackgroundTexture] 的区别：后者是在纯色暗色主题上叠加一层细密颗粒；前者是整张
+     * 图片铺满。两者互斥——启用本模式时忽略 [backgroundTextureEnabled]。
+     */
+    fun setThemeBackdrop(enabled: Boolean) {
+        if (themeBackdrop == enabled) return
+        themeBackdrop = enabled
+        invalidate()
+    }
+
+    /** Sets the background-texture preference (dark themes only; no-op on light/sepia themes). */
+    fun setBackgroundTexture(enabled: Boolean) {
+        if (backgroundTextureEnabled == enabled) return
+        backgroundTextureEnabled = enabled
+        invalidate()
+    }
+
+    // --- drawing ------------------------------------------------------------
+
+    override fun onDraw(canvas: Canvas) {
+        drawBackground(canvas)
+        val d = activeDoc() ?: return
+        if (!d.ready) {
+            // 当前章还没排到第一批块（理论上只在极端的首帧发生）：立刻推进一片并请求下一帧，
+            // 而不是画一张空白页。
+            if (!d.buildStep(LAYOUT_STEP_NANOS)) postInvalidateOnAnimation()
+            if (!d.ready) return
+        }
+        if (!d.buildComplete) {
+            // 当前章还有块没排完：继续按预算推进（**不是**整章一次排完）。
+            postInvalidateOnAnimation()
+            kickLayoutPump()
+        }
+        val pulling = gesture.state == ChapterGestureState.DRAGGING ||
+            gesture.state == ChapterGestureState.ARMED ||
+            gesture.state == ChapterGestureState.RETURNING
+        val transitioning = gesture.state == ChapterGestureState.TRANSITIONING
+        val e = when {
+            pulling -> gesture.effectiveDrag
+            transitioning -> gesture.transitionOffset
+            else -> 0f
+        }
+        if (e <= 0f || (!pulling && !transitioning)) {
+            drawDoc(canvas, d, scrollOffset())
+            return
+        }
+        // Chapter pull in flight: only the current chapter is displaced (rubber-band). The seam
+        // that opens below (forward) or above (backward) stays plain background while the finger
+        // is down — the neighbouring chapter is *not* revealed during the drag. It enters only
+        // once the finger is released past the threshold, when the spatial transition slides it
+        // in from the seam side (continuous hand-over, no flash).
+        val seamY: Float
+        if (gesture.direction >= 0) {
+            drawDoc(canvas, d, scrollOffset() + e.roundToInt())
+            if (transitioning) {
+                gestureTarget()?.let { drawDoc(canvas, it, (e - viewportHeight()).roundToInt()) }
+            }
+            // Seam = the current chapter's content bottom after the pull. For chapters shorter
+            // than the viewport this is `contentHeight`, not the viewport, so the indicator
+            // always hugs the actual content instead of floating in empty space. When a short
+            // chapter has been pulled completely past the top edge, the indicator stays pinned
+            // to the top so the armed state never disappears mid-pull.
+            seamY = (topPad + d.contentHeight.coerceAtMost(viewportHeight()) - e)
+                .coerceAtLeast(topPad.toFloat())
+        } else {
+            drawDoc(canvas, d, scrollOffset() - e.roundToInt())
+            if (transitioning) {
+                gestureTarget()?.let { drawDoc(canvas, it, (it.contentHeight - e).roundToInt()) }
+            }
+            seamY = topPad + e
+        }
+        val fade = if (transitioning) {
+            1f - gesture.transitionProgress
+        } else {
+            smoothStep(0f, 0.45f, gesture.progress)
+        }
+        drawGestureIndicator(canvas, seamY, fade)
+    }
+
+    /**
+     * 画一行**两端对齐**的文字：把这一行按字符均匀拉伸到 [Layout.getWidth] 满宽。
+     *
+     * 做法是逐字绘制并累加额外间距（不改字形、不缩放），因此：
+     * - 文字形状完全不变，只是字间空隙略微变大（这正是两端对齐的视觉效果）；
+     * - 行尾正好贴到列右边界，右边缘变得整齐；
+     * - 只在"还没有满行"的行上调用（段落最后一行保持自然长度）。
+     *
+     * 整行本来就填满列宽时（中文常态）额外间距为 0，绘制结果与左对齐完全一致 ——
+     * 所以打开两端对齐不会让中文正文变丑，只会让原本参差的右边缘变整齐。
+     *
+     * 性能：每个可见未满行每帧都要执行一次。旧实现逐字符 `measureText`（每字符一次 JNI，
+     * 一屏约数百次）+ 逐字符 drawText；现在字符宽度用一次 `getTextWidths` 批量取回
+     * （1 次 JNI），drawText 保持逐字符（按 x 逐字定位必须如此）。批量宽度与逐字符
+     * measureText 在 CJK 上逐字相同；西文带 kerning 的字体里批量宽度来自整行 shaping，
+     * 与 `natural`（也是整行 measure）严格一致，字符落点反而更准（累积宽度恰好等于
+     * natural，行尾精确贴边）。
+     */
+    private fun drawJustifiedLine(
+        canvas: Canvas,
+        layout: StaticLayout,
+        line: Int,
+        start: Int,
+        end: Int,
+        baseline: Float,
+        paint: TextPaint,
+    ) {
+        // 行尾的换行符不参与宽度计算（否则会多算一格空白）。
+        var last = end
+        while (last > start && (layout.text[last - 1] == '\n' || layout.text[last - 1] == ' ')) last--
+        if (last <= start) {
+            canvas.drawText(layout.text, start, end, layout.getLineLeft(line), baseline, paint)
+            return
+        }
+        val natural = paint.measureText(layout.text, start, last)
+        val avail = layout.width - layout.getLineLeft(line)
+        val extra = avail - natural
+        // 只有"明显没满"的行才拉伸；已经基本满行时保持原样，避免无意义的亚像素抖动。
+        if (extra < paint.textSize * 0.5f) {
+            canvas.drawText(layout.text, start, end, layout.getLineLeft(line), baseline, paint)
+            return
+        }
+        val gaps = (last - start - 1).coerceAtLeast(1)
+        val step = extra / gaps
+        val count = last - start
+        // 复用缓冲，避免滚动期间每行每帧都分配（跨行/跨帧共享，同一帧内逐行覆盖）。
+        if (justifiedWidthsBuf.size < count) {
+            justifiedWidthsBuf = FloatArray(count.coerceAtLeast(128))
+        }
+        paint.getTextWidths(layout.text, start, last, justifiedWidthsBuf)
+        var x = layout.getLineLeft(line)
+        var i = start
+        var w = 0
+        while (i < last) {
+            canvas.drawText(layout.text, i, i + 1, x, baseline, paint)
+            x += justifiedWidthsBuf[w] + step
+            i++
+            w++
+        }
+    }
+
+    /** 两端对齐行的字符宽度复用缓冲（见 [drawJustifiedLine]）。仅主线程访问。 */
+    private var justifiedWidthsBuf: FloatArray = FloatArray(128)
+
+    /** Draws one chapter document with its content scrolled to [viewTop] (may be negative). */
+    private fun drawDoc(canvas: Canvas, d: ChapterDoc, viewTop: Int) {
+        val vh = viewportHeight()
+        val viewBottom = viewTop + vh
+
+        // 0) title block: kicker / main / subtitle + the hairline rules between them. Rows are
+        //    centred StaticLayouts over the body text column, so they use the same translate-then-
+        //    draw shape as the segments below (one canvas.save/restore per row, no allocation).
+        d.title?.let { title ->
+            for (row in title.rows) {
+                val layout = row.layout ?: continue
+                val rowBottom = row.docY + row.height
+                if (rowBottom <= viewTop || row.docY >= viewBottom) continue
+                val rowPaint = row.paint ?: paint
+                val first = layout.getLineForVertical((viewTop - row.docY).coerceAtLeast(0))
+                val last = layout.getLineForVertical(
+                    (viewTop - row.docY + vh).coerceAtMost(layout.height - 1).coerceAtLeast(0),
+                )
+                canvas.save()
+                canvas.translate(row.columnLeft, (topPad + row.docY - viewTop).toFloat())
+                // Title rows carry the largest glyphs in the document (1.20-1.56 F), so their
+                // ascenders/serifs overhang the line box the most. Pad the clip the same way the
+                // body text is padded, otherwise a tall glyph's top/bottom is shaved off.
+                canvas.clipRect(
+                    0f,
+                    (layout.getLineTop(first) - LineGeometry.inkPadFor(1f)).toFloat(),
+                    layout.width.toFloat(),
+                    (layout.getLineBottom(last) + LineGeometry.inkPadFor(1f)).toFloat(),
+                )
+                for (line in first..last) {
+                    canvas.drawText(
+                        layout.text,
+                        layout.getLineStart(line),
+                        layout.getLineEnd(line),
+                        layout.getLineLeft(line),
+                        layout.getLineBaseline(line).toFloat(),
+                        rowPaint,
+                    )
+                }
+                canvas.restore()
+            }
+            // No hairlines: the title block is pure typography + whitespace (user request).
+        }
+
+        // 1) 文字段：逐行窗口绘制。
+        //
+        // 这里**不使用 StaticLayout 的行距功能**：段内保存的是「自然断行」（mult=1）的 layout，
+        // 行距作为倍数在绘制时换算（见 NaturalLineGeometry）。好处是行距变化完全不需要重排，
+        // 而且几何与 setLineSpacing 的语义精确一致：
+        //   实际行顶 = mult × 自然行顶；行内文字偏移不变。
+        for (seg in d.segments) {
+            val segBottom = seg.docY + seg.height
+            if (segBottom <= viewTop || seg.docY >= viewBottom) continue
+            val natural = seg.natural ?: continue
+            val layout = natural.layout
+            val segPaint = seg.paint ?: paint
+            val leftEdge = hPad + seg.indentLeftPx
+            val mult = seg.lineSpacingMult
+            // 视口映射到"自然坐标"（换算口径见 LineGeometry，与布局/命中测试共用同一套）。
+            val natTop = LineGeometry.naturalFromScaled(
+                (viewTop - seg.docY).toFloat(), mult, natural.naturalHeight,
+            )
+            val natBottom = LineGeometry.naturalFromScaled(
+                (viewTop - seg.docY + vh).toFloat(), mult, natural.naturalHeight,
+            )
+            val first = layout.getLineForVertical(natTop)
+            val last = layout.getLineForVertical(natBottom)
+            canvas.save()
+            // document Y (seg.docY) -> screen Y (topPad) after scrolling by [viewTop]
+            canvas.translate(leftEdge.toFloat(), (topPad + seg.docY - viewTop).toFloat())
+            // 裁剪边界必须是**实际（已乘 mult）**坐标，并且向行框外扩一圈墨迹余量：
+            // 汉字的下伸笔画、以及紧行距下相邻行的 descender 都会落到行框之外，
+            // 严格按行框裁剪就会把这些笔画削掉（= "字只显示一部分"）。
+            canvas.clipRect(
+                0f,
+                LineGeometry.scaledLineTop(layout.getLineTop(first), mult) -
+                    LineGeometry.inkPadFor(mult),
+                layout.width.toFloat(),
+                LineGeometry.scaledLineTop(layout.getLineBottom(last), mult) +
+                    LineGeometry.inkPadFor(mult),
+            )
+            for (line in first..last) {
+                val ls = layout.getLineStart(line)
+                val le = layout.getLineEnd(line)
+                // 行顶按 mult 换算；行内 baseline 相对行顶的偏移不随 mult 变化。
+                val baseline = LineGeometry.scaledBaseline(
+                    layout.getLineTop(line),
+                    layout.getLineBaseline(line),
+                    mult,
+                )
+                // 两端对齐：段落**最后一行**不拉伸（那是段尾，本来就该短），其余行拉满列宽。
+                val isLastLine = layout.getLineEnd(line) >= layout.text.length ||
+                    layout.getLineStart(line + 1) >= layout.text.length ||
+                    layout.text.getOrNull((layout.getLineEnd(line) - 1).coerceAtLeast(0)) == '\n'
+                if (justifyText && !isLastLine) {
+                    drawJustifiedLine(canvas, layout, line, ls, le, baseline, segPaint)
+                } else {
+                    canvas.drawText(
+                        layout.text,
+                        ls,
+                        le,
+                        layout.getLineLeft(line),
+                        baseline,
+                        segPaint,
+                    )
+                }
+            }
+            canvas.restore()
+            // Heading divider: kept for genuine *content* headings (a scene title inside the
+            // chapter). The chapter's own leading heading run is excluded — that run is the
+            // chapter title area, and the user requires it to carry no decorative rules at all
+            // (it is normally absorbed by the title block anyway; this guard covers the case where
+            // a chapter head is rendered but not absorbed, so no line can ever reappear there).
+            if (seg.isHeading && !seg.isChapterHead) {
+                val dividerY = (topPad + seg.docY + seg.height - viewTop).toFloat()
+                if (dividerY >= topPad.toFloat() && dividerY <= (topPad + vh).toFloat()) {
+                    transitionPaint.color = blend(background, foreground, 0.30f)
+                    canvas.drawRect(
+                        (hPad + seg.indentLeftPx).toFloat(),
+                        dividerY,
+                        (width - hPad).toFloat(),
+                        dividerY + 1.5f,
+                        transitionPaint,
+                    )
+                }
+            }
+        }
+
+        // 1.5) horizontal rules (`<hr/>`): a divider line across the text column
+        for (rule in d.rules) {
+            if (rule.docY > viewBottom || rule.docY + rule.height < viewTop) continue
+            val y = (topPad + rule.docY - viewTop).toFloat()
+            transitionPaint.color = blend(background, foreground, 0.30f)
+            canvas.drawRect(
+                hPad.toFloat(),
+                y,
+                (width - hPad).toFloat(),
+                y + rule.height.toFloat(),
+                transitionPaint,
+            )
+        }
+
+        // 2) images: full content width, aspect preserved
+        for (img in d.images) {
+            val imgBottom = img.docY + img.height
+            if (imgBottom <= viewTop || img.docY >= viewBottom) continue
+            val bmp = img.bitmap
+            // Draw only the visible band of the image (src/dst sub-rects): for a tall full-page
+            // image this cuts per-frame scaling work to ~one viewport, instead of the whole bitmap.
+            val bandTop = maxOf(img.docY, viewTop)
+            val bandBottom = minOf(imgBottom, viewBottom)
+            val dstTop = (bandTop - viewTop + topPad).toFloat()
+            val dstBottom = (bandBottom - viewTop + topPad).toFloat()
+            if (bmp != null) {
+                // Map the visible band into the bitmap's own coordinates (aspect is preserved by
+                // inSampleSize decoding, so this is an exact proportional slice).
+                val srcTop = ((bandTop - img.docY).toLong() * bmp.height / img.height).toInt()
+                val srcBottom = ((bandBottom - img.docY).toLong() * bmp.height / img.height).toInt()
+                    .coerceAtLeast(srcTop + 1)
+                imageSrcRect.set(0, srcTop, bmp.width, srcBottom)
+                imageDstRect.set(0, dstTop.toInt(), width, dstBottom.toInt())
+                canvas.drawBitmap(bmp, imageSrcRect, imageDstRect, imagePaint)
+            } else {
+                transitionPaint.color = blend(background, foreground, 0.10f)
+                canvas.drawRect(
+                    0f,
+                    dstTop,
+                    width.toFloat(),
+                    dstBottom,
+                    transitionPaint,
+                )
+                transitionPaint.color = blend(background, foreground, 0.45f)
+                canvas.drawRect(
+                    0f,
+                    dstTop,
+                    width.toFloat(),
+                    dstTop + 3f,
+                    transitionPaint,
+                )
+            }
+        }
+    }
+
+    /**
+     * Threshold indicator drawn in the seam between the outgoing and the incoming chapter: a
+     * progress line across the text column, a circular progress badge (a *gesture state* indicator,
+     * never a spinner: the arc only fills with the pull) and the target chapter's title once the
+     * pull is meaningful. [fade] is 0..1 and drives the whole overlay.
+     */
+    private fun drawGestureIndicator(canvas: Canvas, seamY: Float, fade: Float) {
+        if (fade <= 0.02f || seamY.isNaN()) return
+        // Only a real pull towards a neighbouring chapter gets the threshold indicator: at a book
+        // edge the boundary merely bounces, and a progress ring that can never arm would mislead.
+        if (gesture.mode != ChapterGestureMode.PULL) return
+        val progress = gesture.progress
+        val cx = width / 2f
+        val cy = seamY + indicatorGeometry.offset
+        // 1) threshold progress line
+        val lineHalf = indicatorGeometry.lineHalf
+        gesturePaint.color = withAlpha(blend(background, foreground, 0.20f), fade * 0.9f)
+        canvas.drawRect(
+            hPad.toFloat(),
+            cy - lineHalf,
+            (width - hPad).toFloat(),
+            cy + lineHalf,
+            gesturePaint,
+        )
+        if (progress > 0f) {
+            gesturePaint.color = withAlpha(accentColor, fade)
+            canvas.drawRect(
+                hPad.toFloat(),
+                cy - lineHalf,
+                hPad + (width - 2 * hPad) * progress,
+                cy + lineHalf,
+                gesturePaint,
+            )
+        }
+        // 2) badge (opaque disc so seam text never bleeds through the ring)
+        val indicatorRadius = indicatorGeometry.radius
+        val indicatorStroke = indicatorGeometry.stroke
+        gesturePaint.color = withAlpha(background, fade * 0.92f)
+        canvas.drawCircle(cx, cy, indicatorRadius + indicatorStroke, gesturePaint)
+        gestureRingPaint.strokeWidth = indicatorStroke
+        gestureRingPaint.color = withAlpha(blend(background, foreground, 0.25f), fade)
+        canvas.drawCircle(cx, cy, indicatorRadius, gestureRingPaint)
+        gestureArcRect.set(cx - indicatorRadius, cy - indicatorRadius, cx + indicatorRadius, cy + indicatorRadius)
+        gestureRingPaint.color = withAlpha(accentColor, fade)
+        canvas.drawArc(gestureArcRect, -90f, 360f * progress, false, gestureRingPaint)
+        // Centre dot grows with the pull; armed adds a quiet outer halo (no rotation, no noise).
+        gesturePaint.color = withAlpha(accentColor, fade * (0.20f + 0.80f * progress))
+        canvas.drawCircle(cx, cy, indicatorRadius * (0.18f + 0.22f * progress), gesturePaint)
+        if (gesture.armed) {
+            gestureRingPaint.strokeWidth = indicatorStroke * 0.6f
+            gestureRingPaint.color = withAlpha(accentColor, fade * 0.35f)
+            canvas.drawCircle(
+                cx,
+                cy,
+                indicatorRadius + indicatorStroke * ChapterPullIndicatorGeometry.ArmedHaloStrokeFactor,
+                gestureRingPaint,
+            )
+        }
+        // 3) target chapter label
+        if (progress < gestureConfig.indicatorLabelMinProgress) return
+        val prefix = if (gesture.direction >= 0) nextLabelPrefix else prevLabelPrefix
+        val title = gestureTargetTitle?.takeIf { it.isNotBlank() }
+        val label = if (title != null) "$prefix · $title" else prefix
+        if (label.isBlank()) return
+        val labelAlpha = smoothStep(
+            gestureConfig.indicatorLabelMinProgress,
+            gestureConfig.indicatorLabelMinProgress + 0.25f,
+            progress,
+        ) * fade
+        if (labelAlpha <= 0.02f) return
+        gestureLabelPaint.textSize = indicatorGeometry.labelSizePx(paint.textSize)
+        gestureLabelPaint.color = withAlpha(foreground, labelAlpha)
+        val maxWidth = (width - 2 * hPad) * gestureConfig.indicatorLabelMaxWidthFraction
+        val shown = TextUtils.ellipsize(label, gestureLabelPaint, maxWidth, TextUtils.TruncateAt.END)
+        val textWidth = gestureLabelPaint.measureText(shown, 0, shown.length)
+        // Geometry comes from the SAME source the title block reserves space from
+        // (ChapterPullIndicatorGeometry), so the pill can never overlap the chapter title again.
+        val baseline = cy + indicatorGeometry.labelBaselineFromCenterPx(paint.textSize)
+        val padH = 10f * gestureDensity
+        val padV = indicatorGeometry.labelPadVPx()
+        gestureLabelRect.set(
+            cx - textWidth / 2f - padH,
+            baseline - gestureLabelPaint.textSize - padV,
+            cx + textWidth / 2f + padH,
+            baseline + padV,
+        )
+        gesturePaint.color = withAlpha(background, labelAlpha * 0.92f)
+        canvas.drawRoundRect(gestureLabelRect, padV * 2f, padV * 2f, gesturePaint)
+        canvas.drawText(shown, 0, shown.length, cx - textWidth / 2f, baseline, gestureLabelPaint)
+    }
+
+    private fun blend(bg: Int, fg: Int, ratio: Float): Int {
+        val br = Color.red(bg)
+        val bgG = Color.green(bg)
+        val bb = Color.blue(bg)
+        val fr = Color.red(fg)
+        val fgG = Color.green(fg)
+        val fb = Color.blue(fg)
+        val r = (br + (fr - br) * ratio).toInt().coerceIn(0, 255)
+        val g = (bgG + (fgG - bgG) * ratio).toInt().coerceIn(0, 255)
+        val b = (bb + (fb - bb) * ratio).toInt().coerceIn(0, 255)
+        return Color.rgb(r, g, b)
+    }
+
+    /** Scales [color]'s existing alpha by [factor] (0..1). */
+    private fun withAlpha(color: Int, factor: Float): Int {
+        val a = (Color.alpha(color) * factor.coerceIn(0f, 1f)).toInt().coerceIn(0, 255)
+        return (color and 0x00FFFFFF) or (a shl 24)
+    }
+
+    private fun smoothStep(edge0: Float, edge1: Float, x: Float): Float {
+        if (edge1 <= edge0) return if (x >= edge1) 1f else 0f
+        val t = ((x - edge0) / (edge1 - edge0)).coerceIn(0f, 1f)
+        return t * t * (3f - 2f * t)
+    }
+
+    // --- chapter-pull gesture ----------------------------------------------
+
+    /**
+     * Document of the chapter being pulled in: live from [docFor] (which rebuilds it when a
+     * typography change invalidated it), else the captured snapshot.
+     */
+    private fun gestureTarget(): ChapterDoc? = docFor(gestureTargetIndex) ?: gestureTargetSnapshot
+
+    /**
+     * Starts a pull in [direction] (+1 = next chapter). Returns false when no pull is possible
+     * (no neighbouring chapter and bouncing disabled), in which case the caller keeps the legacy
+     * hard-cut boundary behaviour.
+     */
+    private fun tryStartGesture(direction: Int, initialRaw: Float): Boolean {
+        val target = activeIndex + direction
+        // docFor (not docs[...]) so a neighbour invalidated by a typography change is laid out with
+        // the CURRENT settings before the user starts pulling it in.
+        val targetDoc = docFor(target)
+        gesture.begin(
+            direction = direction,
+            viewportHeightPx = viewportHeight().toFloat(),
+            hasTarget = targetDoc != null,
+            initialRaw = initialRaw,
+        )
+        if (gesture.mode == ChapterGestureMode.DISABLED) {
+            gesture.reset()
+            return false
+        }
+        gestureTargetIndex = target
+        gestureTargetSnapshot = targetDoc
+        gestureTargetTitle = if (direction > 0) currentSpec?.nextTitle else currentSpec?.prevTitle
+        invalidate()
+        return true
+    }
+
+    /** Finger travel (px) resolved into the current pull direction (positive = pulling further). */
+    private fun gesturePullDelta(dy: Float): Float = -dy * gesture.direction
+
+    /** Release velocity (px/s) resolved into the current pull direction. */
+    private fun gesturePullVelocity(velocityY: Float): Float = -velocityY * gesture.direction
+
+    private fun beginGestureSpringBack(velocity: Float) {
+        gesture.startSpringBack(velocity)
+        gestureFrameNanos = 0L
+        postOnAnimation(springRunnable)
+        invalidate()
+    }
+
+    private fun beginGestureTransition(velocity: Float) {
+        stopFling()
+        gesture.startTransition(velocity)
+        gestureFrameNanos = 0L
+        postOnAnimation(transitionRunnable)
+        invalidate()
+    }
+
+    /**
+     * Commits the chapter switch at the end of the spatial transition. The incoming document is
+     * already laid out and drawn exactly at its landing position, so the frame is unchanged: the
+     * switch is invisible, only the reading position moves to the new chapter.
+     */
+    private fun finishGestureTransition() {
+        removeCallbacks(transitionRunnable)
+        val target = gestureTargetIndex
+        val forward = gesture.direction > 0
+        val d = docFor(target)
+        if (d == null) {
+            // The neighbour document vanished mid-transition (window rebuilt): fall back to the
+            // ViewModel-driven load instead of committing a chapter with no layout.
+            gesture.reset()
+            // 手势已结束：快照兜底不再有意义。不清空会让一份完整的章节文档
+            // （全部 StaticLayout + 可能数 MB 的插图位图）在 docs 被裁剪后仍被本字段持有，
+            // 直到下一次手势覆盖 —— 图片多的 EPUB 相当于常驻多一章内存（审计 P-4）。
+            gestureTargetSnapshot = null
+            invalidate()
+            onChapterRequested(target, forward)
+            return
+        }
+        chapterScrolls[activeIndex] = scrollOffset()
+        activeIndex = target
+        // 换章：上一章的"屏幕外重排 + 待还原锚点"对新章毫无意义，立即作废（P1-1）。
+        discardPendingRelayout()
+        chapterScrolls[activeIndex] = if (forward) {
+            0
+        } else {
+            (d.contentHeight - viewportHeight()).coerceAtLeast(d.minScroll)
+        }
+        edgeConsumedInGesture = true
+        gesture.reset()
+        // 手势已结束，目标文档已成当前文档（由 docs 窗口正常管理）：释放快照引用。
+        gestureTargetSnapshot = null
+        // Report the derived index + fraction so the ViewModel updates the current chapter and
+        // commits the reading position (progress is never touched while the pull is in flight).
+        notifyPosition()
+        invalidate()
+    }
+
+    private fun cancelGesture() {
+        removeCallbacks(springRunnable)
+        removeCallbacks(transitionRunnable)
+        if (gesture.state != ChapterGestureState.IDLE) {
+            gesture.reset()
+            // 手势取消（回弹/拖出屏幕）：释放目标文档快照，理由同 finishGestureTransition。
+            gestureTargetSnapshot = null
+            invalidate()
+        }
+    }
+
+    private val springRunnable = object : Runnable {
+        override fun run() {
+            if (gesture.state != ChapterGestureState.RETURNING) return
+            val now = System.nanoTime()
+            val dt = if (gestureFrameNanos == 0L) 1f / 60f else ((now - gestureFrameNanos) / 1_000_000_000f)
+            gestureFrameNanos = now
+            if (gesture.stepSpring(dt.coerceIn(1f / 240f, 0.2f))) {
+                invalidate()
+                postOnAnimation(this)
+            } else {
+                invalidate()
+            }
+        }
+    }
+
+    private val transitionRunnable = object : Runnable {
+        override fun run() {
+            if (gesture.state != ChapterGestureState.TRANSITIONING) return
+            val now = System.nanoTime()
+            val dtMs = if (gestureFrameNanos == 0L) 16f else (now - gestureFrameNanos) / 1_000_000f
+            gestureFrameNanos = now
+            gesture.stepTransition(dtMs.coerceIn(1f, 250f))
+            if (gesture.transitionComplete) {
+                finishGestureTransition()
+            } else {
+                invalidate()
+                postOnAnimation(this)
+            }
+        }
+    }
+
+    // --- scrolling ----------------------------------------------------------
+
+    /** Advances by [delta] px (positive = forward). True if movement happened. */
+    private fun advanceBy(delta: Int): Boolean {
+        if (delta == 0) return false
+        val d = activeDoc() ?: return false
+        val old = scrollOffset()
+        setScrollOffset(old + delta)
+        val moved = scrollOffset() != old
+        if (moved) {
+            notifyPosition()
+            invalidate()
+        }
+        return moved
+    }
+
+    private fun notifyPosition() {
+        onPositionChange(activeIndex.coerceAtLeast(0), fraction())
+    }
+
+    /** Fires a chapter switch when pushing past a boundary (once per gesture). */
+    private fun checkBoundary(forward: Boolean) {
+        if (edgeConsumedInGesture) return
+        val d = activeDoc() ?: return
+        val atEnd = scrollOffset() >= d.maxScroll
+        val atStart = scrollOffset() <= d.minScroll
+        if (forward && atEnd) {
+            switchChapter(1)
+        } else if (!forward && atStart) {
+            switchChapter(-1)
+        }
+    }
+
+    /** Instantly activates the neighbor chapter's pre-built document (same frame). */
+    private fun switchChapter(delta: Int) {
+        val from = activeIndex
+        val target = from + delta
+        // 翻章是**离散的用户操作**（不是每帧绘制），而且向后翻章要用 `contentHeight` 计算落点
+        // （让上一章的章尾贴在视口底部）—— 这个几何必须完整，否则落点会错。
+        // 因此这里是**唯一**允许整章同步排版的路径：正常情况下邻章已被预排版泵排完，
+        // 走不到合成；只有"排版参数刚改完就立刻翻章"这类极端时序才会真的排一次。
+        val d = docFor(target, Long.MAX_VALUE)
+        if (d == null) {
+            // Neighbor document not pre-built yet (preload lag on a fast fling across heavy
+            // chapters, or a stale neighbor spec): ask the ViewModel to load this chapter; the
+            // published spec + content generation will land us at the right position. One request
+            // per gesture, so a failed request never repeats on every MOVE.
+            edgeConsumedInGesture = true
+            onChapterRequested(target, delta > 0)
+            return
+        }
+        edgeConsumedInGesture = true
+        chapterScrolls[from] = scrollOffset()
+        activeIndex = target
+        // 换章：作废上一章的屏幕外重排与待还原锚点（P1-1）。
+        discardPendingRelayout()
+        chapterScrolls[activeIndex] = if (delta > 0) {
+            // land with the new chapter's content top at the viewport top
+            0
+        } else {
+            // land with the previous chapter's content bottom at the viewport bottom
+            (d.contentHeight - viewportHeight()).coerceAtLeast(d.minScroll)
+        }
+        // notifyPosition() already reports the derived index to the ViewModel; no extra
+        // advance is issued here, otherwise one crossing would skip an extra chapter.
+        notifyPosition()
+        invalidate()
+    }
+
+    // --- touch --------------------------------------------------------------
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                // A transition still in flight is committed first: the incoming document is already
+                // drawn at its landing position, so the frame does not jump and the new touch
+                // starts from a settled chapter instead of a half-way offset.
+                if (gesture.state == ChapterGestureState.TRANSITIONING) finishGestureTransition()
+                // A new touch restarts the pull measurement from the boundary (a returning spring
+                // is cancelled), so sub-threshold pulls never accumulate across touches.
+                if (gesture.interruptSpring()) invalidate()
+                stopFling()
+                lastY = event.y
+                downX = event.x
+                downY = event.y
+                downTimeMs = event.eventTime
+                dragging = false
+                edgeConsumedInGesture = false
+                // 新的触摸 = 新的独立操作：允许下一次边界确认再次触发震动。
+                pullHapticFired = false
+                velocityTracker?.recycle()
+                velocityTracker = VelocityTracker.obtain().apply { addMovement(event) }
+                return true
+            }
+            MotionEvent.ACTION_MOVE -> {
+                velocityTracker?.addMovement(event)
+                val dy = event.y - lastY
+                lastY = event.y
+                if (!dragging && abs(event.y - downY) > touchSlop) {
+                    dragging = true
+                    stopFling()
+                }
+                if (!dragging) return true
+                if (gesture.state == ChapterGestureState.DRAGGING ||
+                    gesture.state == ChapterGestureState.ARMED
+                ) {
+                    // Cap how much raw pull one MOVE event may add (pulling further only): a fast
+                    // swipe delivers a large per-event dy, which could otherwise arm the pull from a
+                    // couple of frames of finger travel. A deliberate pull keeps accumulating and
+                    // still fills the ring; a quick flick now springs back instead of switching.
+                    val pullDelta = gesturePullDelta(dy)
+                    val cappedDelta = if (pullDelta > 0f) pullDelta.coerceAtMost(maxPullStepPx()) else pullDelta
+                    if (gesture.drag(cappedDelta)) {
+                        // 边界确认震动：拉动越过章节边界、达到触发阈值（进度环满、进入 ARMED）
+                        // 时，触发一次轻微震动；同一次滑动只震一次，拉回阈值以下后允许再次触发。
+                        if (gesture.armed) {
+                            if (!pullHapticFired) {
+                                pullHapticFired = true
+                                performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                            }
+                        } else {
+                            pullHapticFired = false
+                        }
+                        invalidate()
+                        return true
+                    }
+                    // Pull fully unwound (or the gesture is disabled): fall through to normal scroll.
+                }
+                val d = activeDoc() ?: return true
+                val desired = scrollOffset() - dy
+                val clamped = desired.coerceIn(d.minScroll.toFloat(), d.maxScroll.toFloat())
+                val leftover = desired - clamped
+                if (clamped.roundToInt() != scrollOffset()) {
+                    setScrollOffset(clamped.roundToInt())
+                    notifyPosition()
+                    invalidate()
+                }
+                if (leftover != 0f) {
+                    // At the document boundary and still pushing: hand the remaining motion to the
+                    // chapter-pull gesture (rubber-band + threshold) instead of hard-cutting.
+                    val dir = if (leftover > 0f) 1 else -1
+                    // Cap the seeded pull: a fast swipe's leftover can be larger than the arm
+                    // threshold in a single MOVE event, which would start the pull already ARMED
+                    // and switch chapters on release without the user deliberately pulling the
+                    // indicator to the threshold. Only the distance a finger keeps dragging past
+                    // the boundary after the pull starts may arm it.
+                    val seed = abs(leftover).coerceAtMost(maxPullStepPx())
+                    if (!tryStartGesture(dir, seed)) {
+                        checkBoundary(forward = dir > 0)
+                    } else if (gesture.armed && !pullHapticFired) {
+                        // 起始余量足够大时可能直接进入 ARMED：立即给出边界确认震动。
+                        pullHapticFired = true
+                        performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                    }
+                }
+                return true
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                velocityTracker?.addMovement(event)
+                velocityTracker?.computeCurrentVelocity(1000)
+                val vY = (velocityTracker?.yVelocity ?: 0f)
+                    .coerceIn(-flingMaxVelocity, flingMaxVelocity)
+                val cancelled = event.actionMasked == MotionEvent.ACTION_CANCEL
+                if (gesture.state == ChapterGestureState.DRAGGING ||
+                    gesture.state == ChapterGestureState.ARMED
+                ) {
+                    if (cancelled) {
+                        // Cancelled gesture always returns to the boundary; never switches chapters.
+                        gesture.cancelPull()
+                        if (gesture.state == ChapterGestureState.RETURNING) {
+                            gestureFrameNanos = 0L
+                            postOnAnimation(springRunnable)
+                            invalidate()
+                        }
+                    } else {
+                        val vPull = gesturePullVelocity(vY)
+                        val reason = gesture.releaseReason()
+                        // Tuning diagnostics: log every meaningful release (a switch or a deep
+                        // pull), skip the noise of tiny pulls that trivially spring back.
+                        if (reason != "spring" || gesture.progress > 0.25f) {
+                            logcat(LogPriority.INFO) {
+                                "NovelPagedView: chapter pull release dir=${gesture.direction} " +
+                                    "reason=$reason progress=${gesture.progress} raw=${gesture.rawPull} v=$vPull"
+                            }
+                        }
+                        when (gesture.release()) {
+                            ChapterGestureRelease.TRANSITION -> beginGestureTransition(vPull)
+                            ChapterGestureRelease.SPRING_BACK -> {
+                                if (gesture.rawPull < touchSlop * 2f && vPull < -flingMinVelocity) {
+                                    // Barely pulled and flicked back into the chapter: hand the
+                                    // momentum back to normal scrolling instead of swallowing it.
+                                    gesture.reset()
+                                    startFling(vY)
+                                } else {
+                                    beginGestureSpringBack(vPull)
+                                }
+                            }
+                        }
+                    }
+                } else if (!dragging) {
+                    // ACTION_CANCEL（例如系统边缘手势接管）不触发任何点击动作；
+                    // 长按也不识别为点击翻页（也不切换控制栏），只有快速点击才走点击逻辑。
+                    val isLongPress = event.eventTime - downTimeMs > longPressTimeoutMs
+                    if (!cancelled && !isLongPress) {
+                        // XHTML internal links take precedence over tap-to-turn / control toggling:
+                        // tapping a clickable range navigates instead of turning the page.
+                        val linkHref = linkAt(event.x, event.y)
+                        if (linkHref != null) {
+                            onLinkClick(linkHref)
+                            return true
+                        }
+                        if (tapPageTurn) {
+                            val w = width
+                            when {
+                                event.x < w / 3f -> pageUp()
+                                event.x > 2f * w / 3f -> pageDown()
+                                else -> onToggleControls()
+                            }
+                        } else {
+                            // 点击两侧翻页关闭：点击屏幕不再翻页，仅开关控制栏。
+                            onToggleControls()
+                        }
+                    }
+                } else if (abs(vY) > flingMinVelocity) {
+                    startFling(vY)
+                }
+                // 手指离开：把排版泵接回来（触摸期间它主动让出了主线程）。
+                kickLayoutPump()
+                velocityTracker?.recycle()
+                velocityTracker = null
+                dragging = false
+                return true
+            }
+            else -> return true
+        }
+    }
+
+    /**
+     * Hit-tests a tap position against the current chapter's clickable link ranges. Returns the
+     * link's resolved href when the tap lands inside one, else null. Link ranges are laid-out
+     * character offsets, so the tap is converted with [Layout.getOffsetForHorizontal].
+     */
+    private fun linkAt(x: Float, y: Float): String? {
+        val d = activeDoc() ?: return null
+        val vh = viewportHeight()
+        val viewTop = scrollOffset()
+        for (seg in d.segments) {
+            val segBottom = seg.docY + seg.height
+            if (segBottom <= viewTop || seg.docY >= viewTop + vh) continue
+            val screenY = topPad + seg.docY - viewTop
+            if (y < screenY || y > screenY + seg.height) continue
+            val natural = seg.natural ?: continue
+            val layout = natural.layout
+            val links = seg.links
+            if (links.isEmpty()) continue
+            val leftEdge = hPad + seg.indentLeftPx
+            // 点击位置映射回"自然坐标"（屏幕 Y 是乘过行距倍数的）。
+            val natY = LineGeometry.naturalFromScaled(
+                (y - screenY), seg.lineSpacingMult, natural.naturalHeight,
+            )
+            val line = layout.getLineForVertical(natY)
+            val lineStart = layout.getLineStart(line)
+            val lineEnd = layout.getLineEnd(line)
+            val lineLeft = layout.getLineLeft(line)
+            val lineRight = layout.getLineRight(line)
+            if (x < leftEdge + lineLeft || x > leftEdge + lineRight) continue
+            val charOffset = layout.getOffsetForHorizontal(line, (x - leftEdge).coerceIn(lineLeft, lineRight))
+            if (charOffset < lineStart || charOffset > lineEnd) continue
+            for (link in links) {
+                if (charOffset in link.start until link.end) return link.href
+            }
+        }
+        return null
+    }
+
+    private fun startFling(velocityY: Float) {
+        stopFling()
+        val d = activeDoc() ?: return
+        // Hand momentum to the platform scroller instead of a hand-rolled friction loop:
+        // OverScroller integrates a time-based quintic decay (the same physics ScrollView and
+        // RecyclerView use), so the coast is frame-rate independent and its velocity falls off
+        // continuously instead of being multiplied down once per frame.
+        // Coordinate mapping: the content offset grows when the finger moves up (negative vY).
+        val start = scrollOffset()
+        scroller.fling(
+            0,
+            start,
+            0,
+            (-velocityY).roundToInt(),
+            0,
+            0,
+            d.minScroll,
+            d.maxScroll,
+        )
+        flingActive = true
+        postOnAnimation(flingRunnable)
+    }
+
+    private fun stopFling() {
+        flingActive = false
+        removeCallbacks(flingRunnable)
+        if (!scroller.isFinished) scroller.abortAnimation()
+    }
+
+    private val flingRunnable = object : Runnable {
+        override fun run() {
+            if (!flingActive) return
+            // computeScrollOffset() advances from elapsed time, never from "one step per frame".
+            if (!scroller.computeScrollOffset()) {
+                stopFling()
+                return
+            }
+            val d = activeDoc() ?: run { stopFling(); return }
+            val y = scroller.currY.coerceIn(d.minScroll, d.maxScroll)
+            if (y == scrollOffset() && scroller.isFinished) {
+                stopFling()
+                return
+            }
+            setScrollOffset(y)
+            notifyPosition()
+            invalidate()
+            if (scroller.isFinished) {
+                // 惯性结束：排版泵立刻接回来（fling 期间它主动让位给滚动）。
+                kickLayoutPump()
+                // The platform scroller stops exactly at the range edge it was given: the coast
+                // ends at the chapter boundary without a hard cut into the neighbouring chapter.
+                stopFling()
+                return
+            }
+            postOnAnimation(this)
+        }
+    }
+
+    // --- 预排版泵（见 pumpLayout） ------------------------------------------
+
+    /**
+     * 空闲时持续推进排版的帧回调。
+     *
+     * 只在"还有章没排完"时保持循环；一旦全部排完就停止 post，不产生常驻空转
+     * （因此不会持续耗电/占 CPU）。
+     */
+    private val layoutPumpRunnable = object : Runnable {
+        override fun run() {
+            val more = pumpLayout()
+            if (more) {
+                postOnAnimation(this)
+            } else {
+                layoutPumpActive = false
+            }
+        }
+    }
+
+    private var layoutPumpActive = false
+
+    /** 启动预排版泵（幂等）。任何"文档不完整 / 邻章缺失 / 排版参数变化"之后都必须调用。 */
+    private fun kickLayoutPump() {
+        if (layoutPumpActive) return
+        layoutPumpActive = true
+        postOnAnimation(layoutPumpRunnable)
+    }
+
+    private fun pageUp() {
+        val d = activeDoc() ?: return
+        val step = viewportHeight()
+        val cur = scrollOffset()
+        if (cur - step >= d.minScroll) {
+            advanceBy(-step)
+        } else if (cur > d.minScroll) {
+            advanceBy(d.minScroll - cur)
+        } else {
+            checkBoundary(forward = false)
+        }
+    }
+
+    private fun pageDown() {
+        val d = activeDoc() ?: return
+        val step = viewportHeight()
+        val cur = scrollOffset()
+        if (cur + step <= d.maxScroll) {
+            advanceBy(step)
+        } else if (cur < d.maxScroll) {
+            advanceBy(d.maxScroll - cur)
+        } else {
+            checkBoundary(forward = true)
+        }
+    }
+}

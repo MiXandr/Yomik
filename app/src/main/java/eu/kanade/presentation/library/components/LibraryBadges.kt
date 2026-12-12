@@ -1,0 +1,49 @@
+package eu.kanade.presentation.library.components
+
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Folder
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.tooling.preview.PreviewLightDark
+import eu.kanade.presentation.theme.TachiyomiPreviewTheme
+import tachiyomi.presentation.core.components.Badge
+
+@Composable
+internal fun UnreadBadge(count: Long) {
+    if (count > 0) {
+        Badge(text = "$count")
+    }
+}
+
+@Composable
+internal fun LanguageBadge(
+    isLocalFolder: Boolean,
+    sourceLanguage: String,
+) {
+    if (isLocalFolder) {
+        Badge(
+            imageVector = Icons.Outlined.Folder,
+            color = MaterialTheme.colorScheme.tertiary,
+            iconColor = MaterialTheme.colorScheme.onTertiary,
+        )
+    } else if (sourceLanguage.isNotEmpty()) {
+        Badge(
+            text = sourceLanguage.uppercase(),
+            color = MaterialTheme.colorScheme.tertiary,
+            textColor = MaterialTheme.colorScheme.onTertiary,
+        )
+    }
+}
+
+@PreviewLightDark
+@Composable
+private fun BadgePreview() {
+    TachiyomiPreviewTheme {
+        Column {
+            UnreadBadge(count = 10)
+            LanguageBadge(isLocalFolder = true, sourceLanguage = "EN")
+            LanguageBadge(isLocalFolder = false, sourceLanguage = "EN")
+        }
+    }
+}

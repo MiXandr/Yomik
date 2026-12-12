@@ -1,0 +1,109 @@
+package eu.kanade.tachiyomi.ui.novels.reader
+
+import kotlin.math.roundToInt
+
+/**
+ * 行距倍数的几何换算：**自然断行 → 实际像素几何**。
+ *
+ * ## 为什么单独抽出来
+ *
+ * 阅读器不再为"调行距"重建 `StaticLayout`，而是缓存一段文字在
+ * `setLineSpacing(0f, 1f)` 下的**自然断行**，行距只作为倍数在绘制时换算。这套换算必须是
+ * **精确的等式**，否则文字会错位、滚动位置会漂移（一章两百段，每段差 1px 就漂 200px）。
+ *
+ * 依据是 `StaticLayout` 的行距语义：`setLineSpacing(0f, mult)` 令每行高度乘 `mult`，
+ * 而**行内文字的 baseline 相对行顶的偏移不变**。于是：
+ *
+ * ```
+ * 实际行顶(i)   = mult × 自然行顶(i)
+ * 实际行高(i)   = mult × 自然行高(i)          （= 实际行顶(i+1) − 实际行顶(i)）
+ * 实际段高      = mult × 自然段高
+ * 实际 baseline = 实际行顶(i) + (自然 baseline(i) − 自然行顶(i))
+ * ```
+ *
+ * 抽成纯函数（不依赖 Android 的 `StaticLayout`）是为了能用 JVM 单测把这三条钉死——这是
+ * 整个「行距近乎实时」优化的正确性前提。
+ */
+object LineGeometry {
+
+    /**
+     * 把自然高度换算成实际高度。
+     *
+     * 用 `roundToInt` 而不是 `toInt`：长段落里每段截断 1px，一章 200 段就会让整章矮 200px，
+     * 表现为"调完行距后滚动位置莫名往下跳"。四舍五入把误差控制在 ±0.5px/段以内。
+     */
+    fun scaledHeight(naturalHeight: Int, mult: Float): Int {
+        if (naturalHeight <= 0) return 0
+        if (mult <= 0f || mult.isNaN()) return naturalHeight
+        return (naturalHeight * mult).roundToInt().coerceAtLeast(1)
+    }
+
+    /** 自然行顶 → 实际行顶。 */
+    fun scaledLineTop(naturalTop: Int, mult: Float): Float {
+        if (mult <= 0f || mult.isNaN()) return naturalTop.toFloat()
+        return naturalTop * mult
+    }
+
+    /** 自然 baseline → 实际 baseline（行内偏移不随 mult 变化）。 */
+    fun scaledBaseline(naturalTop: Int, naturalBaseline: Int, mult: Float): Float =
+        scaledLineTop(naturalTop, mult) + (naturalBaseline - naturalTop)
+
+    /**
+     * 视口内的实际 y 偏移 → 自然坐标系 y（用于按行号裁剪与命中测试）。
+     *
+     * 与 [scaledLineTop] 互为逆运算；各段绘制、点击命中、阅读锚点都用它把"屏幕坐标"翻译回
+     * "这行在自然 layout 里的哪一行"。
+     */
+    fun naturalFromScaled(scaledOffset: Float, mult: Float, naturalHeight: Int): Int {
+        val m = if (mult <= 0f || mult.isNaN()) 1f else mult
+        val raw = (scaledOffset / m).toInt()
+        return raw.coerceIn(0, (naturalHeight - 1).coerceAtLeast(0))
+    }
+
+    /**
+     * 合成一个段落的有效行距倍数：**用户行距 × 本书 CSS 行高**。
+     *
+     * 两者都只是"行高倍数"（与断行无关），因此必须相乘后一次性作用于几何。旧实现把 CSS 行高
+     * 塞进 `StaticLayout.setLineSpacing`、又在外层乘用户行距，等于把 CSS 行高放大了两次。
+     */
+    fun effectiveMultiplier(userMult: Float, cssLineHeightRatio: Float): Float {
+        val u = if (userMult > 0f && !userMult.isNaN()) userMult else 1f
+        val c = if (cssLineHeightRatio > 0f && !cssLineHeightRatio.isNaN()) cssLineHeightRatio else 1f
+        return u * c
+    }
+
+    /**
+     * 一行**墨迹**可能在行框之外多伸出的像素（外扩量）。
+     *
+     * 为什么要外扩：`StaticLayout` 的行框按字体声明度量，而汉字的撇/捺/竖钩在部分字体会
+     * 略微超出 ascent/descent；行距又被压缩到 1.0 以下时，前一行的 descender 会落进本行
+     * 行框顶部。绘制时若严格按行框裁剪，这几笔会被削掉 —— 用户看到的就是"字只显示一部分"。
+     *
+     * 行距越紧越需要外扩（相邻行墨迹越容易越界）。
+     *
+     * @param mult 当前行距倍数
+     */
+    fun inkPadFor(mult: Float): Int {
+        // 行距越紧，相邻行的墨迹越可能越界，需要的外扩越大；1.0 以上按固定小值即可。
+        val m = if (mult <= 0f || mult.isNaN()) 1f else mult
+        val extra = when {
+            m >= 1.2f -> 2
+            m >= 1.0f -> 4
+            m >= 0.92f -> 6
+            else -> 10
+        }
+        return extra
+    }
+
+    /**
+     * 一段文字在自然坐标下的裁剪上边界：第 [line] 行行顶向上外扩。
+     *
+     * 与 [scaledLineTop] 一样是纯函数，绘制、命中测试与单测共用同一口径。
+     */
+    fun clipTopNatural(layoutNaturalTop: Int, mult: Float): Float =
+        (layoutNaturalTop - inkPadFor(mult)).toFloat()
+
+    /** 一段文字在自然坐标下的裁剪下边界：第 [line] 行行底向下外扩。 */
+    fun clipBottomNatural(layoutNaturalBottom: Int, mult: Float): Float =
+        (layoutNaturalBottom + inkPadFor(mult)).toFloat()
+}
