@@ -42,6 +42,26 @@ data class ReleaseKeystore(
  */
 fun org.gradle.api.Project.requireReleaseSigning(storeFile: java.io.File?) {
     if (storeFile != null) return
+    // `validateSigning<Variant>` 在打包前就会因 "Keystore file not set" 中止，且信息很含糊。
+    // 这里提前拦一道，给出可执行的修复指引。
+    tasks.configureEach {
+        if (name.contains("Release") && name.startsWith("validateSigning")) {
+            doFirst {
+                throw GradleException(
+                    "正式发布签名未配置。请在仓库根目录创建 `keystore.properties`（已 gitignore），" +
+                        "指向 yomik.jks：\n" +
+                        "  storeFile=yomik.jks\n" +
+                        "  storePassword=<你的口令>\n" +
+                        "  keyAlias=yomik\n" +
+                        "  keyPassword=<你的口令>\n" +
+                        "生成密钥：\n" +
+                        "  keytool -genkeypair -v -keystore yomik.jks -alias yomik " +
+                        "-keyalg RSA -keysize 2048 -validity 10950 -dname \"CN=Yomik, O=Yomik, C=CN\"\n" +
+                        "拒绝用 debug 证书产出 release 包（P0-6）。",
+                )
+            }
+        }
+    }
     tasks.configureEach {
         if (name.contains("Release") && (name.startsWith("assemble") || name.startsWith("bundle"))) {
             doFirst {
@@ -56,8 +76,30 @@ fun org.gradle.api.Project.requireReleaseSigning(storeFile: java.io.File?) {
     }
 }
 
-/** Reads the release keystore configuration, or `null` when it is not configured. */
+/**
+ * Reads the release keystore configuration, or `null` when it is not configured.
+ *
+ * 取值优先级（高 → 低）：
+ * 1. 环境变量 `YOMIK_KEYSTORE` / `YOMIK_STORE_PASSWORD` / `YOMIK_KEY_ALIAS` / `YOMIK_KEY_PASSWORD`
+ *    —— 用于本机一次性出包：口令只存在于进程环境里，**不落任何文件**；
+ * 2. `keystore.properties`（仓库根目录，已 gitignore）。
+ *
+ * 两种方式都**不会**把口令写进仓库：本文件里没有任何字面量密钥或口令。
+ */
 fun readReleaseKeystore(): ReleaseKeystore? {
+    val envStore = System.getenv("YOMIK_KEYSTORE")
+    val envStorePassword = System.getenv("YOMIK_STORE_PASSWORD")
+    if (!envStore.isNullOrBlank() && !envStorePassword.isNullOrBlank()) {
+        val file = rootProject.file(envStore)
+        if (!file.exists()) return null
+        return ReleaseKeystore(
+            storeFile = file,
+            storePassword = envStorePassword,
+            keyAlias = System.getenv("YOMIK_KEY_ALIAS") ?: "yomik",
+            keyPassword = System.getenv("YOMIK_KEY_PASSWORD") ?: envStorePassword,
+        )
+    }
+
     if (!keystorePropertiesFile.exists()) return null
     val props = Properties().apply {
         FileInputStream(keystorePropertiesFile).use { load(it) }
@@ -120,6 +162,17 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    // ============================================================
+    // 签名：Debug 与 Release 分离。
+    //
+    // 背景：调整前 debug/release 读的是**同一个** keystore，而它实质上是 Android SDK
+    // 的标准 debug 证书，不能用作正式发布签名。
+    //
+    //   debug   -> Android 插件默认 debug 签名（日常开发/模拟器）
+    //   release -> 只认 keystore.properties 声明的正式 keystore：yomik.jks / alias yomik
+    //
+    // 密码只来自 keystore.properties（gitignore）或 CI 环境变量，本文件无任何字面量密钥。
+    // ============================================================
     if (System.getenv("MIHON_GITHUB_RELEASE").toBoolean()) {
         val tempStoreFile = file(System.getenv("RUNNER_TEMP")).resolve("antsy.keystore")
 
@@ -132,22 +185,6 @@ android {
                 storePassword = System.getenv("storePassword")
                 keyAlias = System.getenv("keyAlias")
                 keyPassword = System.getenv("keyPassword")
-            }
-        }
-    } else if (keystorePropertiesFile.exists()) {
-        val keystoreProperties = FileInputStream(keystorePropertiesFile).use { Properties().apply { load(it) } }
-
-        signingConfigs {
-            named("debug") {
-                // `keystore.properties` 位于**仓库根目录**，因此 storeFile 也必须相对根目录解析。
-                // 此前这里用的是 `file(...)`（相对 `app/` 模块目录），于是 `assembleDebug` 会报
-                // "Keystore file 'app/release-signing-transition.keystore' not found"。
-                // 同一文件里 release 签名（`readReleaseKeystore()` 的 `storeFilePath`）早已是
-                // `rootProject.file(...)`，这里对齐既有约定。
-                storeFile = rootProject.file(keystoreProperties.getProperty("storeFile"))
-                storePassword = keystoreProperties.getProperty("storePassword")
-                keyAlias = keystoreProperties.getProperty("keyAlias")
-                keyPassword = keystoreProperties.getProperty("keyPassword")
             }
         }
     }
