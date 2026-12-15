@@ -12,7 +12,6 @@ import cafe.adriel.voyager.navigator.tab.TabOptions
 import eu.kanade.presentation.more.MoreScreen
 import eu.kanade.presentation.util.Tab
 import eu.kanade.tachiyomi.R
-import eu.kanade.tachiyomi.ui.browse.extension.ExtensionsScreen
 import eu.kanade.tachiyomi.ui.category.CategoryScreen
 import eu.kanade.tachiyomi.ui.setting.SettingsScreen
 import tachiyomi.i18n.MR
@@ -44,6 +43,16 @@ data object MoreTab : Tab {
      * `LibraryPreferences.newShowUpdatesCount` / `newUpdatesCount`。入口没了还留着订阅，
      * 就是一条永远不会被看到的常驻数据流 —— 属于「删了 UI 却留下孤立逻辑」。
      *
+     * ## 0.0.2：删除「扩展 / 插件」入口（需求 6）
+     *
+     * 「更多」页里与插件相关的最后一项（`label_extensions` → `ExtensionsScreen`）已删除，
+     * 因此这里不再有 `onClickExtensions` 回调，也不再 import `ExtensionsScreen`。
+     * 「更多」页现在只剩：分类 / 数据与储存 / 设置 / 关于。
+     *
+     * **刻意保留** `ExtensionsScreen` 与 `ExtensionsTab` 类本身：它们仍被 `BrowseTab` 引用，
+     * 而 `BrowseTab` 已不在底部导航。删掉类会直接编译失败，超出「清理『更多』页插件入口」
+     * 的需求范围；真正被清理的是「更多」页上的入口、图标与回调。
+     *
      * ## 关联逻辑一并清理（不是只删 UI）
      *
      *  - `UpdatesScreen` / `UpdatesTab` / `UpdatesViewModel` / `UpdatesSettingsViewModel`
@@ -65,7 +74,6 @@ data object MoreTab : Tab {
             onClickDataAndStorage = { navigator.push(SettingsScreen(SettingsScreen.Destination.DataAndStorage)) },
             onClickSettings = { navigator.push(SettingsScreen()) },
             onClickAbout = { navigator.push(SettingsScreen(SettingsScreen.Destination.About)) },
-            onClickExtensions = { navigator.push(ExtensionsScreen()) },
         )
     }
 }

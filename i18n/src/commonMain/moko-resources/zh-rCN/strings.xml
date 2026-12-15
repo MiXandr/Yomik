@@ -181,6 +181,8 @@
     <string name="novel_toc_collapse">收起</string>
     <string name="novel_tap_page_turn">点击两侧翻页</string>
     <string name="novel_tap_page_turn_summary">开启后点击正文左右两侧可翻上一页/下一页；关闭后点击两侧不再翻页，点击屏幕仅开关控制栏。</string>
+    <string name="novel_toolbar_swipe_auto_hide">滑动自动隐藏工具栏</string>
+    <string name="novel_toolbar_swipe_auto_hide_summary">呼出工具栏后继续上下滑动正文，工具栏会自动收起。关闭后滑动时保持显示，但无操作数秒后仍会自动隐藏。</string>
     <string name="novel_settings">阅读设置</string>
     <string name="novel_font_size">字体大小：%d</string>
     <string name="novel_line_height">行距：%.1f</string>
@@ -236,6 +238,7 @@
     <string name="novel_search_query_empty">输入关键词开始搜索</string>
     <string name="novel_search_capped">仅显示前 %1$d 条结果</string>
     <string name="novel_progress_percent">%1$s%%</string>
+    <string name="novel_copied">已复制</string>
     <string name="novel_chapter_progress">本章进度：%1$s%%</string>
     <string name="novel_overall_progress">全书进度：%1$s%%</string>
     <string name="novel_progress_jump">跳转到指定位置</string>

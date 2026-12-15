@@ -98,8 +98,6 @@ fun ContinueReadingSection(
     novelRootUri: String,
     onOpenComic: (Long, Long) -> Unit,
     onOpenNovel: (Long) -> Unit,
-    onOpenMangaDetail: (Long) -> Unit,
-    onOpenNovelDetail: (Long) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     // 合并成一个有序列表：用密封类型承载"漫画/小说"两种条目，排序后统一渲染。
@@ -138,17 +136,14 @@ fun ContinueReadingSection(
                         is ContinueEntry.Comic -> ContinueComicCard(
                             item = entry.item,
                             onClick = { onOpenComic(entry.item.mangaId, entry.item.chapterId) },
-                            onClickDetail = { onOpenMangaDetail(entry.item.mangaId) },
                         )
                         is ContinueEntry.Novel -> ContinueNovelCard(
                             item = entry.item,
                             rootUri = novelRootUri,
                             onClick = { onOpenNovel(entry.item.novel.id) },
-                            onClickDetail = { onOpenNovelDetail(entry.item.novel.id) },
                         )
                     }
-                }
-            }
+                }            }
         }
     }
 }
@@ -228,7 +223,6 @@ private fun SectionTitle(title: String) {
 private fun ContinueComicCard(
     item: ContinueComic,
     onClick: () -> Unit,
-    onClickDetail: () -> Unit,
 ) {
     Card(
         modifier = Modifier
@@ -251,7 +245,14 @@ private fun ContinueComicCard(
                     .sharedCover("manga_${item.mangaId}"),
                 data = item.cover,
                 contentDescription = item.title,
-                onClick = onClickDetail,
+                // **整个卡片（含封面）都直接恢复阅读**（0.0.2 需求 3）。
+                //
+                // 旧实现把封面单独接到详情页（`onClickDetail`）：封面占卡片面积的一多半，
+                // 用户点「继续阅读」时很自然会点到封面，于是"继续阅读"变成了"进详情页"。
+                // 现在封面与卡片同一行为：有有效阅读记录就直接回到上次读到的位置；
+                // 记录失效时由 DashboardTab 的 ComicOpenTarget 决定退回详情页，
+                // 因此"没有有效记录"的默认逻辑仍然成立。
+                onClick = onClick,
             )
             Column(modifier = Modifier.padding(MaterialTheme.padding.small)) {
                 CardTitleWithTypeIcon(
@@ -283,7 +284,6 @@ private fun ContinueNovelCard(
     item: ContinueNovel,
     rootUri: String,
     onClick: () -> Unit,
-    onClickDetail: () -> Unit,
 ) {
     Card(
         modifier = Modifier
@@ -305,7 +305,10 @@ private fun ContinueNovelCard(
                     // 共享元素来源端：从仪表盘卡片进入小说详情页时封面连续放大。
                     // key 与 NovelDetailScreen 的目标端一致（novel_<id>）。
                     .sharedCover("novel_${item.novel.id}")
-                    .clickable(onClick = onClickDetail),
+                    // **封面与卡片同一行为：直接恢复阅读**（0.0.2 需求 3）。
+                    // 旧实现封面单独接详情页，而封面占了卡片一半以上的面积 ——
+                    // 点「继续阅读」最常点到的地方反而是"进详情页"。
+                    .clickable(onClick = onClick),
             )
             Column(modifier = Modifier.padding(MaterialTheme.padding.small)) {
                 CardTitleWithTypeIcon(

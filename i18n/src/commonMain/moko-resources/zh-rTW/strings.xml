@@ -941,6 +941,7 @@
     <string name="novel_search_query_empty">輸入關鍵字開始搜尋</string>
     <string name="novel_search_capped">僅顯示前 %1$d 筆結果</string>
     <string name="novel_progress_percent">%1$s%%</string>
+    <string name="novel_copied">已複製</string>
     <string name="novel_chapter_progress">本章進度：%1$s%%</string>
     <string name="novel_overall_progress">全書進度：%1$s%%</string>
     <string name="novel_progress_jump">跳轉到指定位置</string>

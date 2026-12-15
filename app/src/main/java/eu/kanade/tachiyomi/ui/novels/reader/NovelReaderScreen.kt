@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.ui.novels.reader
 
 import android.app.Activity
+import android.content.ClipData
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Typeface
@@ -64,6 +65,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -172,6 +174,27 @@ private fun expandableTocPaths(nodes: List<NovelTocNode>): Set<String> {
 
 /** 顶部工具栏 / 底部控制区的显隐动画时长（毫秒）：短促、不拖慢操作。 */
 private const val CONTROLS_ANIM_MS = 180
+
+/**
+ * 工具栏自动隐藏的滚动阈值（0.0.2 需求 7）。
+ *
+ * 需求建议"初始设置为 40～60dp，具体根据实际测试调整"，这里取 **48dp**（区间中值）：
+ *  - 小于它：手指在屏幕上轻微移动/抖动就会把工具栏收掉，用户想点按钮时工具栏已经消失；
+ *  - 大于它：快速滑动一整屏之后工具栏仍然挂在屏幕上，用户必须先点一下才能继续沉浸阅读，
+ *    正是需求要解决的"误触呼出后必须再点一次"的问题。
+ *
+ * 48dp 在 1080×2400 的机器上约 144px，约等于 1.5 行正文高度 —— 与"有意滑动"和
+ * "手指抖动"之间的自然分界一致。
+ */
+private const val ToolbarAutoHideThresholdDp = 48
+
+/**
+ * 工具栏无操作自动隐藏的延时（0.0.2 需求 7 第 3 条：约 3 秒）。
+ *
+ * 3 秒足够用户看清工具栏并决定点哪个按钮（Material 的 tooltip/短提示也是这个量级），
+ * 又不会让工具栏长期占用阅读空间。
+ */
+private const val ToolbarAutoHideDelayMs = 3000L
 
 data class ReaderChapter(
     val title: String,
@@ -407,6 +430,9 @@ class NovelReaderScreen(
         val autoScrollSpeed by viewModel.autoScrollSpeed.collectAsStateWithLifecycle()
         val tapPageTurn by viewModel.tapPageTurn.collectAsStateWithLifecycle()
         val backgroundTexture by viewModel.backgroundTexture.collectAsStateWithLifecycle()
+        // 「滑动自动隐藏工具栏」开关（0.0.2 需求 7 补充）：与其它阅读偏好同一套 collect 方式，
+        // 值来自持久化的 Preference，因此退出阅读/重启应用后仍然生效。
+        val toolbarSwipeAutoHide by viewModel.toolbarSwipeAutoHide.collectAsStateWithLifecycle()
         // P1-3：正文菜单里的编码覆盖（override=用户选择，effective=实际生效的编码名）。
         val encodingOverride by viewModel.encodingOverride.collectAsStateWithLifecycle()
         val effectiveEncoding by viewModel.effectiveEncoding.collectAsStateWithLifecycle()
@@ -450,6 +476,7 @@ class NovelReaderScreen(
             autoScrollSpeed = autoScrollSpeed,
             tapPageTurn = tapPageTurn,
             backgroundTexture = backgroundTexture,
+            toolbarSwipeAutoHide = toolbarSwipeAutoHide,
             onBack = exitReader,
             onOpenChapter = { index -> viewModel.openChapter(index) },
             onOpenTocNode = viewModel::openTocNode,
@@ -458,6 +485,7 @@ class NovelReaderScreen(
             onNext = viewModel::next,
             onPositionChange = viewModel::onPositionChange,
             onTakeInitialFraction = viewModel::takePendingInitialFraction,
+            onTakeReplayFraction = viewModel::takeReplayFraction,
             onTakeInitialAnchor = viewModel::takePendingInitialAnchor,
             onTakeInitialLanding = viewModel::takePendingInitialLanding,
             onChapterRequested = viewModel::onChapterRequested,
@@ -522,6 +550,7 @@ class NovelReaderScreen(
             onAutoScrollSpeedChange = viewModel::setAutoScrollSpeed,
             onTapPageTurnChange = viewModel::setTapPageTurn,
             onBackgroundTextureChange = viewModel::setBackgroundTexture,
+            onToolbarSwipeAutoHideChange = viewModel::setToolbarSwipeAutoHide,
             encodingOverride = encodingOverride,
             effectiveEncoding = effectiveEncoding,
             onEncodingOverrideChange = viewModel::setEncodingOverride,
@@ -731,6 +760,18 @@ class NovelReaderViewModel(
     val tapPageTurn = readerPreferences.tapPageTurn.stateIn(viewModelScope)
     val backgroundTexture = readerPreferences.backgroundTexture.stateIn(viewModelScope)
 
+    /**
+     * 「滑动自动隐藏工具栏」开关（0.0.2 需求 7 补充）。
+     *
+     * 与其它阅读偏好同一套 stateIn 用法：写值走 Preference，退出阅读/重启应用后仍然生效。
+     */
+    val toolbarSwipeAutoHide = readerPreferences.toolbarSwipeAutoHide.stateIn(viewModelScope)
+
+    /** 写回开关（Compose 层的 Switch/Checkbox 回调直接调它）。 */
+    fun setToolbarSwipeAutoHide(enabled: Boolean) {
+        readerPreferences.toolbarSwipeAutoHide.set(enabled)
+    }
+
     private var saveJob: Job? = null
     private var saveScheduled = false
 
@@ -779,6 +820,37 @@ class NovelReaderViewModel(
 
     /** Requested starting fraction (0..1) for the chapter being opened (resume/seek/0). */
     private var pendingInitialFraction: Float? = null
+
+    /**
+     * **横竖屏 / 尺寸变化后的位置重放**（0.0.2 需求 2 的设备实测补充）。
+     *
+     * ## 实测发现的真实缺陷
+     *
+     * 旋转屏幕会销毁并重建 Activity，`AndroidView.factory` 因此重新执行、创建一个**全新的**
+     * `NovelPagedView`。新视图调用 `onTakeInitialFraction()` 时，`pendingInitialFraction`
+     * 还停留在**打开这本书时**的值（本次测试是 0f，即章首）—— 于是旋转后正文跳回第一段，
+     * 用户看到"转个屏位置就丢了"。
+     *
+     * 视图内部那套 anchor 还原只覆盖"同一个 View 实例内的尺寸变化"，**覆盖不到 View 实例被
+     * 重建**这条路径。这里补的正是这一条：视图从零开始建时，把**刚刚读到的实时位置**
+     * （[_pendingFraction]，由 `onScrollFraction` 每次滚动更新）作为起始位置交出去。
+     *
+     * ## 为什么用 fraction 而不是锚点
+     *
+     * 重建后新视图还没有任何文档，拿不到"段索引 + 字符偏移"；而旋转后章节内容与
+     * 排版参数（字号/行距/边距）都没变，只是列宽变了，fraction 换算回新几何的误差
+     * 远小于"直接跳回章首"。视图内部随后仍会用 anchor 做精确对齐
+     * （同一实例内的尺寸变化路径）。
+     */
+    private var pendingReplayFraction: Float? = null
+
+    /**
+     * 视图重建（旋转/尺寸变化）时应当使用的起始位置。
+     *
+     * 与 [takePendingInitialFraction] 的区别：那个是"打开/跳转"的显式请求，用完即清；
+     * 这个是"重新建视图时接着上次读"的重放值，优先于它，且同样只消费一次。
+     */
+    fun takeReplayFraction(): Float? = pendingReplayFraction.also { pendingReplayFraction = null }
 
     /** Requested XHTML anchor id to land at when opening/seeking (TOC fragment or internal link). */
     private var pendingInitialAnchor: String? = null
@@ -1181,6 +1253,9 @@ class NovelReaderViewModel(
         val f = fraction.coerceIn(0f, 1f)
         _pendingFraction.value = f
         chapterFractions[currentIndex.value] = f
+        // 同时登记"视图被重建（旋转/尺寸变化）后应当回到哪里"（0.0.2 需求 2）。
+        // 视图实例重建时拿不到锚点，只能用这个实时值接着读；见 takeReplayFraction。
+        pendingReplayFraction = f
         // 整本百分比与翻页/滚动同一帧更新（不额外重排、不读数据库，纯算术）。
         refreshOverallProgress()
         if (!saveScheduled) {
@@ -2198,6 +2273,8 @@ private fun NovelReaderContent(
     autoScrollSpeed: Int,
     tapPageTurn: Boolean,
     backgroundTexture: Boolean,
+    /** 「滑动自动隐藏工具栏」开关（0.0.2 需求 7 补充）：关闭时只取消滑动触发，保留延时隐藏。 */
+    toolbarSwipeAutoHide: Boolean,
     /** P1-3：用户手动指定的编码名；`null` = 自动检测。 */
     encodingOverride: String?,
     /** 实际生效的编码名（覆盖优先），用于菜单展示。 */
@@ -2212,6 +2289,8 @@ private fun NovelReaderContent(
     onNext: () -> Unit,
     onPositionChange: (Int, Float) -> Unit,
     onTakeInitialFraction: () -> Float?,
+    /** 视图重建（旋转/尺寸变化）后接着上次读的位置；见 `takeReplayFraction`。 */
+    onTakeReplayFraction: () -> Float?,
     onTakeInitialAnchor: () -> String?,
     onTakeInitialLanding: () -> ReaderLanding?,
     onChapterRequested: (Int, Boolean) -> Unit,
@@ -2238,6 +2317,8 @@ private fun NovelReaderContent(
     onAutoScrollSpeedChange: (Int) -> Unit,
     onTapPageTurnChange: (Boolean) -> Unit,
     onBackgroundTextureChange: (Boolean) -> Unit,
+    /** 「滑动自动隐藏工具栏」开关变更（持久化见 NovelReaderPreferences.toolbarSwipeAutoHide）。 */
+    onToolbarSwipeAutoHideChange: (Boolean) -> Unit,
     onToggleTocNode: (String) -> Unit,
     onRevealToc: (Int) -> Unit,
 ) {
@@ -2271,6 +2352,91 @@ private fun NovelReaderContent(
     var showSettings by remember { mutableStateOf(false) }
     var showToc by remember { mutableStateOf(false) }
     var showJumpDialog by remember { mutableStateOf(false) }
+    // 复制成功的轻量反馈（需求 5）：2 秒后自动消失，用主题内的小提示条而不是 Toast/系统菜单。
+    var copiedHint by remember { mutableStateOf(false) }
+    val clipboard = remember(context) {
+        context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+    }
+    LaunchedEffect(copiedHint) {
+        if (copiedHint) {
+            kotlinx.coroutines.delay(2000)
+            copiedHint = false
+        }
+    }
+
+    // --- 工具栏自动隐藏（0.0.2 需求 7）----------------------------------------
+    //
+    // 需求要点：点击屏幕中央呼出工具栏后，用户**继续正常上下滑动阅读**就应当自动收起，
+    // 恢复沉浸式阅读；没有操作则约 3 秒后收起；轻微抖动/极短距离不触发；拖动进度条、
+    // 点设置、打开弹窗期间不触发。
+    //
+    // 判定全部放在这一层（Compose），而不是 NovelPagedView 内部：
+    //  - 阅读器知道"哪些是阅读控制交互"（滑块、设置面板、目录、跳转框），
+    //    视图只知道自己被滚动了多少；
+    //  - 滚动距离用**像素累计**而不是"是否滚动过"：需求明确"不要因为手指抖动或极短
+    //    距离移动就立即隐藏"，因此需要一个 40~60dp 的阈值（见 ToolbarAutoHideThresholdDp）。
+    val density = LocalDensity.current
+    val autoHideThresholdPx = remember(density) {
+        with(density) { ToolbarAutoHideThresholdDp.dp.toPx() }
+    }
+    // 阅读区域高度（px）：用于把"章内 fraction 增量"换算成像素位移。
+    // 取本地配置的屏幕高度即可（阅读器是满屏的），不需要向 View 追问实测高度 ——
+    // 这里只需要量级正确，阈值本身已经留了 48dp 的余量。
+    //
+    // 注意：`LocalConfiguration.current` 是 @Composable 调用，必须放在组合体内直接求值，
+    // 不能塞进 `remember { }` 的 lambda（那里不是 @Composable 上下文，会编译失败）。
+    val configuration = LocalConfiguration.current
+    val viewportHeightPx = with(density) { configuration.screenHeightDp.dp.toPx() }
+    // 已累计的有效滚动距离（px）。达到阈值即隐藏，然后清零。
+    var scrollAccumulatedPx by remember { mutableStateOf(0f) }
+    // 每一次滚动都会自增：作为"用户刚刚有操作"的信号，用来重置 3 秒无操作计时。
+    var scrollTick by remember { mutableStateOf(0) }
+    // 上一次收到的滚动位置（用于求每次变化的增量）。
+    var lastScrollFraction by remember { mutableStateOf<Float?>(null) }
+    // 是否正在进行"阅读控制交互"（进度条/设置/目录/跳转）——期间禁止自动隐藏。
+    //
+    // 需求 7 第 6/7 条：用户正在拖进度条、点设置按钮、或打开了设置/目录/跳转弹窗时，
+    // 工具栏必须保持可见，不能在操作过程中突然消失。
+    var sliderInteracting by remember { mutableStateOf(false) }
+    val interactingWithControls = showSettings || showToc || showJumpDialog || sliderInteracting
+
+    // 阅读滚动 → 累计距离 → 达阈值则收起工具栏。
+    //
+    // 用 pendingFraction 的**变化量**而不是绝对值：章节内 fraction 在 0..1 之间，
+    // 乘上一章的可滚动像素就得到真实位移。这样慢速滑动（每次 1~2px）也会正确累计，
+    // 而手指抖动（每次 < 1px 且方向反复）不会在短时间内攒够 48dp。
+    LaunchedEffect(controlsVisible, interactingWithControls, toolbarSwipeAutoHide) {
+        if (!controlsVisible || interactingWithControls || !toolbarSwipeAutoHide) {
+            scrollAccumulatedPx = 0f
+            lastScrollFraction = null
+            return@LaunchedEffect
+        }
+        pendingFraction.collect { f ->
+            val last = lastScrollFraction
+            lastScrollFraction = f
+            if (last == null) return@collect
+            // 阅读器内可滚动像素的近似值：一屏高度。fraction 是"章内可滚动比例"，
+            // 乘以它就把比例增量换算成像素位移，量级与实际手指移动一致。
+            val deltaPx = kotlin.math.abs(f - last) * viewportHeightPx
+            if (deltaPx <= 0f) return@collect
+            scrollAccumulatedPx += deltaPx
+            // 任何真实位移都算"有效操作"，重置 3 秒无操作计时。
+            scrollTick++
+            if (scrollAccumulatedPx >= autoHideThresholdPx) {
+                scrollAccumulatedPx = 0f
+                controlsVisible = false
+            }
+        }
+    }
+
+    // 无操作 3 秒后自动收起（需求 7 第 3 条）。任何一次"有效操作"都会重置计时：
+    //  - 呼出/收起工具栏、滚动（scrollAccumulatedPx 变化）、打开/关闭面板都算有效操作；
+    //  - 正在与控制交互（拖进度条、设置面板打开）时不计时，避免用户操作到一半工具栏消失。
+    LaunchedEffect(controlsVisible, interactingWithControls, scrollTick) {
+        if (!controlsVisible || interactingWithControls) return@LaunchedEffect
+        kotlinx.coroutines.delay(ToolbarAutoHideDelayMs)
+        controlsVisible = false
+    }
 
     Box(
         modifier = Modifier
@@ -2376,6 +2542,19 @@ private fun NovelReaderContent(
                         view.setTapPageTurn(tapPageTurn)
                         view.setThemeBackdrop(theme == NovelReaderTheme.TEXTURE)
                         view.setBackgroundTexture(backgroundTexture)
+                        // 文本选择与复制（0.0.2 需求 5）：高亮/手柄颜色由当前主题推导，
+                        // 复制成功后用一个轻量的主题内提示条反馈（不用系统 ActionMode 浮动菜单，
+                        // 因为它的配色由平台主题决定，与阅读器纸色/暗色主题不协调）。
+                        view.setSelectionSupport(
+                            highlightColor = accentArgb and 0x00FFFFFF or (0x38 shl 24),
+                            handleColor = accentArgb,
+                            onCopy = { text ->
+                                clipboard.setPrimaryClip(ClipData.newPlainText(null, text))
+                                copiedHint = true
+                            },
+                            onCleared = { copiedHint = false },
+                            onStarted = { copiedHint = false },
+                        )
                         view.setContent(
                             contentId = contentGeneration,
                             current = currentSpec,
@@ -2420,7 +2599,9 @@ private fun NovelReaderContent(
                             letterSpacingEm = layoutLetterSpacing / 100f,
                             fontFamilyName = fontFamily,
                             justify = justify,
-                            initialFraction = onTakeInitialFraction(),
+                            // 重放优先：视图实例被重建（旋转/尺寸变化）时接着上次读的位置；
+                            // 否则才用"打开/跳转"的显式请求。见 takeReplayFraction 的说明。
+                            initialFraction = onTakeReplayFraction() ?: onTakeInitialFraction(),
                             initialAnchor = onTakeInitialAnchor(),
                             // 搜索命中落点：anchor 优先、其次精确块落点、最后才是 fraction
                             // （优先级由 NovelPagedView 内部保证）。
@@ -2447,6 +2628,33 @@ private fun NovelReaderContent(
                     pendingFraction = pendingFraction,
                     modifier = Modifier.align(Alignment.BottomCenter),
                 )
+
+                // 复制成功的反馈（需求 5）：轻量、主题内、无系统菜单。
+                //
+                // 用 AnimatedVisibility 做透明度过渡而不是 Toast：Toast 是系统样式（白底/黑底、
+                // 平台字体），在纸色或纯黑阅读主题上非常突兀；这里用阅读器自己的前景/背景色，
+                // 与正文同色系，位置贴在进度条上方，不遮挡正在阅读的文字。
+                AnimatedVisibility(
+                    visible = copiedHint,
+                    enter = fadeIn(tween(CONTROLS_ANIM_MS)),
+                    exit = fadeOut(tween(CONTROLS_ANIM_MS)),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(bottom = 56.dp),
+                ) {
+                    Surface(
+                        color = foreground.copy(alpha = 0.14f),
+                        shape = RoundedCornerShape(20.dp),
+                    ) {
+                        Text(
+                            text = stringResource(MR.strings.novel_copied),
+                            color = foreground,
+                            style = MaterialTheme.typography.labelLarge,
+                            modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp),
+                        )
+                    }
+                }
 
                 // 顶部工具栏：淡入 + 从顶部滑入，淡出 + 向上滑出。
                 AnimatedVisibility(
@@ -2555,11 +2763,14 @@ private fun NovelReaderContent(
                                 value = preview ?: liveFraction,
                                 onValueChange = { value ->
                                     preview = value
+                                    // 拖动进度条属于"正在使用阅读控制"，禁止自动隐藏（需求 7 第 6 条）。
+                                    sliderInteracting = true
                                     onSeekInChapter(value) // real-time: content follows the thumb
                                 },
                                 onValueChangeFinished = {
                                     preview?.let(onSeekInChapter)
                                     preview = null
+                                    sliderInteracting = false
                                 },
                             )
                             androidx.compose.foundation.layout.Row(
@@ -2601,6 +2812,7 @@ private fun NovelReaderContent(
             autoScrollSpeed = autoScrollSpeed,
             tapPageTurn = tapPageTurn,
             backgroundTexture = backgroundTexture,
+            toolbarSwipeAutoHide = toolbarSwipeAutoHide,
             encodingOverride = encodingOverride,
             effectiveEncoding = effectiveEncoding,
             onFontChange = onFontChange,
@@ -2621,6 +2833,7 @@ private fun NovelReaderContent(
             onAutoScrollSpeedChange = onAutoScrollSpeedChange,
             onTapPageTurnChange = onTapPageTurnChange,
             onBackgroundTextureChange = onBackgroundTextureChange,
+            onToolbarSwipeAutoHideChange = onToolbarSwipeAutoHideChange,
             onEncodingOverrideChange = onEncodingOverrideChange,
         )
     }

@@ -25,10 +25,16 @@ import tachiyomi.presentation.core.i18n.stringResource
 import kotlin.time.Clock
 
 /**
- * 仪表盘顶部（轻量，不占大块）：标题「阅读中心」+ 今天日期 + 搜索入口 + 「更多」入口。
+ * 仪表盘顶部（轻量，不占大块）：标题「阅读中心」+ 搜索入口 + 「更多」入口。
  *
- * 日期直接用系统时钟（本地时区），不参与任何统计口径 —— 统计口径全部由
- * `GetReadingStats` 提供，UI 不自己算任何数字。
+ * ## 为什么不再显示日期
+ *
+ * 旧实现标题下方有一行 `relativeDateText(today)`，当天显示为「今天」。而正文第一块
+ * （[eu.kanade.presentation.dashboard.components.ReadingStatsCard]）当时也自带一个
+ * 「今日」标题、其下第一个数值的标签同样是「今日」—— 屏幕上因此出现**两处**「今天」，
+ * 用户反馈「今日阅读上方有重复的今天」。两处都已按需求删除：本文件去掉日期行，
+ * 统计卡去掉标题行。日期本身不承载任何统计口径（口径全部来自 `GetReadingStats`），
+ * 删除它不影响任何数字。
  *
  * ## 为什么「更多」在这里
  *
@@ -46,7 +52,6 @@ fun DashboardHeader(
     modifier: Modifier = Modifier,
     onOpenMore: (() -> Unit)? = null,
 ) {
-    val today = remember { Clock.System.now().toEpochMilliseconds() }
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -61,22 +66,15 @@ fun DashboardHeader(
     ) {
         // 标题区让出右侧两个按钮的位置：0.72f 而不是原来的 0.82f，
         // 否则长标题会顶到「搜索 / 更多」两个按钮上。
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = stringResource(MR.strings.dashboard_title),
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = relativeDateText(today),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(top = MaterialTheme.padding.extraSmall),
-            )
-        }
+        Text(
+            text = stringResource(MR.strings.dashboard_title),
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
         IconButton(onClick = onOpenSearch) {
             Icon(
                 imageVector = Icons.Outlined.Search,

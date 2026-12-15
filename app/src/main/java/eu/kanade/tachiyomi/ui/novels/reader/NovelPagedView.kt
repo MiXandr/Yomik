@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.PointF
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
@@ -1515,6 +1516,61 @@ class NovelPagedView(
     }
     private val transitionPaint = Paint()
 
+    // --- 文本选择与复制（0.0.2 需求 5）----------------------------------------
+
+    /**
+     * 当前选择（null = 没有选择）。坐标是「段索引 + 显示文本字符偏移」，
+     * 见 [NovelSelection]。重排/横竖屏变化后仍指向同一批文字，绘制时按新几何重算矩形。
+     */
+    private var selection: NovelSelection? = null
+
+    /**
+     * 选择手柄的按下状态。拖动手柄时禁止滚动/翻页/切章，直到抬手。
+     *
+     * 这是「不要让单击、长按、拖动、再次点击之间产生操作冲突」的核心闸门：
+     * 手柄的拖动**不是**阅读滚动，必须与滚动彻底分开处理。
+     */
+    private var draggingHandle: SelectionHandle? = null
+
+    /** 长按已触发选择后，同一次触摸里后续的 MOVE 不能再被解释成滚动。 */
+    private var longPressConsumed = false
+
+    /**
+     * ACTION_DOWN 落在选区内时置 false：表示"这次抬手要看是不是一次点击"，
+     * 由 ACTION_UP 决定复制整句还是收起选择（见 ACTION_DOWN 的说明）。
+     */
+    private var pendingSelectionClear = true
+
+    /** 本次 ACTION_DOWN 是否已判定为长按（用于 ACTION_UP 时区分"点击"与"长按结束"）。 */
+    private var longPressFired = false
+
+    /** 长按/拖动的识别用 Runnable（超时即进入选择模式）。 */
+    private var selectionLongPressRunnable: Runnable? = null
+
+    /** 选择高亮色（主题色低透明度）与手柄色，由 [setSelectionColors] 下发。 */
+    private var selectionHighlightColor: Int = 0x332196F3
+    private var selectionHandleColor: Int = 0xFF2196F3.toInt()
+
+    /** 选择高亮/手柄的绘制 Paint（复用，避免每帧分配）。 */
+    private val selectionPaint = Paint().apply { isAntiAlias = true }
+
+    /** 复制后的回调（宿主负责弹 Snackbar/Toast 并写剪贴板）。 */
+    private var onCopySelection: ((String) -> Unit)? = null
+
+    /**
+     * 选择手柄：起点 / 终点。绘制成"水滴"（圆形 + 短柄），颜色取自主题色。
+     *
+     * 手柄半径按密度换算，触摸热区比视觉半径大一倍 —— 与 Android 原生选择手柄的
+     * 触摸容差一致，用户不需要精确戳到那个小圆点。
+     */
+    private enum class SelectionHandle { START, END }
+
+    /** 手柄视觉半径（px），由密度换算。 */
+    private val handleRadiusPx: Float get() = 6f * resources.displayMetrics.density
+
+    /** 手柄触摸热区半径（px）：视觉半径的 2.2 倍，符合原生选择手柄的容差。 */
+    private val handleTouchRadiusPx: Float get() = handleRadiusPx * 2.2f
+
     /** Reused per-frame draw rects for image bands (avoids per-frame allocations while scrolling). */
     private val imageSrcRect = Rect()
     private val imageDstRect = Rect()
@@ -1841,11 +1897,92 @@ class NovelPagedView(
 
         /** [ChapterDoc.buildStep] 内层单片预算：比外层的帧预算更细，便于均匀分配。 */
         private const val LAYOUT_STEP_NANOS = 1_500_000L
+
+        /**
+         * 视口上下各预留的**预渲染缓冲行数**（0.0.2 需求 1）。
+         *
+         * ## 为什么需要它
+         *
+         * 文档是**逐块**渐进排版的（`ChapterDoc.buildStep`），而 `maxScroll` 由"已排到的高度"
+         * 决定。旧实现在手势期间让排版泵完全让位（`pumpLayout` 里 `dragging` 直接 return），
+         * 只有 `onDraw` 里那 1.5ms 的零碎推进 —— 于是手指往下拖时，**已排区域刚好追着视口跑**：
+         * 视口底部那一两行还没排出来，拖动越过了"已排到的高度"就没有内容可画，
+         * 等排版赶上（或手指抬起后泵恢复）那一片文字才成块冒出来 ——
+         * 用户看到的就是"滑到一半左右，文字突然出现"，而不是随手指连续上移。
+         *
+         * 现在改为：每帧绘制前，先保证「当前滚动位 + 视口高 + 缓冲」这一段**已经排完**，
+         * 才画这一帧。缓冲取 2 行，于是文字在**进入可视区之前**就已经有完整几何，
+         * 手指移动时它只是被平移进视口（像素级连续），不会再"迟到"。
+         *
+         * ## 为什么是 2 行
+         *
+         * 需求要求"约 1～2 行"。取 2 行（下限）覆盖了：行距被压到最紧时的行高、
+         * 以及单次 MOVE 事件可能一次跳过的距离。再多就会让每帧的排版预算无谓变大，
+         * 而排版本身是逐块推进的，多留的缓冲对观感没有额外收益。
+         */
+        private const val PRERENDER_BUFFER_LINES = 2
+
+        /**
+         * 向上滚动的缓冲上限（行）：向上时文字**已经**排好（排版是从文档顶部顺序推进的），
+         * 所以这个缓冲只为"半行进入视口时墨迹完整"服务，不需要像向下那样大。
+         * 与 [PRERENDER_BUFFER_LINES] 取同一个值，保证上下滚动观感一致（需求 1 第 4 条）。
+         */
+        private const val PRERENDER_BUFFER_LINES_UP = PRERENDER_BUFFER_LINES
     }
 
     private fun viewportHeight(): Int = (height - topPad - bottomPad).coerceAtLeast(1)
 
     private fun contentWidth(): Int = (width - 2 * hPad).coerceAtLeast(1)
+
+    /**
+     * 预渲染缓冲的高度（像素），见 [PRERENDER_BUFFER_LINES]。
+     *
+     * 用**当前正文行高**换算，而不是写死像素：行距/字号改过之后缓冲仍等价于"约 2 行"。
+     * 行高取 `paint.textSize × 当前有效行距倍数`（与 StaticLayout 的行框同量级），
+     * 下限 1px 防止除零/零缓冲。
+     */
+    private fun prerenderBufferPx(): Int {
+        val lineHeight = (paint.textSize * effectiveLineSpacingMult).toInt().coerceAtLeast(1)
+        return lineHeight * PRERENDER_BUFFER_LINES
+    }
+
+    /**
+     * **把排版推进到「视口底部 + 缓冲」之外**，再交给绘制（0.0.2 需求 1）。
+     *
+     * ## 为什么必须在这里做，而不是只靠预排版泵
+     *
+     * [pumpLayout] 在 `dragging` / fling / 手势进行中会**主动让位**（避免和滚动抢主线程），
+     * 而文档的 `maxScroll` 由"已排到的高度"决定（见 `ChapterDoc.buildStep` 里
+     * `contentHeight = cursorY` 的提交）。于是手指往下拖时存在一条确定的链路：
+     *
+     *  1. 视口滚到"已排高度的边缘"，`setScrollOffset` 被 `maxScroll` 夹住；
+     *  2. 屏幕底部因此是**空白**（内容还没排出来）；
+     *  3. 等排版赶上（或手指抬起后泵恢复），那一片文字**成块**出现。
+     *
+     * 这就是用户描述的"滑到一半左右，文字突然出现"。修法是在**每一帧绘制之前**
+     * 先保证「滚动位 + 视口高 + 缓冲」这一段已有完整几何：文字因此总是提前排好，
+     * 手指移动时它只是被平移进视口 —— 像素级连续，不会迟到。
+     *
+     * 向上滚动不需要同样的处理：排版是从文档顶部顺序推进的，视口上方的文字**必然**
+     * 已经排好；这里仍留一份缓冲，只为"半行进入视口时墨迹不被裁掉"。
+     *
+     * 预算：只在"确实落后"时才花时间，且上限 [LAYOUT_BUDGET_NANOS]（与预排版泵同量级）。
+     * 正常情况下缓冲早已排好，本函数一次预算判断都不花（`contentHeight` 直接满足），
+     * 因此不会给每帧增加可感知的负担，也不会让内存里多存一份文档。
+     */
+    private fun ensurePrerendered(d: ChapterDoc, viewTop: Int) {
+        if (d.buildComplete) return
+        val needed = viewTop + viewportHeight() + prerenderBufferPx()
+        if (d.contentHeight >= needed) return
+        val deadline = System.nanoTime() + LAYOUT_BUDGET_NANOS
+        while (!d.buildComplete && d.contentHeight < needed) {
+            // 单片用更细的预算，保证"排一片就能画一帧"的粒度，不会一帧吃掉整块时间。
+            d.buildStep(LAYOUT_STEP_NANOS)
+            if (System.nanoTime() >= deadline) break
+        }
+        // 还没排到缓冲（极长章节 / 极端预算）：让预排版泵在后续帧继续推进。
+        if (!d.buildComplete) kickLayoutPump()
+    }
 
     /**
      * The document for [index], rebuilt on demand when it was invalidated by a typography change.
@@ -2134,6 +2271,14 @@ class NovelPagedView(
 
     private fun setScrollOffset(v: Int) {
         val d = activeDoc() ?: return
+        // 滚动 = 用户在继续阅读，选择应当收起（需求 5：选择与滚动手势互斥）。
+        if (selection != null) clearSelection()
+        // **滚动前先把目标位置需要的文字排好**（0.0.2 需求 1）。
+        //
+        // 这里是所有滚动路径的唯一汇聚点（手指 MOVE、fling、自动滚动、翻页、跳转），
+        // 因此在这一处保证预渲染，就覆盖了全部"文字还没排好就已经被滚进视口"的情况。
+        // 只在 `contentHeight` 确实不够时才花时间，正常滚动一次判断都不花。
+        ensurePrerendered(d, v)
         chapterScrolls[activeIndex] = v.coerceIn(d.minScroll, d.maxScroll)
     }
 
@@ -2728,6 +2873,17 @@ class NovelPagedView(
         // drop any in-flight pull so a stale offset can never survive a configuration change.
         cancelGesture()
         val oldFraction = fraction()
+        // **横竖屏切换必须按「文本位置」还原，而不是按像素或比例**（0.0.2 需求 2）。
+        //
+        // 旧实现只保存 `oldFraction`（章内可滚动比例）。旋转后列宽变了 → 断行变了 →
+        // 整章高度变了，同一个比例对应的**文字**已经不是原来那一段（尤其章节里图片多、
+        // 段落长短不一时偏移很明显，用户看到的就是"转回竖屏后位置跑了一大截"）。
+        // 这里在重建之前先按「段索引 + 行首字符偏移」捕获阅读锚点（与调字号用的是同一套
+        // 机制，见 captureReadingAnchor / restoreReadingAnchorNow），重建后用它在**新几何**
+        // 上定位同一行文字，因此横竖屏来回切换都能回到同一处。
+        val rotationAnchor = docs[activeIndex]?.let { d ->
+            if (d.buildComplete) captureReadingAnchor(d, chapterScrolls[activeIndex] ?: 0) else null
+        }
         val pendingAnchor = pendingAnchorLanding
         // 尺寸变化会重建所有文档：屏幕外那份（按旧视口高度排的）与待还原锚点都已失效，
         // 必须一起丢弃，否则会在新尺寸下用旧视口几何还原位置（旋转即跳动）。
@@ -2774,6 +2930,9 @@ class NovelPagedView(
             if (anchorOffset != null) {
                 chapterScrolls[activeIndex] = anchorOffset.coerceIn(d.minScroll, d.maxScroll)
                 pendingAnchorLanding = null
+            } else if (rotationAnchor != null) {
+                // 横竖屏切换：用旋转前捕获的文本锚点在新几何上重新定位（优先于 fraction）。
+                restoreReadingAnchorNow(d, rotationAnchor, requestedFraction)
             } else {
                 chapterScrolls[activeIndex] = d.offsetForFraction(requestedFraction)
             }
@@ -2853,6 +3012,10 @@ class NovelPagedView(
             if (!d.buildStep(LAYOUT_STEP_NANOS)) postInvalidateOnAnimation()
             if (!d.ready) return
         }
+        // **预渲染缓冲（0.0.2 需求 1）**：画之前先保证「视口 + 上下各约 2 行」已经排好。
+        // 否则手指往下拖时，视口底部那一段还没排出来，等排版赶上时文字会成块冒出
+        // （用户描述的"滑到一半文字突然出现"）。见 ensurePrerendered 的完整说明。
+        ensurePrerendered(d, scrollOffset())
         if (!d.buildComplete) {
             // 当前章还有块没排完：继续按预算推进（**不是**整章一次排完）。
             postInvalidateOnAnimation()
@@ -2869,6 +3032,8 @@ class NovelPagedView(
         }
         if (e <= 0f || (!pulling && !transitioning)) {
             drawDoc(canvas, d, scrollOffset())
+            // 选择高亮与手柄压在正文之上（需求 5）。只在有选择时执行，零成本。
+            drawSelection(canvas)
             return
         }
         // Chapter pull in flight: only the current chapter is displaced (rubber-band). The seam
@@ -2902,6 +3067,8 @@ class NovelPagedView(
             smoothStep(0f, 0.45f, gesture.progress)
         }
         drawGestureIndicator(canvas, seamY, fade)
+        // 翻章过渡期间选择已失效（选择属于某一章的文字），但仍画一次以便过渡帧不闪烁。
+        drawSelection(canvas)
     }
 
     /**
@@ -3478,6 +3645,22 @@ class NovelPagedView(
     // --- touch --------------------------------------------------------------
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        // **选择手柄优先**（需求 5）：手柄被按住时，整条手势链路都归选择，不滚动、不翻页、
+        // 不切章。这是"拖动选择手柄"与"上下滑动阅读"不冲突的根本保证。
+        if (draggingHandle != null) {
+            when (event.actionMasked) {
+                MotionEvent.ACTION_MOVE -> {
+                    dragHandleTo(draggingHandle!!, event.x, event.y)
+                    return true
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                    draggingHandle = null
+                    kickLayoutPump()
+                    return true
+                }
+                else -> return true
+            }
+        }
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 // A transition still in flight is committed first: the incoming document is already
@@ -3496,17 +3679,55 @@ class NovelPagedView(
                 edgeConsumedInGesture = false
                 // 新的触摸 = 新的独立操作：允许下一次边界确认再次触发震动。
                 pullHapticFired = false
+                longPressFired = false
+                longPressConsumed = false
+                pendingSelectionClear = true
+                // 已有选择时的按下处理（需求 5 的核心互斥点）：
+                //
+                //  - 按在手柄上   → 立即进入拖手柄模式（上面已提前处理）；
+                //  - 按在**选区内** → **不能立刻清掉选择**！否则 ACTION_UP 里"点选区复制整句"
+                //    的分支永远看不到选择，等于"再次点击选中区域"这条需求完全失效
+                //    （实测确认：按下即清空 → 抬手时 selection == null → 复制分支被跳过）。
+                //    正确做法是把"是否收起选择"推迟到 ACTION_UP：若抬手判定为点击且落在
+                //    选区内，就复制整句；否则再收起选择。
+                //  - 按在选区外   → 立刻收起选择并走正常阅读手势（点选区外就是要取消选择）。
+                if (selection != null) {
+                    val handle = handleAt(event.x, event.y)
+                    if (handle != null) {
+                        draggingHandle = handle
+                        cancelSelectionLongPress()
+                        velocityTracker?.recycle()
+                        velocityTracker = null
+                        return true
+                    }
+                    if (tapInsideSelection(event.x, event.y)) {
+                        // 按在选区内：保留选择，抬手时再决定复制还是收起。
+                        // 仍然不启用长按识别（用户是在操作已有选择，不是要重新选词）。
+                        pendingSelectionClear = false
+                        cancelSelectionLongPress()
+                        velocityTracker?.recycle()
+                        velocityTracker = VelocityTracker.obtain().apply { addMovement(event) }
+                        return true
+                    }
+                    clearSelection()
+                }
                 velocityTracker?.recycle()
                 velocityTracker = VelocityTracker.obtain().apply { addMovement(event) }
+                // 长按选词：按住不动到系统长按时长就进入选择模式（移动超过 slop 会取消）。
+                scheduleSelectionLongPress(event.x, event.y)
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
                 velocityTracker?.addMovement(event)
                 val dy = event.y - lastY
                 lastY = event.y
+                // 长按已经选中了文字：本次触摸剩下的移动都属于选择，不再滚动。
+                if (longPressConsumed) return true
                 if (!dragging && abs(event.y - downY) > touchSlop) {
                     dragging = true
                     stopFling()
+                    // 开始滚动 → 这明显不是长按选词，取消尚未触发的长按识别。
+                    cancelSelectionLongPress()
                 }
                 if (!dragging) return true
                 if (gesture.state == ChapterGestureState.DRAGGING ||
@@ -3609,7 +3830,21 @@ class NovelPagedView(
                     // ACTION_CANCEL（例如系统边缘手势接管）不触发任何点击动作；
                     // 长按也不识别为点击翻页（也不切换控制栏），只有快速点击才走点击逻辑。
                     val isLongPress = event.eventTime - downTimeMs > longPressTimeoutMs
-                    if (!cancelled && !isLongPress) {
+                    // 长按刚触发选择（longPressFired）：这一下抬手只是"选词"的结束，
+                    // 绝不能同时被当成点击去翻页/切换工具栏 —— 这就是需求里要求的
+                    // "不要让单击、长按、拖动、再次点击之间产生操作冲突"。
+                    if (longPressFired) {
+                        longPressFired = false
+                    } else if (!cancelled && !isLongPress && selection != null &&
+                        // 按下时落在选区内（pendingSelectionClear == false）：这一下抬手就是
+                        // "再次点击选中区域" → 复制当前句子（需求 5）。
+                        // 不需要再判一次 tapInsideSelection：按下时已经判过，且这次触摸没有
+                        // 拖动（dragging == false），位置没有变化。
+                        !pendingSelectionClear
+                    ) {
+                        copySentenceAt(event.x, event.y)
+                        return true
+                    } else if (!cancelled && !isLongPress) {
                         // XHTML internal links take precedence over tap-to-turn / control toggling:
                         // tapping a clickable range navigates instead of turning the page.
                         val linkHref = linkAt(event.x, event.y)
@@ -3634,6 +3869,8 @@ class NovelPagedView(
                 }
                 // 手指离开：把排版泵接回来（触摸期间它主动让出了主线程）。
                 kickLayoutPump()
+                cancelSelectionLongPress()
+                longPressConsumed = false
                 velocityTracker?.recycle()
                 velocityTracker = null
                 dragging = false
@@ -3643,11 +3880,450 @@ class NovelPagedView(
         }
     }
 
+    // --- 文本选择与复制：几何 / 绘制 / 命中（0.0.2 需求 5）----------------------
+
     /**
-     * Hit-tests a tap position against the current chapter's clickable link ranges. Returns the
-     * link's resolved href when the tap lands inside one, else null. Link ranges are laid-out
-     * character offsets, so the tap is converted with [Layout.getOffsetForHorizontal].
+     * 命中测试：屏幕坐标 [x], [y] 落在哪一段的第几个**显示文本**字符。
+     *
+     * 与 [linkAt] 共用同一套坐标换算（行距倍数、段左缩进、自然坐标映射），
+     * 因此选择高亮的位置与文字、链接点击的位置三者严格一致。
+     *
+     * @return null 表示该点不在任何文字段上（空白、图片、章末）。
      */
+    private fun hitTestText(x: Float, y: Float): TextHit? {
+        val d = activeDoc() ?: return null
+        val vh = viewportHeight()
+        val viewTop = scrollOffset()
+        for ((index, seg) in d.segments.withIndex()) {
+            val natural = seg.natural ?: continue
+            val segBottom = seg.docY + seg.height
+            if (segBottom <= viewTop || seg.docY >= viewTop + vh) continue
+            val screenY = topPad + seg.docY - viewTop
+            if (y < screenY || y > screenY + seg.height) continue
+            val layout = natural.layout
+            val leftEdge = hPad + seg.indentLeftPx
+            val natY = LineGeometry.naturalFromScaled(
+                (y - screenY), seg.lineSpacingMult, natural.naturalHeight,
+            )
+            val line = layout.getLineForVertical(natY)
+            val lineLeft = layout.getLineLeft(line)
+            val lineRight = layout.getLineRight(line)
+            // 点在行的左右空白里（例如居中/左对齐段落的右侧）：夹到最近的字，
+            // 而不是判成"没点中文字" —— 用户长按段尾空白时仍期望选中该行末尾。
+            val clampedX = (x - leftEdge).coerceIn(lineLeft, lineRight)
+            val offset = layout.getOffsetForHorizontal(line, clampedX)
+            return TextHit(
+                segmentIndex = index,
+                charOffset = offset.coerceIn(0, layout.text.length),
+                layout = layout,
+                segment = seg,
+                leftEdge = leftEdge,
+                line = line,
+            )
+        }
+        return null
+    }
+
+    /** [hitTestText] 的返回值：命中位置 + 复用的几何信息（避免调用方再查一遍）。 */
+    private class TextHit(
+        val segmentIndex: Int,
+        val charOffset: Int,
+        val layout: Layout,
+        val segment: TextSegment,
+        val leftEdge: Int,
+        val line: Int,
+    )
+
+    /**
+     * 用 ICU 分词把 [hit] 扩成"整个词"；词不可用（纯标点/空白）时退化为单字。
+     *
+     * 用 `android.icu.text.BreakIterator` 的**词**边界，而不是 Java 的
+     * `java.text.BreakIterator`：前者带 CJK 字典，能把"北京"切成一个词；
+     * 后者在中文上只会逐字切。中英混排时 ICU 同样按 UAX #29 处理
+     * （"English" 是一个词，数字与标点各自成段）。
+     */
+    private fun wordSelectionAt(hit: TextHit): NovelSelection {
+        val text = hit.layout.text
+        val range = wordRangeAt(text, hit.charOffset)
+        return NovelSelection(hit.segmentIndex, range.first, hit.segmentIndex, range.last + 1)
+    }
+
+    /** 取 [text] 中 [offset] 所在词的字符区间（闭区间）。 */
+    private fun wordRangeAt(text: CharSequence, offset: Int): IntRange {
+        val length = text.length
+        if (length == 0) return 0..0
+        val boundaries = wordBoundaries(text)
+        val candidate = NovelSelectionMath.wordRangeFromBoundaries(length, offset, boundaries)
+        // 纯标点/空白的"词"没有选择价值 → 需求要求回退到单个字。
+        return if (NovelSelectionMath.isMeaningfulWord(text, candidate)) {
+            candidate.first..(candidate.last - 1).coerceAtLeast(candidate.first)
+        } else {
+            val c = offset.coerceIn(0, length - 1)
+            c..c
+        }
+    }
+
+    /**
+     * 计算 [text] 的词边界数组（升序，含 0 与 length）。
+     *
+     * 只在"用户真的长按/点按文字"时调用（不是每帧），因此这里的对象分配可忽略。
+     * ICU 不可用（极旧设备/异常）时回退到 Java 的 BreakIterator，再不行就返回空数组
+     * （调用方会退化成单字选择，功能仍然可用）。
+     */
+    private fun wordBoundaries(text: CharSequence): IntArray {
+        val length = text.length
+        if (length == 0) return intArrayOf(0)
+        return try {
+            val it = android.icu.text.BreakIterator.getWordInstance(java.util.Locale.getDefault())
+            it.setText(text.toString())
+            val out = ArrayList<Int>(length / 2 + 2)
+            out.add(0)
+            var b = it.first()
+            while (b != android.icu.text.BreakIterator.DONE) {
+                if (b > 0 && b < length) out.add(b)
+                b = it.next()
+            }
+            out.add(length)
+            out.distinct().sorted().toIntArray()
+        } catch (_: Throwable) {
+            try {
+                val it = java.text.BreakIterator.getWordInstance()
+                it.setText(text.toString())
+                val out = ArrayList<Int>(length / 2 + 2)
+                out.add(0)
+                var b = it.first()
+                while (b != java.text.BreakIterator.DONE) {
+                    if (b > 0 && b < length) out.add(b)
+                    b = it.next()
+                }
+                out.add(length)
+                out.distinct().sorted().toIntArray()
+            } catch (_: Throwable) {
+                intArrayOf(0, length)
+            }
+        }
+    }
+
+    /**
+     * 把选择范围转成**屏幕矩形列表**（用于绘制高亮）。
+     *
+     * 每段内按行拆分：跨行选择必须逐行画矩形，否则一个整段的大矩形会把行间空隙
+     * 也涂上色（视觉上像"选中了一整块背景"）。行矩形严格按 `getLineLeft/Right`
+     * 与 `getPrimaryHorizontal` 取，因此高亮与字形边缘对齐。
+     */
+    private fun selectionRects(sel: NovelSelection): List<RectF> {
+        val d = activeDoc() ?: return emptyList()
+        val n = sel.normalized()
+        if (n.isEmpty) return emptyList()
+        val viewTop = scrollOffset()
+        val vh = viewportHeight()
+        val out = ArrayList<RectF>(8)
+        for (index in n.startSegment..n.endSegment) {
+            val seg = d.segments.getOrNull(index) ?: continue
+            val natural = seg.natural ?: continue
+            val segBottom = seg.docY + seg.height
+            if (segBottom <= viewTop || seg.docY >= viewTop + vh) continue
+            val layout = natural.layout
+            val range = sel.rangeIn(index) ?: continue
+            val from = range.first.coerceIn(0, layout.text.length)
+            val to = (range.last + 1).coerceIn(0, layout.text.length)
+            if (to <= from) continue
+            val firstLine = layout.getLineForOffset(from)
+            val lastLine = layout.getLineForOffset((to - 1).coerceAtLeast(0))
+            val leftEdge = (hPad + seg.indentLeftPx).toFloat()
+            val mult = seg.lineSpacingMult
+            for (line in firstLine..lastLine) {
+                val lineStart = layout.getLineStart(line)
+                val lineEnd = layout.getLineEnd(line)
+                val selStart = maxOf(from, lineStart)
+                val selEnd = minOf(to, lineEnd)
+                if (selEnd <= selStart) continue
+                // 行尾换行符不占宽度：把它排除掉，否则高亮会多出一个字宽。
+                var visualEnd = selEnd
+                while (visualEnd > selStart && layout.text[visualEnd - 1] == '\n') visualEnd--
+                if (visualEnd <= selStart) continue
+                val x1 = layout.getPrimaryHorizontal(selStart)
+                val x2 = layout.getPrimaryHorizontal(visualEnd)
+                val yTop = topPad + seg.docY - viewTop +
+                    LineGeometry.scaledLineTop(layout.getLineTop(line), mult)
+                val yBottom = topPad + seg.docY - viewTop +
+                    LineGeometry.scaledLineTop(layout.getLineBottom(line), mult)
+                out.add(
+                    RectF(
+                        leftEdge + minOf(x1, x2),
+                        yTop,
+                        leftEdge + maxOf(x1, x2),
+                        yBottom,
+                    ),
+                )
+            }
+        }
+        return out
+    }
+
+    /** 选择手柄的锚点（屏幕坐标）：起点手柄在首行左侧，终点手柄在末行右侧。 */
+    private fun handlePositions(sel: NovelSelection): Pair<PointF, PointF>? {
+        val d = activeDoc() ?: return null
+        val n = sel.normalized()
+        if (n.isEmpty) return null
+        val viewTop = scrollOffset()
+
+        fun anchor(segmentIndex: Int, offset: Int, isStart: Boolean): PointF? {
+            val seg = d.segments.getOrNull(segmentIndex) ?: return null
+            val natural = seg.natural ?: return null
+            val layout = natural.layout
+            val off = offset.coerceIn(0, layout.text.length)
+            // 起点用"选择开始处"的行，终点用"选择结束前一个字符"的行 ——
+            // 否则终点落在下一行行首时，手柄会画到下一行的左边。
+            val probe = if (isStart) off else (off - 1).coerceAtLeast(0)
+            val line = layout.getLineForOffset(probe)
+            val x = if (isStart) {
+                layout.getPrimaryHorizontal(off.coerceIn(layout.getLineStart(line), layout.getLineEnd(line)))
+            } else {
+                layout.getPrimaryHorizontal(off.coerceIn(layout.getLineStart(line), layout.getLineEnd(line)))
+            }
+            val y = topPad + seg.docY - viewTop +
+                LineGeometry.scaledLineTop(layout.getLineBottom(line), seg.lineSpacingMult)
+            return PointF((hPad + seg.indentLeftPx) + x, y)
+        }
+
+        val start = anchor(n.startSegment, n.startOffset, true) ?: return null
+        val end = anchor(n.endSegment, n.endOffset, false) ?: return null
+        return start to end
+    }
+
+    /** 画出选择高亮与两个手柄。在 [drawDoc] 之后调用，保证压在文字之上。 */
+    private fun drawSelection(canvas: Canvas) {
+        val sel = selection ?: return
+        val rects = selectionRects(sel)
+        if (rects.isEmpty()) return
+        selectionPaint.color = selectionHighlightColor
+        for (r in rects) canvas.drawRect(r, selectionPaint)
+        val (start, end) = handlePositions(sel) ?: return
+        selectionPaint.color = selectionHandleColor
+        drawHandle(canvas, start, true)
+        drawHandle(canvas, end, false)
+    }
+
+    /**
+     * 画一个选择手柄：圆形水滴 + 一条指向文字行的短柄。
+     *
+     * 用自绘而不是系统 `ActionMode` 的浮动菜单，是因为需求明确要求"不要使用与当前主题
+     * 不协调的系统默认样式或突兀的悬浮菜单"——系统选择菜单的背景/高亮色由平台主题决定，
+     * 无法跟随阅读器的纸色/暗色主题。
+     */
+    private fun drawHandle(canvas: Canvas, at: PointF, isStart: Boolean) {
+        val r = handleRadiusPx
+        val stem = r * 1.2f
+        // 短柄：起点手柄向上、终点手柄向下，符合"抓住文字边缘"的直觉。
+        val stemTop = if (isStart) at.y - stem else at.y
+        val stemBottom = if (isStart) at.y else at.y + stem
+        val cx = at.x
+        canvas.drawRect(cx - r * 0.28f, stemTop, cx + r * 0.28f, stemBottom, selectionPaint)
+        canvas.drawCircle(cx, if (isStart) stemTop else stemBottom, r, selectionPaint)
+    }
+
+    /** 复制当前选择（整段正文，去掉排版前缀），并通过 [onCopySelection] 通知宿主。 */
+    private fun copyCurrentSelection() {
+        val sel = selection?.normalized() ?: return
+        if (sel.isEmpty) return
+        val d = activeDoc() ?: return
+        val blocks = ArrayList<CharSequence>(sel.endSegment - sel.startSegment + 1)
+        for (index in sel.startSegment..sel.endSegment) {
+            val seg = d.segments.getOrNull(index) ?: continue
+            val range = sel.rangeIn(index) ?: continue
+            val display = seg.text
+            val from = range.first.coerceIn(0, display.length)
+            val to = (range.last + 1).coerceIn(0, display.length)
+            if (to <= from) continue
+            val picked = display.subSequence(from, to)
+            // 去掉列表符号/首行缩进等**排版前缀**：复制出去的必须是正文。
+            // 前缀长度 = 显示文本长度 − 原文长度（见 TextSegment 的 rawText 契约）。
+            val prefixLen = (display.length - seg.rawText.length).coerceAtLeast(0)
+            val trimmed = if (from < prefixLen) {
+                picked.subSequence((prefixLen - from).coerceAtMost(picked.length), picked.length)
+            } else {
+                picked
+            }
+            blocks += trimmed
+        }
+        val text = NovelSelectionMath.copyText(blocks)
+        if (text.isEmpty()) return
+        onCopySelection?.invoke(text)
+    }
+
+    /**
+     * 点击位置是否落在**当前选择范围之内**（需求 5「再次点击选中区域 → 复制当前句子」）。
+     *
+     * 判定口径与高亮完全一致（用 [selectionRects] 的实际矩形），因此"看得见被选中"
+     * 和"点得中"不会出现偏差。容差各方向外扩 [handleTouchRadiusPx]，让细窄的一行
+     * 也很好点中。
+     */
+    private fun tapInsideSelection(x: Float, y: Float): Boolean {
+        val sel = selection ?: return false
+        val tol = handleTouchRadiusPx
+        for (r in selectionRects(sel)) {
+            if (x >= r.left - tol && x <= r.right + tol && y >= r.top - tol && y <= r.bottom + tol) {
+                return true
+            }
+        }
+        return false
+    }
+
+    /**
+     * 复制 [x], [y] 所在的**整句**（需求 5）。
+     *
+     * 句子范围由 [NovelSelectionMath.sentenceRange] 在**正文文本**上计算
+     * （不是显示文本，避免把首行缩进的全角空格复制进去），随后映射回显示坐标绘制/
+     * 取值。段内跨句时不跨段：一个段落里的每句话独立复制，符合"复制当前句子"的语义。
+     */
+    private fun copySentenceAt(x: Float, y: Float) {
+        val hit = hitTestText(x, y)
+        if (hit == null) {
+            // 点在选中区域的边缘/空白：仍按选择起点所在的句子复制，而不是什么都不做。
+            val sel = selection?.normalized() ?: return
+            val d = activeDoc() ?: return
+            val seg = d.segments.getOrNull(sel.startSegment) ?: return
+            copySentenceOfSegment(seg, sel.startOffset)
+            return
+        }
+        copySentenceOfSegment(hit.segment, hit.charOffset)
+    }
+
+    /** 复制 [seg] 内 [displayOffset] 所在整句（displayOffset 是**显示文本**坐标）。 */
+    private fun copySentenceOfSegment(seg: TextSegment, displayOffset: Int) {
+        val display = seg.text
+        val raw = seg.rawText
+        // 显示文本 = 排版前缀 + 正文。前缀长度由两者长度差确定（TextSegment 的契约）。
+        val prefixLen = (display.length - raw.length).coerceAtLeast(0)
+        val rawOffset = (displayOffset - prefixLen).coerceIn(0, raw.length)
+        val sentence = NovelSelectionMath.sentenceRange(raw, rawOffset)
+        val picked = raw.subSequence(sentence.first, sentence.last + 1).toString()
+        if (picked.isBlank()) return
+        onCopySelection?.invoke(NovelSelectionMath.copyText(listOf(picked)))
+    }
+
+    /** 清掉当前选择（点击空白、滚动、翻页、切章都必须调用）。 */
+    private fun clearSelection(notify: Boolean = true) {
+        if (selection == null) return
+        selection = null
+        draggingHandle = null
+        longPressConsumed = false
+        invalidate()
+        if (notify) onSelectionCleared?.invoke()
+    }
+
+    /** 宿主回调：选择被清空（用于收起复制提示）。 */
+    private var onSelectionCleared: (() -> Unit)? = null
+
+    /**
+     * 供宿主（Compose 层）调用的选择能力安装点。
+     *
+     * 颜色由宿主按当前主题下发，保证高亮与手柄跟随阅读器纸色/暗色，
+     * 而不是平台默认的蓝色（需求：不要与当前主题不协调）。
+     */
+    fun setSelectionSupport(
+        highlightColor: Int,
+        handleColor: Int,
+        onCopy: (String) -> Unit,
+        onCleared: () -> Unit,
+        onStarted: () -> Unit = {},
+    ) {
+        selectionHighlightColor = highlightColor
+        selectionHandleColor = handleColor
+        onCopySelection = onCopy
+        onSelectionCleared = onCleared
+        onSelectionStarted = onStarted
+    }
+
+    /**
+     * 长按识别：超过系统长按时长且手指没移动（未超过 touchSlop）→ 进入选择模式。
+     *
+     * 用一个 postDelayed 的 Runnable 而不是在 MOVE 里比较时间，是为了让"按住不动"
+     * 也能触发（MOVE 事件在手指不动时不会到来）。
+     */
+    private fun scheduleSelectionLongPress(x: Float, y: Float) {
+        cancelSelectionLongPress()
+        val r = Runnable {
+            selectionLongPressRunnable = null
+            // 长按期间已经开始滚动了 → 这是阅读手势，不是选文字。
+            if (dragging) return@Runnable
+            val hit = hitTestText(x, y) ?: return@Runnable
+            longPressFired = true
+            longPressConsumed = true
+            stopFling()
+            selection = wordSelectionAt(hit)
+            performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            invalidate()
+            onSelectionStarted?.invoke()
+        }
+        selectionLongPressRunnable = r
+        postDelayed(r, longPressTimeoutMs.toLong())
+    }
+
+    private fun cancelSelectionLongPress() {
+        selectionLongPressRunnable?.let { removeCallbacks(it) }
+        selectionLongPressRunnable = null
+    }
+
+    /** 宿主回调：进入选择模式（用于显示"复制"提示条）。 */
+    private var onSelectionStarted: (() -> Unit)? = null
+
+    /** 命中哪个手柄（用于开始拖动手柄）。null = 没命中任何手柄。 */
+    private fun handleAt(x: Float, y: Float): SelectionHandle? {
+        val sel = selection ?: return null
+        val (start, end) = handlePositions(sel) ?: return null
+        val r = handleTouchRadiusPx
+        val ds = (x - start.x) * (x - start.x) + (y - start.y) * (y - start.y)
+        val de = (x - end.x) * (x - end.x) + (y - end.y) * (y - end.y)
+        val inStart = ds <= r * r
+        val inEnd = de <= r * r
+        return when {
+            inStart && inEnd -> if (ds <= de) SelectionHandle.START else SelectionHandle.END
+            inStart -> SelectionHandle.START
+            inEnd -> SelectionHandle.END
+            else -> null
+        }
+    }
+
+    /**
+     * 拖动手柄到 [x], [y]：按命中段的字符偏移更新选择的一端。
+     *
+     * 关键细节：拖过段落边界时，起点/终点会换段。这里始终把"被拖的那一端"写成
+     * 当前命中位置，再由 [NovelSelection.normalized] 在绘制/复制时归一化 ——
+     * 这样用户可以把起点拖到终点右边而不出现"高亮消失"。
+     */
+    private fun dragHandleTo(handle: SelectionHandle, x: Float, y: Float) {
+        val sel = selection ?: return
+        val hit = hitTestText(x, y)
+        if (hit == null) {
+            // 拖到文字之外（章首/章末/图片区）：夹到最近的可选边界，而不是让选择"断开"。
+            val d = activeDoc() ?: return
+            val beyondTop = y < topPad
+            val seg = if (beyondTop) d.segments.firstOrNull { it.natural != null } else d.segments.lastOrNull { it.natural != null }
+            val segIndex = if (seg == null) return else d.segments.indexOf(seg)
+            val offset = if (beyondTop) 0 else (seg.natural?.layout?.text?.length ?: 0)
+            selection = when (handle) {
+                SelectionHandle.START -> sel.copy(startSegment = segIndex, startOffset = offset)
+                SelectionHandle.END -> sel.copy(endSegment = segIndex, endOffset = offset)
+            }.normalized()
+            invalidate()
+            return
+        }
+        selection = when (handle) {
+            SelectionHandle.START -> sel.copy(
+                startSegment = hit.segmentIndex,
+                startOffset = hit.charOffset,
+            )
+            SelectionHandle.END -> sel.copy(
+                endSegment = hit.segmentIndex,
+                endOffset = hit.charOffset,
+            )
+        }.normalized()
+        invalidate()
+    }
+
+
     private fun linkAt(x: Float, y: Float): String? {
         val d = activeDoc() ?: return null
         val vh = viewportHeight()

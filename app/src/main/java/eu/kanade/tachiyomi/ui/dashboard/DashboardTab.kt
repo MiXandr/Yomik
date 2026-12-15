@@ -26,7 +26,6 @@ import eu.kanade.tachiyomi.ui.library.LibraryTab
 import eu.kanade.tachiyomi.ui.more.MoreTab
 import eu.kanade.tachiyomi.ui.main.MainActivity
 import eu.kanade.tachiyomi.ui.manga.MangaScreen
-import eu.kanade.tachiyomi.ui.novels.NovelDetailScreen
 import eu.kanade.tachiyomi.ui.novels.NovelsTab
 import eu.kanade.tachiyomi.ui.novels.reader.NovelReaderScreen
 import eu.kanade.tachiyomi.ui.reader.ReaderActivity
@@ -88,8 +87,6 @@ data object DashboardTab : Tab {
             // 这里切换的是同一个 Voyager Tab，页面状态与返回栈行为不变。
             onOpenMore = { tabNavigator.current = MoreTab },
             onOpenSearch = { navigator.push(GlobalSearchScreen()) },
-            onOpenManga = { mangaId -> navigator.push(MangaScreen(mangaId)) },
-            onOpenNovel = { novelId -> navigator.push(NovelDetailScreen(novelId)) },
             onResumeNovel = { novelId -> navigator.push(NovelReaderScreen(novelId)) },
             onResumeComic = { mangaId, chapterId ->
                 // 与书架点击共用同一套「本地漫画有效章节判定」：本地漫画必须经

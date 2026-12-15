@@ -205,6 +205,8 @@
     <string name="novel_toc_collapse">Collapse</string>
     <string name="novel_tap_page_turn">Tap sides to turn pages</string>
     <string name="novel_tap_page_turn_summary">When enabled, tapping the left/right side of the reading area turns a page. When disabled, tapping no longer turns pages and only opens the controls.</string>
+    <string name="novel_toolbar_swipe_auto_hide">Hide toolbar when scrolling</string>
+    <string name="novel_toolbar_swipe_auto_hide_summary">After you bring up the toolbar, scrolling the text hides it again. Turn this off to keep the toolbar while scrolling; it will still hide after a few seconds without interaction.</string>
     <string name="novel_settings">Reading settings</string>
     <string name="novel_font_size">Font size: %d</string>
     <string name="novel_line_height">Line spacing: %.1f</string>
@@ -260,6 +262,7 @@
     <string name="novel_search_query_empty">Type a keyword to search</string>
     <string name="novel_search_capped">Showing the first %1$d results</string>
     <string name="novel_progress_percent">%1$s%%</string>
+    <string name="novel_copied">Copied</string>
     <string name="novel_chapter_progress">Chapter: %1$s%%</string>
     <string name="novel_overall_progress">Overall: %1$s%%</string>
     <string name="novel_progress_jump">Jump to position</string>

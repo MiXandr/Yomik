@@ -56,8 +56,6 @@ fun DashboardScreenContent(
     onOpenHistory: () -> Unit,
     onOpenSearch: () -> Unit,
     onOpenMore: () -> Unit,
-    onOpenManga: (Long) -> Unit,
-    onOpenNovel: (Long) -> Unit,
     onResumeNovel: (Long) -> Unit,
     onResumeComic: (Long, Long) -> Unit,
     onRescan: () -> Unit,
@@ -104,8 +102,6 @@ fun DashboardScreenContent(
                     onOpenHistory = onOpenHistory,
                     onOpenSearch = onOpenSearch,
                     onOpenMore = onOpenMore,
-                    onOpenManga = onOpenManga,
-                    onOpenNovel = onOpenNovel,
                     onResumeNovel = onResumeNovel,
                     onResumeComic = onResumeComic,
                     onRescan = onRescan,
@@ -129,8 +125,6 @@ private fun DashboardContent(
     onOpenHistory: () -> Unit,
     onOpenSearch: () -> Unit,
     onOpenMore: () -> Unit,
-    onOpenManga: (Long) -> Unit,
-    onOpenNovel: (Long) -> Unit,
     onResumeNovel: (Long) -> Unit,
     onResumeComic: (Long, Long) -> Unit,
     onRescan: () -> Unit,
@@ -167,8 +161,6 @@ private fun DashboardContent(
                 novelRootUri = state.novelRootUri,
                 onOpenComic = onResumeComic,
                 onOpenNovel = onResumeNovel,
-                onOpenMangaDetail = onOpenManga,
-                onOpenNovelDetail = onOpenNovel,
             )
         }
 

@@ -127,6 +127,23 @@ class NovelReaderPreferences(
      */
     val backgroundTexture: Preference<Boolean> = preferenceStore.getBoolean("pref_novel_background_texture", true)
 
+    /**
+     * 「滑动自动隐藏工具栏」（0.0.2 需求 7 的补充开关）。
+     *
+     * - **默认开启**：与需求一致 —— 呼出工具栏后继续上下滑动达到设定距离（48dp）即自动收起，
+     *   恢复沉浸式阅读；
+     * - **关闭后**：只取消"滑动触发"这一条，**保留原有的延时自动隐藏**（无操作约 3 秒收起）。
+     *   用户在需要长时间盯着工具栏操作时（例如反复比对两个排版参数）可以把这一条关掉，
+     *   但仍希望误触呼出后不会一直挂着。
+     *
+     * 键名 `pref_novel_toolbar_swipe_auto_hide` 是本轮新增的独立键，不影响任何既有偏好，
+     * 因此没有迁移逻辑，也不改变任何历史默认值。
+     */
+    val toolbarSwipeAutoHide: Preference<Boolean> = preferenceStore.getBoolean(
+        "pref_novel_toolbar_swipe_auto_hide",
+        true,
+    )
+
     /** 自动翻页（定时翻到下一页；到章尾自动下一章）。 */
     val autoPage: Preference<Boolean> = preferenceStore.getBoolean("pref_novel_auto_page", false)
 

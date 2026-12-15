@@ -133,6 +133,8 @@ internal fun NovelReaderSettingsPanel(
     autoScrollSpeed: Int,
     tapPageTurn: Boolean,
     backgroundTexture: Boolean,
+    /** 「滑动自动隐藏工具栏」开关（0.0.2 需求 7 补充）。 */
+    toolbarSwipeAutoHide: Boolean,
     /** 用户手动指定的编码名；`null` = 自动检测。 */
     encodingOverride: String?,
     /** 当前**实际生效**的编码名（覆盖优先，其次自动检测结果）。 */
@@ -155,6 +157,7 @@ internal fun NovelReaderSettingsPanel(
     onAutoScrollSpeedChange: (Int) -> Unit,
     onTapPageTurnChange: (Boolean) -> Unit,
     onBackgroundTextureChange: (Boolean) -> Unit,
+    onToolbarSwipeAutoHideChange: (Boolean) -> Unit,
     onEncodingOverrideChange: (String?) -> Unit,
 ) {
     // 面板高度（px）：唯一的高度状态。拖动 snapTo 跟手，展开/收起/吸附用 animateTo。
@@ -243,6 +246,7 @@ internal fun NovelReaderSettingsPanel(
                         autoScrollSpeed = autoScrollSpeed,
                         tapPageTurn = tapPageTurn,
                         backgroundTexture = backgroundTexture,
+                        toolbarSwipeAutoHide = toolbarSwipeAutoHide,
                         encodingOverride = encodingOverride,
                         effectiveEncoding = effectiveEncoding,
                         onFontChange = onFontChange,
@@ -263,6 +267,7 @@ internal fun NovelReaderSettingsPanel(
                         onAutoScrollSpeedChange = onAutoScrollSpeedChange,
                         onTapPageTurnChange = onTapPageTurnChange,
                         onBackgroundTextureChange = onBackgroundTextureChange,
+                        onToolbarSwipeAutoHideChange = onToolbarSwipeAutoHideChange,
                         onEncodingOverrideChange = onEncodingOverrideChange,
                     )
                 }
@@ -370,6 +375,7 @@ private fun SettingsBody(
     autoScrollSpeed: Int,
     tapPageTurn: Boolean,
     backgroundTexture: Boolean,
+    toolbarSwipeAutoHide: Boolean,
     encodingOverride: String?,
     effectiveEncoding: String?,
     onFontChange: (Int) -> Unit,
@@ -390,6 +396,7 @@ private fun SettingsBody(
     onAutoScrollSpeedChange: (Int) -> Unit,
     onTapPageTurnChange: (Boolean) -> Unit,
     onBackgroundTextureChange: (Boolean) -> Unit,
+    onToolbarSwipeAutoHideChange: (Boolean) -> Unit,
     onEncodingOverrideChange: (String?) -> Unit,
 ) {
     Column(
@@ -574,6 +581,23 @@ private fun SettingsBody(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(MR.strings.novel_tap_page_turn), modifier = Modifier.weight(1f))
             Switch(checked = tapPageTurn, onCheckedChange = onTapPageTurnChange)
+        }
+
+        // 滑动自动隐藏工具栏（0.0.2 需求 7 的补充开关）。
+        //
+        // 样式与上面几行完全一致（同一 Row + Text(weight 1f) + Switch），
+        // 因此不会在设置面板里引入新的控件风格。带一行说明是因为"关闭后仍然保留
+        // 延时自动隐藏"这一点无法从开关名称看出来，需要明确告知。
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(stringResource(MR.strings.novel_toolbar_swipe_auto_hide))
+                Text(
+                    text = stringResource(MR.strings.novel_toolbar_swipe_auto_hide_summary),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(checked = toolbarSwipeAutoHide, onCheckedChange = onToolbarSwipeAutoHideChange)
         }
 
         // 背景纹理：深色主题下的细密织物颗粒（浅色/护眼主题自动不生效，见 NovelBackgroundTexture）。

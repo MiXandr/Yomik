@@ -79,14 +79,14 @@ fun ReadingStatsCard(
 @Composable
 private fun StatsContent(stats: ReadingStats) {
     Column(modifier = Modifier.padding(MaterialTheme.padding.medium)) {
-        Text(
-            text = stringResource(MR.strings.dashboard_today),
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface,
-        )
-        Spacer(Modifier.height(MaterialTheme.padding.small))
-
+        // 这里**不再**有「今日」标题行（需求 4）。
+        //
+        // 旧实现在这里放了一个 `dashboard_today` 标题，而紧随其后的第一行
+        // `DurationCell` 的 label 也是 `dashboard_today` —— 同一块卡片里「今日」出现两次，
+        // 再加上仪表盘顶部的日期行（当天即「今天」），屏幕上就是三处「今天」。
+        // 顶部日期行与这里的标题行都属于纯重复标签，已一并删除；
+        // 数值的 label（下面的 `dashboard_today`）保留 —— 它是唯一说明"这个数字是什么"的文案。
+        //
         // 第一行：今日 / 本周 / 本月
         Row(modifier = Modifier.fillMaxWidth()) {
             DurationCell(
