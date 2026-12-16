@@ -9,9 +9,9 @@ import tachiyomi.core.common.util.system.logcat
 import tachiyomi.data.Database
 import tachiyomi.data.subscribeToList
 import tachiyomi.data.subscribeToOneOrNull
-import tachiyomi.domain.novel.model.Novel
 import tachiyomi.domain.novel.content.ChapterIdentityResolver
 import tachiyomi.domain.novel.model.MetadataStatus
+import tachiyomi.domain.novel.model.Novel
 import tachiyomi.domain.novel.model.NovelChapter
 import tachiyomi.domain.novel.model.ReadingStatus
 import tachiyomi.domain.novel.model.ReadingStatusTransition
@@ -241,7 +241,13 @@ class NovelRepositoryImpl(
         database.novelsQueries.addReadingTime(deltaMs, novelId)
     }
 
-    override suspend fun updateMetadata(novelId: Long, title: String, author: String?, coverPath: String?, status: MetadataStatus) {
+    override suspend fun updateMetadata(
+        novelId: Long,
+        title: String,
+        author: String?,
+        coverPath: String?,
+        status: MetadataStatus,
+    ) {
         database.novelsQueries.updateMetadata(title, author, coverPath, status.name, novelId)
     }
 

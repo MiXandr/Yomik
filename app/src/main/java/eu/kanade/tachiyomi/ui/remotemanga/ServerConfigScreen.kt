@@ -11,8 +11,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Cancel
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -20,8 +20,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -45,11 +45,11 @@ import eu.kanade.tachiyomi.data.remotemanga.RemoteServerStore
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.launch
 import tachiyomi.i18n.MR
+import tachiyomi.presentation.core.components.material.AppControlDefaults
 import tachiyomi.presentation.core.components.material.padding
-import tachiyomi.presentation.core.i18n.stringResource as stringRes
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
-import tachiyomi.presentation.core.components.material.AppControlDefaults
+import tachiyomi.presentation.core.i18n.stringResource as stringRes
 
 /**
  * 电脑漫画服务器配置页：名称 + LAN 地址 + Tailscale 地址 + 分别测试连接 + 保存。
@@ -72,9 +72,9 @@ class ServerConfigScreen(private val serverId: String?) : Screen() {
         var tailscale by remember { mutableStateOf(existing?.tailscale ?: "") }
         // F-01：访问令牌（共享密钥）。默认值来自已有配置；新建服务器默认空 = 未配置。
         var accessToken by remember { mutableStateOf(existing?.credential?.token ?: "") }
-    // P0-3：传输层。默认沿用已保存值；新服务器默认明文（YACReader 接口默认就是 HTTP）。
-    var useHttps by remember { mutableStateOf(existing?.https == true) }
-    var allowPlaintextDeletion by remember { mutableStateOf(existing?.allowPlaintextDeletion == true) }
+        // P0-3：传输层。默认沿用已保存值；新服务器默认明文（YACReader 接口默认就是 HTTP）。
+        var useHttps by remember { mutableStateOf(existing?.https == true) }
+        var allowPlaintextDeletion by remember { mutableStateOf(existing?.allowPlaintextDeletion == true) }
         var testing by remember { mutableStateOf(false) }
         var lanOk by remember { mutableStateOf<Boolean?>(null) }
         var tsOk by remember { mutableStateOf<Boolean?>(null) }
@@ -94,10 +94,25 @@ class ServerConfigScreen(private val serverId: String?) : Screen() {
         Scaffold(
             topBar = {
                 TopAppBar(
-                    title = { Text(stringRes(if (serverId == null) MR.strings.remote_add_server else MR.strings.remote_edit_server)) },
+                    title = {
+                        Text(
+                            stringRes(
+                                if (serverId ==
+                                    null
+                                ) {
+                                    MR.strings.remote_add_server
+                                } else {
+                                    MR.strings.remote_edit_server
+                                },
+                            ),
+                        )
+                    },
                     navigationIcon = {
                         IconButton(onClick = { navigator.pop() }) {
-                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = stringRes(MR.strings.action_back))
+                            Icon(
+                                Icons.AutoMirrored.Outlined.ArrowBack,
+                                contentDescription = stringRes(MR.strings.action_back),
+                            )
                         }
                     },
                 )
@@ -177,7 +192,9 @@ class ServerConfigScreen(private val serverId: String?) : Screen() {
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    Switch(checked = useHttps, onCheckedChange = { useHttps = it }, colors = AppControlDefaults.switchColors())
+                    Switch(checked = useHttps, onCheckedChange = {
+                        useHttps = it
+                    }, colors = AppControlDefaults.switchColors())
                 }
 
                 if (!useHttps) {
@@ -253,14 +270,22 @@ class ServerConfigScreen(private val serverId: String?) : Screen() {
                 ) {
                     if (testing) {
                         CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
-                        Text(stringRes(MR.strings.remote_test_connecting), modifier = Modifier.padding(start = MaterialTheme.padding.extraSmall))
+                        Text(
+                            stringRes(MR.strings.remote_test_connecting),
+                            modifier = Modifier.padding(start = MaterialTheme.padding.extraSmall),
+                        )
                     } else {
                         Text(stringRes(MR.strings.remote_test_connection))
                     }
                 }
 
                 ConnectionResultRow(stringRes(MR.strings.remote_lan), lan, lanOk, failureReasonFor(conn, lan))
-                ConnectionResultRow(stringRes(MR.strings.remote_tailscale), tailscale, tsOk, failureReasonFor(conn, tailscale))
+                ConnectionResultRow(
+                    stringRes(MR.strings.remote_tailscale),
+                    tailscale,
+                    tsOk,
+                    failureReasonFor(conn, tailscale),
+                )
 
                 // 任一地址测试失败时给出针对性引导：最常发生的是端口与电脑端服务器
                 // 实际端口不一致（YACReader 端口可能因被占用而自动变化），或防火墙未放行。
@@ -276,7 +301,9 @@ class ServerConfigScreen(private val serverId: String?) : Screen() {
                 Button(
                     colors = AppControlDefaults.buttonColors(),
                     onClick = {
-                        val cleanName = name.trim().ifBlank { lan.substringBefore(':').ifBlank { tailscale.substringBefore(':') } }
+                        val cleanName = name.trim().ifBlank {
+                            lan.substringBefore(':').ifBlank { tailscale.substringBefore(':') }
+                        }
                         if (cleanName.isBlank()) {
                             context.toast(MR.strings.remote_server_name_required)
                             return@Button
@@ -343,14 +370,16 @@ class ServerConfigScreen(private val serverId: String?) : Screen() {
     private fun ConnectionResultRow(label: String, address: String, result: Boolean?, failureReason: String?) {
         if (address.isBlank() || result == null) return
         val reasonText = if (!result && failureReason != null) {
-            " — ${stringRes(when {
-                failureReason == "refused" -> MR.strings.remote_probe_refused
-                failureReason == "timeout" -> MR.strings.remote_probe_timeout
-                failureReason == "dns" -> MR.strings.remote_probe_dns
-                failureReason == "unreachable" -> MR.strings.remote_probe_unreachable
-                failureReason == "invalid" -> MR.strings.remote_probe_invalid
-                else -> MR.strings.remote_probe_io
-            })}"
+            " — ${stringRes(
+                when {
+                    failureReason == "refused" -> MR.strings.remote_probe_refused
+                    failureReason == "timeout" -> MR.strings.remote_probe_timeout
+                    failureReason == "dns" -> MR.strings.remote_probe_dns
+                    failureReason == "unreachable" -> MR.strings.remote_probe_unreachable
+                    failureReason == "invalid" -> MR.strings.remote_probe_invalid
+                    else -> MR.strings.remote_probe_io
+                },
+            )}"
         } else {
             ""
         }

@@ -26,8 +26,8 @@ import eu.kanade.presentation.dashboard.components.QuickActionsSection
 import eu.kanade.presentation.dashboard.components.ReadingStatsCard
 import eu.kanade.presentation.dashboard.components.StatChartsSection
 import eu.kanade.tachiyomi.ui.dashboard.DashboardState
-import tachiyomi.presentation.core.components.material.PullRefresh
 import tachiyomi.presentation.core.components.material.LocalBottomNavContentPadding
+import tachiyomi.presentation.core.components.material.PullRefresh
 import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.components.material.rememberReverseFirstOverscrollEffect
 import tachiyomi.presentation.core.screens.LoadingScreen

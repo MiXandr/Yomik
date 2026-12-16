@@ -200,13 +200,6 @@ object RemoteAuthorizationGuard {
     ): Boolean = credential.isConfigured && (secureTransport || allowInsecureTransport)
 
     /**
-     * 读操作是否允许。
-     *
-     * 读操作同样属于隐私数据，但**不能**要求必须先配置凭据才允许浏览 —— 否则服务端
-     * 尚未升级的现有用户会完全失去连接能力（F-01 明确要求"不要破坏现有合法客户端"）。
-     * 因此读操作放行，安全性由服务端的 401 校验保证；客户端在收到 401 时会明确提示。
-     */
-    /**
      * True when [baseUrl] uses an encrypted transport.
      *
      * Lives here rather than on the connection manager because it feeds the authorization decision,

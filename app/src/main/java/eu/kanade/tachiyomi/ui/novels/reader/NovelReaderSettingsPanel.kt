@@ -5,15 +5,10 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
-import androidx.compose.foundation.border
 import androidx.compose.foundation.Image
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.size
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
-import eu.kanade.tachiyomi.R
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -50,20 +45,24 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
-import kotlin.math.abs
-import kotlin.math.roundToInt
+import eu.kanade.tachiyomi.R
 import kotlinx.coroutines.launch
 import tachiyomi.domain.novel.content.TextEncodingDetector
 import tachiyomi.domain.novel.service.NovelReaderTheme
 import tachiyomi.domain.novel.service.NovelTextAlign
 import tachiyomi.domain.novel.service.NovelTypography
 import tachiyomi.i18n.MR
-import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.components.material.AppControlDefaults
+import tachiyomi.presentation.core.i18n.stringResource
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /**
  * 阅读设置面板的吸附档位（面板高度 = 可用高度 × [fraction]）。
@@ -460,7 +459,7 @@ private fun SettingsBody(
             FontFamilyOptions.forEach { (labelRes, value) ->
                 FilterChip(
                     colors = AppControlDefaults.filterChipColors(),
-selected = fontFamily == value,
+                    selected = fontFamily == value,
                     onClick = { onFontFamilyChange(value) },
                     label = { Text(stringResource(labelRes)) },
                     modifier = Modifier.padding(end = 6.dp),
@@ -538,7 +537,11 @@ selected = fontFamily == value,
         // 自动滚动
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(MR.strings.novel_auto_scroll), modifier = Modifier.weight(1f))
-            Switch(checked = autoScroll, onCheckedChange = onAutoScrollChange, colors = AppControlDefaults.switchColors())
+            Switch(
+                checked = autoScroll,
+                onCheckedChange = onAutoScrollChange,
+                colors = AppControlDefaults.switchColors(),
+            )
         }
         if (autoScroll) {
             Text(
@@ -568,7 +571,9 @@ selected = fontFamily == value,
                     .fillMaxWidth()
                     .clickable { onThemeChange(option) },
             ) {
-                RadioButton(selected = theme == option, onClick = { onThemeChange(option) }, colors = AppControlDefaults.radioButtonColors())
+                RadioButton(selected = theme == option, onClick = {
+                    onThemeChange(option)
+                }, colors = AppControlDefaults.radioButtonColors())
                 Text(themeLabel(option), modifier = Modifier.weight(1f))
                 // 每一种主题都给出**该主题真实配色**的缩略预览（原先只有 TEXTURE 有）。
                 // 预览直接取自与正文完全同一套主题色定义（见 NovelThemeSwatch），
@@ -579,17 +584,29 @@ selected = fontFamily == value,
 
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(MR.strings.novel_keep_screen_on), modifier = Modifier.weight(1f))
-            Switch(checked = keepScreenOn, onCheckedChange = onKeepScreenOnChange, colors = AppControlDefaults.switchColors())
+            Switch(
+                checked = keepScreenOn,
+                onCheckedChange = onKeepScreenOnChange,
+                colors = AppControlDefaults.switchColors(),
+            )
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(MR.strings.novel_fullscreen), modifier = Modifier.weight(1f))
-            Switch(checked = fullscreen, onCheckedChange = onFullscreenChange, colors = AppControlDefaults.switchColors())
+            Switch(
+                checked = fullscreen,
+                onCheckedChange = onFullscreenChange,
+                colors = AppControlDefaults.switchColors(),
+            )
         }
 
         // 点击两侧翻页：点击正文左右两侧翻页（章节无关，仅页面级点击翻页）。
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(MR.strings.novel_tap_page_turn), modifier = Modifier.weight(1f))
-            Switch(checked = tapPageTurn, onCheckedChange = onTapPageTurnChange, colors = AppControlDefaults.switchColors())
+            Switch(
+                checked = tapPageTurn,
+                onCheckedChange = onTapPageTurnChange,
+                colors = AppControlDefaults.switchColors(),
+            )
         }
 
         // 滑动自动隐藏工具栏（0.0.2 需求 7 的补充开关）。
@@ -606,7 +623,11 @@ selected = fontFamily == value,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Switch(checked = toolbarSwipeAutoHide, onCheckedChange = onToolbarSwipeAutoHideChange, colors = AppControlDefaults.switchColors())
+            Switch(
+                checked = toolbarSwipeAutoHide,
+                onCheckedChange = onToolbarSwipeAutoHideChange,
+                colors = AppControlDefaults.switchColors(),
+            )
         }
 
         // 背景纹理：深色主题下的细密织物颗粒（浅色/护眼主题自动不生效，见 NovelBackgroundTexture）。
@@ -619,7 +640,11 @@ selected = fontFamily == value,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Switch(checked = backgroundTexture, onCheckedChange = onBackgroundTextureChange, colors = AppControlDefaults.switchColors())
+            Switch(
+                checked = backgroundTexture,
+                onCheckedChange = onBackgroundTextureChange,
+                colors = AppControlDefaults.switchColors(),
+            )
         }
 
         // 文字编码（从顶部导航栏移入本面板）。
@@ -659,7 +684,9 @@ selected = fontFamily == value,
                 .fillMaxWidth()
                 .clickable { onEncodingOverrideChange(null) },
         ) {
-            RadioButton(selected = encodingOverride == null, onClick = { onEncodingOverrideChange(null) }, colors = AppControlDefaults.radioButtonColors())
+            RadioButton(selected = encodingOverride == null, onClick = {
+                onEncodingOverrideChange(null)
+            }, colors = AppControlDefaults.radioButtonColors())
             Text(
                 // 自动行显示检测结果，让用户能判断"检测对不对"；未检测出时给出明确文案。
                 text = stringResource(
@@ -678,7 +705,9 @@ selected = fontFamily == value,
                     .fillMaxWidth()
                     .clickable { onEncodingOverrideChange(name) },
             ) {
-                RadioButton(selected = encodingOverride == name, onClick = { onEncodingOverrideChange(name) }, colors = AppControlDefaults.radioButtonColors())
+                RadioButton(selected = encodingOverride == name, onClick = {
+                    onEncodingOverrideChange(name)
+                }, colors = AppControlDefaults.radioButtonColors())
                 Text(name, modifier = Modifier.weight(1f))
             }
         }

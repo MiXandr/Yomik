@@ -138,7 +138,7 @@ class ChapterPullIndicatorGeometry(
         labelBaselineFromCenterPx(fontPx) + labelPadVPx()
 
     /** Bottom edge of the badge disc, including the outer halo drawn while armed. */
-    fun badgeBottomFromCenterPx(): Float = radius + stroke * ArmedHaloStrokeFactor
+    fun badgeBottomFromCenterPx(): Float = radius + stroke * ARMED_HALO_STROKE_FACTOR
 
     /**
      * How far the indicator reaches BELOW the seam: the union of the badge halo and the label pill.
@@ -156,16 +156,16 @@ class ChapterPullIndicatorGeometry(
      * ones this does, and the title block simply grows to fit. Nothing is clipped or shrunk.
      */
     fun titleTopInsetPx(fontPx: Float): Int {
-        val clearance = max(fontPx * config.indicatorTitleClearanceEm, MinClearanceDp * density)
+        val clearance = max(fontPx * config.indicatorTitleClearanceEm, MIN_CLEARANCE_DP * density)
         return ceil(bottomExtentFromCenterPx(fontPx) + clearance).toInt().coerceAtLeast(0)
     }
 
     companion object {
         /** Stroke multiplier of the armed outer halo (see `NovelPagedView.drawGestureIndicator`). */
-        const val ArmedHaloStrokeFactor = 1.6f
+        const val ARMED_HALO_STROKE_FACTOR = 1.6f
 
         /** Floor of the clearance between the indicator and the title, dp. */
-        private const val MinClearanceDp = 6f
+        private const val MIN_CLEARANCE_DP = 6f
     }
 }
 
@@ -365,7 +365,10 @@ class ChapterGestureController(
     /** Advances the spring by [dtSeconds]; returns true while it is still running. */
     fun stepSpring(dtSeconds: Float): Boolean {
         if (state != ChapterGestureState.RETURNING) return false
-        val s = spring ?: run { reset(); return false }
+        val s = spring ?: run {
+            reset()
+            return false
+        }
         s.step(dtSeconds)
         if (s.x <= 0f || s.atRest) {
             reset()

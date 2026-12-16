@@ -106,7 +106,13 @@ class ComicScanIncrementalTest {
     @Test
     fun `entry type change forces full check`() {
         // 同名条目从文件变成目录（被替换成文件夹漫画）：内容语义全变。
-        ComicScanIncremental.canSkipFullCheck(rec(isDirectory = false), true, -1L, 1_700_000_000_000L, now = justChecked)
+        ComicScanIncremental.canSkipFullCheck(
+            rec(isDirectory = false),
+            true,
+            -1L,
+            1_700_000_000_000L,
+            now = justChecked,
+        )
             .shouldBeFalse()
         ComicScanIncremental.canSkipFullCheck(
             rec(isDirectory = true, size = -1L),

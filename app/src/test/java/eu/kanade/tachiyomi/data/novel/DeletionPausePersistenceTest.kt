@@ -1,6 +1,8 @@
 package eu.kanade.tachiyomi.data.novel
 
 import io.kotest.matchers.shouldBe
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
 import org.junit.jupiter.api.Test
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.preference.PreferenceStore
@@ -10,8 +12,6 @@ import tachiyomi.domain.novel.service.NovelLibraryPreferences
 import tachiyomi.domain.storage.service.LocalLibraryRoot
 import tachiyomi.domain.storage.service.StoragePreferences
 import java.io.File
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.flow
 
 /**
  * D-02 / C-02（P0，数据丢失）：删除暂停状态与 `lastScannedRootUri` 的**持久化 + 原子**更新。
@@ -49,10 +49,14 @@ class DeletionPausePersistenceTest {
         ) : Preference<T> {
             @Suppress("UNCHECKED_CAST")
             override fun get(): T = (values[key] as? T) ?: defaultValue
-            override fun set(value: T) { values[key] = value as Any }
+            override fun set(value: T) {
+                values[key] = value as Any
+            }
             override fun key(): String = key
             override fun isSet(): Boolean = values.containsKey(key)
-            override fun delete() { values.remove(key) }
+            override fun delete() {
+                values.remove(key)
+            }
             override fun defaultValue(): T = defaultValue
             override fun changes(): Flow<T> = flow { emit(get()) }
             override fun stateIn(scope: kotlinx.coroutines.CoroutineScope) =

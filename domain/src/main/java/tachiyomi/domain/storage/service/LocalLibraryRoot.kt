@@ -67,7 +67,13 @@ class LocalLibraryRoot(
     fun ensureDirectories(): EnsureResult {
         val root = getRoot()
         if (root == null) {
-            return EnsureResult(null, null, novelCreated = false, comicCreated = false, rootError = "no root selected or root is invalid")
+            return EnsureResult(
+                null,
+                null,
+                novelCreated = false,
+                comicCreated = false,
+                rootError = "no root selected or root is invalid",
+            )
         }
 
         var novelDir = root.findFile(NOVEL_DIR)
@@ -398,7 +404,7 @@ class LocalLibraryRoot(
         /** 小说模块读取目录（App 自动创建，用户无需手动建）。 */
         const val NO_MEDIA_FILE = ".nomedia"
 
-    const val NOVEL_DIR = "novel"
+        const val NOVEL_DIR = "novel"
 
         /** 本地漫画模块读取目录（App 自动创建，用户无需手动建）。 */
         const val COMIC_DIR = "comic"

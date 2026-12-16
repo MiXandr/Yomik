@@ -41,7 +41,10 @@ object NovelTocCache {
         val leaves: List<CachedLeaf>,
     )
 
-    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    private val json = Json {
+        ignoreUnknownKeys = true
+        encodeDefaults = true
+    }
 
     /** 指纹 = "size:lastModified"，与进程内 TOC 缓存键同源。 */
     fun fingerprint(size: Long, lastModified: Long): String = "$size:$lastModified"

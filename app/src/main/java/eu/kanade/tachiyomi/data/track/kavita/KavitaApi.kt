@@ -50,14 +50,20 @@ class KavitaApi(private val client: OkHttpClient, interceptor: KavitaInterceptor
                         200 -> return it.parseAs<AuthenticationDto>().token
                         401 -> {
                             logcat(LogPriority.WARN) {
-                                "Unauthorized / API key not valid: API URL: ${SensitiveLog.endpoint(apiUrl)}, empty API key: ${apiKey.isEmpty()}"
+                                "Unauthorized / API key not valid: API URL: ${SensitiveLog.endpoint(
+                                    apiUrl,
+                                )}, empty API key: ${apiKey.isEmpty()}"
                             }
                             throw IOException("Unauthorized / api key not valid")
                         }
                         500 -> {
                             logcat(
                                 LogPriority.WARN,
-                            ) { "Error fetching JWT token. API URL: ${SensitiveLog.endpoint(apiUrl)}, empty API key: ${apiKey.isEmpty()}" }
+                            ) {
+                                "Error fetching JWT token. API URL: ${SensitiveLog.endpoint(
+                                    apiUrl,
+                                )}, empty API key: ${apiKey.isEmpty()}"
+                            }
                             throw IOException("Error fetching JWT token")
                         }
                         else -> {}
@@ -67,7 +73,9 @@ class KavitaApi(private val client: OkHttpClient, interceptor: KavitaInterceptor
             // Not sure which one to catch
         } catch (e: SocketTimeoutException) {
             logcat(LogPriority.WARN) {
-                "Could not fetch JWT token. Probably due to connectivity issue or URL '${SensitiveLog.endpoint(apiUrl)}' not available, skipping"
+                "Could not fetch JWT token. Probably due to connectivity issue or URL '${SensitiveLog.endpoint(
+                    apiUrl,
+                )}' not available, skipping"
             }
             return null
         } catch (e: Exception) {
@@ -114,7 +122,9 @@ class KavitaApi(private val client: OkHttpClient, interceptor: KavitaInterceptor
 
             return if (maxChapterNumber > volumeNumber) maxChapterNumber else volumeNumber
         } catch (e: Exception) {
-            logcat(LogPriority.WARN, e) { "Exception fetching Total Chapters. Request: ${SensitiveLog.url(requestUrl)}" }
+            logcat(LogPriority.WARN, e) {
+                "Exception fetching Total Chapters. Request: ${SensitiveLog.url(requestUrl)}"
+            }
             throw e
         }
     }

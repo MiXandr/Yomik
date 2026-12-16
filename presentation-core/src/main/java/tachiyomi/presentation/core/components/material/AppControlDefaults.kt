@@ -28,8 +28,8 @@ import androidx.compose.ui.graphics.Color
  * control is distinguishable without becoming a bright slab.
  */
 object AppControlDefaults {
-    private const val DisabledAlpha = 0.38f
-    private const val DisabledContainerAlpha = 0.12f
+    private const val DISABLED_ALPHA = 0.38f
+    private const val DISABLED_CONTAINER_ALPHA = 0.12f
 
     /** For the few screens that call Material's own Button directly. */
     @Composable
@@ -117,8 +117,8 @@ object AppControlDefaults {
         val colors = SliderDefaults.colors()
         if (!isSystemInDarkTheme()) return colors
         val scheme = MaterialTheme.colorScheme
-        val disabledThumb = scheme.onSurface.copy(alpha = DisabledAlpha)
-        val disabledTrack = scheme.onSurface.copy(alpha = DisabledContainerAlpha)
+        val disabledThumb = scheme.onSurface.copy(alpha = DISABLED_ALPHA)
+        val disabledTrack = scheme.onSurface.copy(alpha = DISABLED_CONTAINER_ALPHA)
         return colors.copy(
             thumbColor = scheme.onSurface,
             activeTrackColor = scheme.outline,

@@ -29,9 +29,9 @@ import androidx.compose.ui.Modifier
 import eu.kanade.presentation.components.SearchToolbar
 import eu.kanade.tachiyomi.ui.browse.source.globalsearch.SourceFilter
 import tachiyomi.i18n.MR
+import tachiyomi.presentation.core.components.material.AppControlDefaults
 import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
-import tachiyomi.presentation.core.components.material.AppControlDefaults
 
 @Composable
 fun GlobalSearchToolbar(
@@ -78,7 +78,7 @@ fun GlobalSearchToolbar(
             if (!hideSourceFilter) {
                 FilterChip(
                     colors = AppControlDefaults.filterChipColors(),
-selected = sourceFilter == SourceFilter.PinnedOnly,
+                    selected = sourceFilter == SourceFilter.PinnedOnly,
                     onClick = { onChangeSearchFilter(SourceFilter.PinnedOnly) },
                     leadingIcon = {
                         Icon(
@@ -94,7 +94,7 @@ selected = sourceFilter == SourceFilter.PinnedOnly,
                 )
                 FilterChip(
                     colors = AppControlDefaults.filterChipColors(),
-selected = sourceFilter == SourceFilter.All,
+                    selected = sourceFilter == SourceFilter.All,
                     onClick = { onChangeSearchFilter(SourceFilter.All) },
                     leadingIcon = {
                         Icon(
@@ -114,7 +114,7 @@ selected = sourceFilter == SourceFilter.All,
 
             FilterChip(
                 colors = AppControlDefaults.filterChipColors(),
-selected = onlyShowHasResults,
+                selected = onlyShowHasResults,
                 onClick = { onToggleResults() },
                 leadingIcon = {
                     Icon(

@@ -158,8 +158,11 @@ private fun DiscoveredRow(item: ScanDiscoveredItem, onClick: (() -> Unit)?) {
             // 类型标签：让用户一眼区分漫画与小说（需求 6.4）。
             Text(
                 text = stringResource(
-                    if (item.isComic) MR.strings.discovered_content_type_comic
-                    else MR.strings.discovered_content_type_novel,
+                    if (item.isComic) {
+                        MR.strings.discovered_content_type_comic
+                    } else {
+                        MR.strings.discovered_content_type_novel
+                    },
                 ),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.primary,

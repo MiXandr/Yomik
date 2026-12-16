@@ -51,7 +51,8 @@ class NaturalOrderImpactSnapshotTest {
      */
     private fun comicChapterCorpus(count: Int): List<String> {
         val r = Deterministic(20261118L)
-        val prefixes = listOf("", "Ch", "Ch ", "ch", "第", "Vol", "Vol ", "v", "[Group] ", "Extra ", "番外", "第", "SP", "0")
+        val prefixes =
+            listOf("", "Ch", "Ch ", "ch", "第", "Vol", "Vol ", "v", "[Group] ", "Extra ", "番外", "第", "SP", "0")
         val suffixes = listOf(".zip", ".cbz", ".rar", ".cbr", ".7z", ".epub", ".tar", "")
         val out = LinkedHashSet<String>()
         var guard = 0
@@ -196,13 +197,23 @@ class NaturalOrderImpactSnapshotTest {
         // 这是**设计差异**，不是缺陷：C 支持中文数字，A 不支持。
         // 统一实现（S3）时必须以 C 的行为为准，且要保证 A 的原调用点不会因此倒退。
         val corpus = listOf(
-            "第一章.txt", "第二章.txt", "第三章.txt", "第十章.txt",
-            "第十一章.txt", "第二十章.txt", "第一百章.txt",
+            "第一章.txt",
+            "第二章.txt",
+            "第三章.txt",
+            "第十章.txt",
+            "第十一章.txt",
+            "第二十章.txt",
+            "第一百章.txt",
         )
         val byC = corpus.sortedWith { x, y -> c(x, y) }
         byC shouldBe listOf(
-            "第一章.txt", "第二章.txt", "第三章.txt", "第十章.txt",
-            "第十一章.txt", "第二十章.txt", "第一百章.txt",
+            "第一章.txt",
+            "第二章.txt",
+            "第三章.txt",
+            "第十章.txt",
+            "第十一章.txt",
+            "第二十章.txt",
+            "第一百章.txt",
         )
         // A 的结果与 C 不同（A 把「第一百章」「第二十章」按字面插在中间）。
         (corpus.sortedWith { x, y -> a(x, y) } == byC) shouldBe false

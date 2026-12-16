@@ -27,6 +27,7 @@ enum class RemoteImageFormat {
     AVIF,
     BMP,
     HEIC,
+
     /** 认不出是什么（通常是错误页文本、认证页 HTML 或空响应）。 */
     UNKNOWN,
 }

@@ -16,7 +16,8 @@ class NovelTocTreeTest {
     fun `preserves hierarchy and maps nodes to leaves by href`() {
         val epubTree = listOf(
             node(
-                "第一卷", "vol1.xhtml",
+                "第一卷",
+                "vol1.xhtml",
                 listOf(node("第一章", "ch1.xhtml"), node("第二章", "ch2.xhtml")),
             ),
             node("第二卷", "vol2.xhtml", listOf(node("第三章", "ch3.xhtml"))),
@@ -76,7 +77,16 @@ class NovelTocTreeTest {
             node("卷二", null, listOf(node("第三章", "ch3.xhtml", listOf(node("3.1", "ch3a.xhtml"))))),
             node("孤章", "ch0.xhtml"),
         )
-        val tree = buildNovelTocTree(epubTree, leaves("第一章" to "ch1.xhtml", "第二章" to "ch2.xhtml", "第三章" to "ch3.xhtml", "3.1" to "ch3a.xhtml", "孤章" to "ch0.xhtml"))
+        val tree = buildNovelTocTree(
+            epubTree,
+            leaves(
+                "第一章" to "ch1.xhtml",
+                "第二章" to "ch2.xhtml",
+                "第三章" to "ch3.xhtml",
+                "3.1" to "ch3a.xhtml",
+                "孤章" to "ch0.xhtml",
+            ),
+        )
         expandableTocPaths(tree) shouldBe setOf("0", "1", "1.0")
     }
 

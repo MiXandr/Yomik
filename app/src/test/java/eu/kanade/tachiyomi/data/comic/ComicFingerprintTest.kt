@@ -37,15 +37,24 @@ class ComicFingerprintTest {
 
     @Test
     fun `fingerprints carry current algorithm version`() {
-        ComicFingerprint.fileFsId(4_000_000L, head, tail)["v"] shouldBe JsonPrimitive(ComicFingerprint.FINGERPRINT_VERSION)
-        ComicFingerprint.folderFsId(listOf("001.zip=100"))["v"] shouldBe JsonPrimitive(ComicFingerprint.FINGERPRINT_VERSION)
+        ComicFingerprint.fileFsId(4_000_000L, head, tail)["v"] shouldBe
+            JsonPrimitive(ComicFingerprint.FINGERPRINT_VERSION)
+        ComicFingerprint.folderFsId(listOf("001.zip=100"))["v"] shouldBe
+            JsonPrimitive(ComicFingerprint.FINGERPRINT_VERSION)
     }
 
     @Test
     fun `isCurrentVersion accepts current and rejects old or missing version`() {
         ComicFingerprint.isCurrentVersion(ComicFingerprint.fileFsId(1L, head, tail)) shouldBe true
         // 旧版指纹（0.20.4.37 写入，无 v 字段）→ 需重算回填。
-        ComicFingerprint.isCurrentVersion(JsonObject(mapOf("kind" to JsonPrimitive("folder"), "children" to JsonPrimitive("x"))))
+        ComicFingerprint.isCurrentVersion(
+            JsonObject(
+                mapOf(
+                    "kind" to JsonPrimitive("folder"),
+                    "children" to JsonPrimitive("x"),
+                ),
+            ),
+        )
             .shouldBeFalse()
         ComicFingerprint.isCurrentVersion(JsonObject(mapOf("kind" to JsonPrimitive("file"), "v" to JsonPrimitive(0))))
             .shouldBeFalse()

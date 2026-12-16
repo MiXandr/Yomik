@@ -170,7 +170,8 @@ class RemotePageLoader(
                         // P5：412 是"文件正在打开/页正在解压"的状态问题，**不代表会话失效** ——
                         // 绝不能 resetSession() 或重新 openComic（重开只会重新排队开档，更慢）。
                         loadingAttempts++
-                        lastFailure = RemotePageException.StillPreparing("server still preparing page ${page.index + 1}")
+                        lastFailure =
+                            RemotePageException.StillPreparing("server still preparing page ${page.index + 1}")
                         // P1-19：两道闸门，先到者停 —— 次数上限 + 总时长预算。
                         if (loadingAttempts >= autoRetryAttempts) break
                         if (budget.exhausted()) break
@@ -198,7 +199,8 @@ class RemotePageLoader(
                                 logNotFoundRecovery(page, "reopen-session")
                                 source.resetSession()
                                 if (!source.ensureSession()) {
-                                    lastFailure = RemotePageException.SessionLost("reopen failed for page ${page.index + 1}")
+                                    lastFailure =
+                                        RemotePageException.SessionLost("reopen failed for page ${page.index + 1}")
                                     break
                                 }
                                 issuedGeneration = source.sessionGeneration

@@ -115,7 +115,6 @@ object SettingsLibraryScreen : SearchableSettings {
         )
     }
 
-
     @Composable
     private fun getBehaviorGroup(
         libraryPreferences: LibraryPreferences,

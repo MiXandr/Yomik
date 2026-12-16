@@ -104,7 +104,10 @@ class ScanNotificationCenter {
      *
      * @return 若窗口未开启，则立即成批发出并返回该批次；窗口开启时返回 null（等 [endWindow]）。
      */
-    fun report(items: List<ScanDiscoveredItem>, failures: List<ScanDiscoveryFailure> = emptyList()): ScanDiscoveryBatch? {
+    fun report(
+        items: List<ScanDiscoveredItem>,
+        failures: List<ScanDiscoveryFailure> = emptyList(),
+    ): ScanDiscoveryBatch? {
         synchronized(lock) {
             val freshItems = items.filter { seenPaths.add("${it.isComic}:${it.relativePath}") }
             val freshFailures = failures.filter { seenPaths.add("${it.isComic}:${it.relativePath}") }

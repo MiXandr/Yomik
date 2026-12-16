@@ -6,8 +6,8 @@ import mihon.core.archive.ArchiveEntry
 import org.junit.jupiter.api.Test
 import tachiyomi.core.common.util.system.isJunkEntryName
 import tachiyomi.source.local.detectMultiDirUnits
-import tachiyomi.source.local.isComicPageImageName
 import tachiyomi.source.local.io.archiveContainsSubdir
+import tachiyomi.source.local.isComicPageImageName
 
 /**
  * P1-6 回归测试：macOS 打包出来的 CBZ 不能把**垃圾条目当成漫画页**。

@@ -69,7 +69,12 @@ class LocalChapterPageCountPlanTest {
     @Test
     fun `visible chapter plans itself plus constant neighbours only`() {
         val ordered = (1L..200L).toList()
-        val plan = LocalChapterPageCountPlan.plan(ordered, visibleChapterId = 100L, knownChapterIds = none, inFlightChapterIds = none)
+        val plan = LocalChapterPageCountPlan.plan(
+            ordered,
+            visibleChapterId = 100L,
+            knownChapterIds = none,
+            inFlightChapterIds = none,
+        )
 
         // 常数上界：2 * radius + 1，与漫画总章节数无关
         plan.size shouldBe LocalChapterPageCountPlan.NEIGHBOR_RADIUS * 2 + 1

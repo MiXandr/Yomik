@@ -14,7 +14,6 @@ import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import tachiyomi.presentation.core.components.material.AppControlDefaults
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -64,6 +63,7 @@ import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.core.common.util.lang.withUIContext
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.i18n.MR
+import tachiyomi.presentation.core.components.material.AppControlDefaults
 import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
 import uy.kohesive.injekt.Injekt
@@ -150,12 +150,22 @@ object SettingsTrackingScreen : SearchableSettings {
                     ),
                     Preference.PreferenceItem.TrackerPreference(
                         tracker = trackerManager.myAnimeList,
-                        login = { context.openInBrowser(MyAnimeListApi.authUrl(stateGuard.issue(TrackLoginActivity.TRACKER_MYANIMELIST)), forceDefaultBrowser = true) },
+                        login = {
+                            context.openInBrowser(
+                                MyAnimeListApi.authUrl(stateGuard.issue(TrackLoginActivity.TRACKER_MYANIMELIST)),
+                                forceDefaultBrowser = true,
+                            )
+                        },
                         logout = { dialog = LogoutDialog(trackerManager.myAnimeList) },
                     ),
                     Preference.PreferenceItem.TrackerPreference(
                         tracker = trackerManager.aniList,
-                        login = { context.openInBrowser(AnilistApi.authUrl(stateGuard.issue(TrackLoginActivity.TRACKER_ANILIST)), forceDefaultBrowser = true) },
+                        login = {
+                            context.openInBrowser(
+                                AnilistApi.authUrl(stateGuard.issue(TrackLoginActivity.TRACKER_ANILIST)),
+                                forceDefaultBrowser = true,
+                            )
+                        },
                         logout = { dialog = LogoutDialog(trackerManager.aniList) },
                     ),
                     Preference.PreferenceItem.TrackerPreference(
@@ -170,12 +180,22 @@ object SettingsTrackingScreen : SearchableSettings {
                     ),
                     Preference.PreferenceItem.TrackerPreference(
                         tracker = trackerManager.shikimori,
-                        login = { context.openInBrowser(ShikimoriApi.authUrl(stateGuard.issue(TrackLoginActivity.TRACKER_SHIKIMORI)), forceDefaultBrowser = true) },
+                        login = {
+                            context.openInBrowser(
+                                ShikimoriApi.authUrl(stateGuard.issue(TrackLoginActivity.TRACKER_SHIKIMORI)),
+                                forceDefaultBrowser = true,
+                            )
+                        },
                         logout = { dialog = LogoutDialog(trackerManager.shikimori) },
                     ),
                     Preference.PreferenceItem.TrackerPreference(
                         tracker = trackerManager.bangumi,
-                        login = { context.openInBrowser(BangumiApi.authUrl(stateGuard.issue(TrackLoginActivity.TRACKER_BANGUMI)), forceDefaultBrowser = true) },
+                        login = {
+                            context.openInBrowser(
+                                BangumiApi.authUrl(stateGuard.issue(TrackLoginActivity.TRACKER_BANGUMI)),
+                                forceDefaultBrowser = true,
+                            )
+                        },
                         logout = { dialog = LogoutDialog(trackerManager.bangumi) },
                     ),
                     Preference.PreferenceItem.TrackerPreference(

@@ -3,7 +3,12 @@ package eu.kanade.tachiyomi.data.comic
 import android.content.Context
 import android.net.Uri
 import com.hippo.unifile.UniFile
+import eu.kanade.domain.chapter.interactor.SyncChaptersWithSource
+import eu.kanade.tachiyomi.data.library.ScanDiscoveredItem
+import eu.kanade.tachiyomi.data.library.ScanNotificationCenter
 import eu.kanade.tachiyomi.source.model.SManga
+import eu.kanade.tachiyomi.source.remote.RemoteMangaSource
+import eu.kanade.tachiyomi.util.lang.compareToCaseInsensitiveNaturalOrder
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -20,10 +25,9 @@ import mihon.domain.manga.model.toDomainManga
 import tachiyomi.core.common.storage.extension
 import tachiyomi.core.common.storage.nameWithoutExtension
 import tachiyomi.core.common.util.system.ImageUtil
-import tachiyomi.core.common.util.system.isJunkEntryName
 import tachiyomi.core.common.util.system.SensitiveLog
+import tachiyomi.core.common.util.system.isJunkEntryName
 import tachiyomi.core.common.util.system.logcat
-import eu.kanade.domain.chapter.interactor.SyncChaptersWithSource
 import tachiyomi.domain.chapter.repository.ChapterRepository
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.MangaUpdate
@@ -35,14 +39,10 @@ import tachiyomi.source.local.LocalSource
 import tachiyomi.source.local.image.LocalCoverManager
 import tachiyomi.source.local.io.Archive
 import tachiyomi.source.local.isDirectoryComicPageName
-import eu.kanade.tachiyomi.source.remote.RemoteMangaSource
-import eu.kanade.tachiyomi.data.library.ScanDiscoveredItem
-import eu.kanade.tachiyomi.data.library.ScanNotificationCenter
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.io.File
 import java.io.InputStream
-import eu.kanade.tachiyomi.util.lang.compareToCaseInsensitiveNaturalOrder
 
 /**
  * 本地漫画自动扫描器（与小说相同的逻辑）：扫描「本地阅读库」根的 `comic/` 目录，
@@ -76,8 +76,8 @@ class ComicLibraryScanner(
     private val notificationCenter: ScanNotificationCenter by lazy { Injekt.get() }
 
     /** 手动刷新专用指示器：仅手动扫描（silent=false）时点亮，供 UI 跟随真实扫描完成复位。 */
-    private val _manuallyScanning = MutableStateFlow(false)
-    val isManuallyScanning: StateFlow<Boolean> = _manuallyScanning.asStateFlow()
+    private val manuallyScanning = MutableStateFlow(false)
+    val isManuallyScanning: StateFlow<Boolean> = manuallyScanning.asStateFlow()
 
     /** 最近一次扫描完成的时间戳；自动扫描据此限流（与小说一致：冷启动扫一次 + 每 5 分钟）。 */
     @Volatile
@@ -114,13 +114,13 @@ class ComicLibraryScanner(
             }
             logcat(LogPriority.INFO) { "ComicScanner: manual refresh waits for in-flight scan, then rescans" }
             try {
-                _manuallyScanning.value = true
+                manuallyScanning.value = true
                 _scanning.first { !it }
             } finally {
-                _manuallyScanning.value = false
+                manuallyScanning.value = false
             }
         }
-        if (!silent) _manuallyScanning.value = true
+        if (!silent) manuallyScanning.value = true
         try {
             val deletionPaused = scanInternal(allowReshelf = !silent, forceFullSync = forceFull)
             // root 指针推进：**未暂停**时才把当前 root 记为"上次扫描的 root"。
@@ -147,7 +147,7 @@ class ComicLibraryScanner(
             logcat(LogPriority.ERROR, e) { "ComicScanner: scan failed" }
         } finally {
             _scanning.value = false
-            if (!silent) _manuallyScanning.value = false
+            if (!silent) manuallyScanning.value = false
         }
     }
 
@@ -165,522 +165,532 @@ class ComicLibraryScanner(
      *   「移除书架」的书会在几分钟后自己回到书架，语义失效。
      * @return 本轮结束时删除是否处于暂停状态（true = 调用方**不得**推进 lastScannedRootUri）。
      */
-    private suspend fun scanInternal(allowReshelf: Boolean, forceFullSync: Boolean = false): Boolean = withContext(Dispatchers.IO) {
+    private suspend fun scanInternal(
+        allowReshelf: Boolean,
+        forceFullSync: Boolean = false,
+    ): Boolean = withContext(Dispatchers.IO) {
         // 漫画目录自动创建：与小说一致，先幂等创建 comic/ 目录再扫描。
         // 否则纯漫画用户（从未打开过小说页）comic/ 不存在 → getComicDirectory() 返回 null →
         // 静默 return，书架永远为空（直到误打误撞打开过一次小说页）。
         localLibraryRoot.ensureDirectories()
         // 远程漫画（电脑漫画）不显示在本地书架：历史 favorite=true 的记录统一解除收藏
         // （阅读不依赖 favorite；书架只保留本地漫画）。
-            try {
-                val remoteFavorites = mangaRepository.getFavoritesBySourceId(RemoteMangaSource.ID).first()
-                if (remoteFavorites.isNotEmpty()) {
-                    mangaRepository.updateAll(remoteFavorites.map { MangaUpdate(id = it.id, favorite = false) })
-                    logcat(LogPriority.INFO) { "ComicScanner: removed ${remoteFavorites.size} remote manga from library shelf" }
-                }
-            } catch (e: Exception) {
-                logcat(LogPriority.WARN, e) { "ComicScanner: remote favorite cleanup failed" }
-            }
-
-            val comicDir = localLibraryRoot.getComicDirectory()
-                ?: return@withContext localLibraryRoot.isDeletionPaused()
-            // P1-5：文件系统调用计数（诊断/基准用）。**每轮都重置** —— 计数器只在
-            // 本轮扫描内累计，日志里那一行就是这一轮的绝对开销（不是历史累加）。
-            ComicScanMetrics.reset()
-            val scanStartedAtNs = System.nanoTime()
-            // 先拿全量本地漫画行：一级目录的「是否仍是漫画目录」判定要用上次记录（见下）。
-            val allLocalForListing = runCatching { mangaRepository.getAllMangaBySource(LocalSource.ID).first() }
-                .getOrElse { emptyList() }
-            val statByUrl = allLocalForListing.associateBy { it.url }
-            // 本轮"廉价统计量"缓存：每个条目每轮**只探测一次**（isDirectory + mtime 两次调用），
-            // 由列表阶段的 type 探测与这里的 mtime 组成；任何写入封面之后再失效重探一次。
-            //
-            // 为什么必须缓存：不缓存的话，同一条目在同一轮里会被列表判定、快照补封面判定、
-            // 深层巡检判定、最终记录各查一遍（本轮实测 stat 反而从 9000 涨到 12000）——
-            // 省下昂贵调用却把廉价调用翻倍，等于没优化。
-            val statCache = HashMap<String, ComicScanIncremental.EntryStat>()
-            // 本轮"封面是否有效"缓存：同一条目每轮只查一次（快照循环先查，深层巡检复用），
-            // 否则同一轮会对同一封面查两遍（实测 coverCheck 从 3000 翻到 6000）。
-            val coverCache = HashMap<String, Boolean>()
-            // C-01：本轮无法确认内容的一级条目（目录读不到）。它们会**留在** snapshot 里
-            // （因此不会被删除），同时这里记下来用于日志与"本轮不清理"的判定。
-            val unverifiedDirs = mutableSetOf<String>()
-            ComicScanMetrics.listFilesCall()
-            // C-01：`comic/` 本身枚举失败时，本轮**没有任何删除证据**：
-            // `snapshot` 会变成空列表，而下游 `deleteLocalMangaNotInUrls` 会认为
-            // 磁盘上所有漫画都没了，把全部本地漫画行（含章节、收藏、进度）删干净。
-            // 直接放弃本轮扫描，保持索引原样，等下次再试。
-            val dirs = try {
-                comicDir.listFiles()?.toList()
-            } catch (e: Throwable) {
-                logcat(LogPriority.ERROR, e) {
-                    "ComicScanner: cannot list the comic directory; skipping this scan to protect existing rows"
-                }
-                null
-            }
-            if (dirs == null) return@withContext localLibraryRoot.isDeletionPaused()
-            for (entry in dirs) {
-                val name = entry.name ?: continue
-                ComicScanMetrics.statCall()
-                val isDir = entry.isDirectory
-                val size = if (isDir) {
-                    -1L
-                } else {
-                    ComicScanMetrics.statCall()
-                    runCatching { entry.length() }.getOrDefault(-1L)
-                }
-                statCache[name] = ComicScanIncremental.EntryStat(
-                    isDirectory = isDir,
-                    size = size,
-                    mtime = cheapMtime(entry),
-                )
-            }
-            val snapshot = dirs
-                .filter { !it.name.orEmpty().startsWith('.') }
-                // 一级目录只有在确实含可阅读内容时才视为漫画：目录内（递归至多 2 层）存在受支持
-                // 的归档/epub 或图片即算；空目录/纯元数据目录（如只有 ComicInfo.xml、readme.txt）
-                // 不误入库（Phase 3-C 之后新增的「纯图片目录漫画」需求：目录直接放图片即可阅读）。
-                //
-                // P1-5：这里原本**每轮对每个目录**都枚举内容（数千次 listFiles）。现在先看上次
-                // 记录的条目状态——「上次已确认是漫画目录 且 目录 mtime 没变」就直接信任
-                // （子项增删/改名必然改 mtime，所以不会漏掉变成空目录/新增内容的情况）；
-                // 否则老实重算。forceFull 时一律重算，供基准对比。
-                //
-                // C-01（同 D-01）：枚举失败 ≠ 目录里没有漫画。`isComicContentDir` 返回
-                // [ContentDirVerdict.UNKNOWN] 的条目必须**继续留在快照里**，否则它会被
-                // 下游 `deleteLocalMangaNotInUrls` 当成"已从磁盘删除"，连带删除整本漫画的
-                // 章节行、收藏与阅读进度。
-                .filter { entry ->
-                    val name = entry.name.orEmpty()
-                    val stat = statCache[name]
-                    if (stat != null && stat.isDirectory) {
-                        val recorded = statByUrl[name]?.let { ComicScanIncremental.decode(it.memo) }
-                        val trusted = !forceFullSync &&
-                            ComicScanIncremental.canTrustContentDirVerdict(recorded, stat.mtime)
-                        if (trusted) {
-                            true
-                        } else {
-                            when (contentDirVerdict(entry)) {
-                                ContentDirVerdict.CONTENT -> true
-                                // 读不到：按"仍然存在"处理（保守原则，见 D-01/C-01）。
-                                ContentDirVerdict.UNKNOWN -> {
-                                    unverifiedDirs += name
-                                    true
-                                }
-                                ContentDirVerdict.NO_CONTENT -> false
-                            }
-                        }
-                    } else {
-                        // 文件条目：Archive.isSupported 是纯名字判定，不碰文件系统；
-                        // 但归档本身打不开仍要留在快照里（章节同步会单独处理），
-                        // 因此这里只按"是不是受支持的扩展名"决定，语义不变。
-                        Archive.isSupported(entry)
-                    }
-                }
-                .mapNotNull { it.name }
-                .distinct()
-            // 一级条目按名索引：插入循环按名查 entry 从 O(n) 线性搜索降为 O(1)
-            // （dirs 为空时构建空 Map 也无害）。
-            val dirsByName = dirs.associateBy { it.name }
-
-            // 一轮扫描只查一次全量本地漫画，供移动匹配 / 快照循环 / 深层巡检复用
-            // （原实现：快照每条目 1 次存在性查询 + 移动匹配与深层巡检各 1 次全量查询 =
-            // 一轮扫描 N+2 次 DB 查询；现收敛为 1 次，新插入行由 insertNetworkManga 的
-            // 返回值并入，深层巡检同步可见）。
-            val allLocal = allLocalForListing
-            val byUrl = allLocal.associateBy { it.url }.toMutableMap()
-
-            // root 是否刚切换（删除保护依据）：与小说共享 lastScannedRootUri，首次/切换后为非当前值。
-            // 提前到移动匹配处计算：root 切换时新 root 的条目与旧 root 行必然不是同一文件对象，
-            // 不做移动匹配，也不清理（与删除保护一致）。
-            val previousRoot = localLibraryRoot.getLastScannedRootUri()
-            val rootChanged = previousRoot.isNotBlank() && previousRoot != localLibraryRoot.getRootUri()
-
-            // D-02 / C-02：漫画侧此前**完全没有**删除暂停位，只有一个"快照非空 + root 未变"
-            // 的弱保护；用户切 root 后不重启就会在第二轮删除旧库漫画行（收藏/章节/进度）。
-            // 现在与小说共用同一套**持久化**暂停状态：
-            //  - root 真正切换且有既有本地漫画 → 进入暂停并落盘（cross-process 有效）；
-            //  - 暂停期间不清理、也不推进 lastScannedRootUri；
-            //  - 只有用户显式「导入旧书库」/「清空索引」才解除。
-            var deletionPaused = LocalLibraryRoot.shouldPauseDeletion(
-                previousRoot = previousRoot,
-                currentRoot = localLibraryRoot.getRootUri(),
-                paused = localLibraryRoot.isDeletionPaused(),
-                hasExistingRecords = allLocal.isNotEmpty(),
-            )
-            if (deletionPaused && !localLibraryRoot.isDeletionPaused()) {
-                localLibraryRoot.recordScanOutcome(
-                    scannedRoot = localLibraryRoot.getRootUri(),
-                    pauseDeletion = true,
-                )
+        try {
+            val remoteFavorites = mangaRepository.getFavoritesBySourceId(RemoteMangaSource.ID).first()
+            if (remoteFavorites.isNotEmpty()) {
+                mangaRepository.updateAll(remoteFavorites.map { MangaUpdate(id = it.id, favorite = false) })
                 logcat(LogPriority.INFO) {
-                    "ComicScanner: root changed to a new library; deletion paused (persisted) until " +
-                        "the user imports the old library or clears the index"
+                    "ComicScanner: removed ${remoteFavorites.size} remote manga from library shelf"
                 }
             }
+        } catch (e: Exception) {
+            logcat(LogPriority.WARN, e) { "ComicScanner: remote favorite cleanup failed" }
+        }
 
-            // 移动/重命名匹配（Phase 3-C-2，共同根因之一）：快照中「DB 没有的新条目」若与
-            // 「DB 有但磁盘一级快照已消失的旧条目」fingerprint 相同（唯一候选），则判定为同一
-            // 实际文件被移动/重命名 —— UPDATE 旧行 url 保留 _id（阅读进度/收藏/chapters 随
-            // _id 与章节 url 前缀更新而保留），而不是 DELETE+INSERT 新建身份。
-            // 复制不误判硬约束：旧 url 仍在快照中则不属于「消失」，不参与匹配（A/B 并存各自独立）。
-            // 返回「新出现条目 url → 指纹」映射：插入循环复用，避免重复采样 I/O。
-            val appearedFps = if (snapshot.isNotEmpty() && !rootChanged) {
-                matchMovedMangas(comicDir, snapshot.toSet(), allLocal, byUrl)
+        val comicDir = localLibraryRoot.getComicDirectory()
+            ?: return@withContext localLibraryRoot.isDeletionPaused()
+        // P1-5：文件系统调用计数（诊断/基准用）。**每轮都重置** —— 计数器只在
+        // 本轮扫描内累计，日志里那一行就是这一轮的绝对开销（不是历史累加）。
+        ComicScanMetrics.reset()
+        val scanStartedAtNs = System.nanoTime()
+        // 先拿全量本地漫画行：一级目录的「是否仍是漫画目录」判定要用上次记录（见下）。
+        val allLocalForListing = runCatching { mangaRepository.getAllMangaBySource(LocalSource.ID).first() }
+            .getOrElse { emptyList() }
+        val statByUrl = allLocalForListing.associateBy { it.url }
+        // 本轮"廉价统计量"缓存：每个条目每轮**只探测一次**（isDirectory + mtime 两次调用），
+        // 由列表阶段的 type 探测与这里的 mtime 组成；任何写入封面之后再失效重探一次。
+        //
+        // 为什么必须缓存：不缓存的话，同一条目在同一轮里会被列表判定、快照补封面判定、
+        // 深层巡检判定、最终记录各查一遍（本轮实测 stat 反而从 9000 涨到 12000）——
+        // 省下昂贵调用却把廉价调用翻倍，等于没优化。
+        val statCache = HashMap<String, ComicScanIncremental.EntryStat>()
+        // 本轮"封面是否有效"缓存：同一条目每轮只查一次（快照循环先查，深层巡检复用），
+        // 否则同一轮会对同一封面查两遍（实测 coverCheck 从 3000 翻到 6000）。
+        val coverCache = HashMap<String, Boolean>()
+        // C-01：本轮无法确认内容的一级条目（目录读不到）。它们会**留在** snapshot 里
+        // （因此不会被删除），同时这里记下来用于日志与"本轮不清理"的判定。
+        val unverifiedDirs = mutableSetOf<String>()
+        ComicScanMetrics.listFilesCall()
+        // C-01：`comic/` 本身枚举失败时，本轮**没有任何删除证据**：
+        // `snapshot` 会变成空列表，而下游 `deleteLocalMangaNotInUrls` 会认为
+        // 磁盘上所有漫画都没了，把全部本地漫画行（含章节、收藏、进度）删干净。
+        // 直接放弃本轮扫描，保持索引原样，等下次再试。
+        val dirs = try {
+            comicDir.listFiles()?.toList()
+        } catch (e: Throwable) {
+            logcat(LogPriority.ERROR, e) {
+                "ComicScanner: cannot list the comic directory; skipping this scan to protect existing rows"
+            }
+            null
+        }
+        if (dirs == null) return@withContext localLibraryRoot.isDeletionPaused()
+        for (entry in dirs) {
+            val name = entry.name ?: continue
+            ComicScanMetrics.statCall()
+            val isDir = entry.isDirectory
+            val size = if (isDir) {
+                -1L
             } else {
-                emptyMap()
+                ComicScanMetrics.statCall()
+                runCatching { entry.length() }.getOrDefault(-1L)
             }
-
-            var added = 0
-            var favored = 0
-            var covers = 0
-            // 本轮真正新入库的漫画（供「发现新内容」弹窗，与小说共用同一批次）。
-            val discovered = mutableListOf<ScanDiscoveredItem>()
-            var failed = 0
-            // 本轮因「文件系统指纹未变化」跳过章节重枚举的漫画数（增量同步观测）。
-            var skippedSync = 0
-            // 本轮新入库的一级条目 url：其章节行尚未生成，深层巡检必须全量同步（不得跳过）。
-            val addedUrls = mutableSetOf<String>()
-            for (name in snapshot) {
-                // 逐条目容错：单个条目异常（如归档损坏/权限问题）只跳过该条目，
-                // 绝不能中断整个扫描——否则后续条目的封面提取/入库全部漏掉。
-                try {
-                    val entry = dirsByName[name]
-                    val title = entry
-                        ?.let { if (it.isDirectory) it.name.orEmpty() else it.nameWithoutExtension.orEmpty() }
-                        ?: name
-                    val existing = byUrl[name]
-                    if (existing != null) {
-                        if (!existing.favorite && allowReshelf) {
-                            // 磁盘上仍存在、但被「移除书架」的书：**只在用户主动刷新/重新扫描时**
-                            // 置回书架（需求：刷新后可重新识别并恢复）。保持 id/进度/章节不变。
-                            //
-                            // 为什么不在静默自动扫描里也这么做：自动扫描每 5 分钟跑一次，若也恢复，
-                            // 用户刚「移除书架」的书会在几分钟内自己跳回书架，「移除」形同虚设。
-                            // 显式刷新是用户的明确意图，才把它恢复。
-                            mangaRepository.update(MangaUpdate(id = existing.id, favorite = true))
-                            favored++
-                        }
-                        // 补封面：已入库但封面缺失/失效（如旧 root 的历史 URI）时重新提取一次。
-                        // P1-5：`isCoverValid` 对 content:// 是一次 ContentResolver 查询，数千本时
-                        // 每轮数千次。跳过条件与深层巡检同一口径（`canSkipUnchangedCheck`）：
-                        // 增量状态一致 + 上次封面有效 → 不再逐本查询；否则老实校验。
-                        if (entry != null && canSkipUnchangedCheck(existing, entry, forceFullSync, statCache[name], coverCache)) {
-                            ComicScanMetrics.skippedFullCheck()
-                        } else if (entry != null) {
-                            ComicScanMetrics.fullCheck()
-                            val coverOk = coverCache.getOrPut(existing.id.toString()) {
-                                isCoverValid(existing.thumbnailUrl)
-                            }
-                            if (!coverOk) {
-                                val sManga = SManga.create().apply {
-                                    this.title = title
-                                    url = name
-                                    initialized = true
-                                }
-                                if (extractFirstPageCover(sManga, entry)) {
-                                    mangaRepository.update(
-                                        MangaUpdate(
-                                            id = existing.id,
-                                            thumbnailUrl = sManga.thumbnail_url,
-                                            // 刷新 coverLastModified：让 Coil 的请求 key 变化、重新加载
-                                            // 新封面（否则可能命中旧失败结果/旧占位缓存）。
-                                            coverLastModified = System.currentTimeMillis(),
-                                        ),
-                                    )
-                                    covers++
-                                }
-                            }
-                        }
+            statCache[name] = ComicScanIncremental.EntryStat(
+                isDirectory = isDir,
+                size = size,
+                mtime = cheapMtime(entry),
+            )
+        }
+        val snapshot = dirs
+            .filter { !it.name.orEmpty().startsWith('.') }
+            // 一级目录只有在确实含可阅读内容时才视为漫画：目录内（递归至多 2 层）存在受支持
+            // 的归档/epub 或图片即算；空目录/纯元数据目录（如只有 ComicInfo.xml、readme.txt）
+            // 不误入库（Phase 3-C 之后新增的「纯图片目录漫画」需求：目录直接放图片即可阅读）。
+            //
+            // P1-5：这里原本**每轮对每个目录**都枚举内容（数千次 listFiles）。现在先看上次
+            // 记录的条目状态——「上次已确认是漫画目录 且 目录 mtime 没变」就直接信任
+            // （子项增删/改名必然改 mtime，所以不会漏掉变成空目录/新增内容的情况）；
+            // 否则老实重算。forceFull 时一律重算，供基准对比。
+            //
+            // C-01（同 D-01）：枚举失败 ≠ 目录里没有漫画。`isComicContentDir` 返回
+            // [ContentDirVerdict.UNKNOWN] 的条目必须**继续留在快照里**，否则它会被
+            // 下游 `deleteLocalMangaNotInUrls` 当成"已从磁盘删除"，连带删除整本漫画的
+            // 章节行、收藏与阅读进度。
+            .filter { entry ->
+                val name = entry.name.orEmpty()
+                val stat = statCache[name]
+                if (stat != null && stat.isDirectory) {
+                    val recorded = statByUrl[name]?.let { ComicScanIncremental.decode(it.memo) }
+                    val trusted = !forceFullSync &&
+                        ComicScanIncremental.canTrustContentDirVerdict(recorded, stat.mtime)
+                    if (trusted) {
+                        true
                     } else {
-                        // 目录/文件里出现、书架里还没有的漫画：提取封面后直接加入书架显示。
-                        val toInsert = SManga.create().apply {
-                            this.title = title
-                            url = name
-                            initialized = true
-                        }
-                        val coverExtracted = entry != null && extractFirstPageCover(toInsert, entry)
-                        if (coverExtracted) covers++
-                        // 与“已有条目补封面”路径保持一致：入库时写入本条目当时的封面时戳，
-                        // 避免新条目的 cover_last_modified=0（否则 Coil 请求 key 不含时戳，
-                        // 同 url 封面后续重新提取时无法让缓存失效）。
-                        mangaRepository.insertNetworkManga(
-                            listOf(
-                                toInsert.toDomainManga(LocalSource.ID).copy(
-                                    favorite = true,
-                                    coverLastModified = if (coverExtracted) System.currentTimeMillis() else 0L,
-                                    // 指纹随新行入库（3-C-2）：本轮移动匹配已对新出现条目采样过
-                                    // fingerprint（appearedFps），直接复用；无指纹（采样失败/纯目录空）
-                                    // 时保持空 memo，后续移动退化为「删旧建新」的安全现状行为。
-                                    memo = appearedFps[name]?.let { ComicFingerprint.withFsId(JsonObject.EMPTY, it) }
-                                        ?: JsonObject.EMPTY,
-                                ),
-                            ),
-                        ).forEach { inserted -> byUrl[inserted.url] = inserted }
-                        addedUrls.add(name)
-                        added++
-                        discovered += ScanDiscoveredItem(
-                            name = name,
-                            isComic = true,
-                            relativePath = name,
-                        )
-                    }
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Throwable) {
-                    failed++
-                    logcat(LogPriority.WARN, e) { "ComicScanner: entry '$name' failed, skipping" }
-                }
-                // 每处理完一个条目让出 IO 线程，避免长扫描独占线程池（与小说 buildSnapshot 一致）。
-                yield()
-            }
-
-            // 全量本地漫画巡检（含深层条目与【非收藏记录】——单行本/深层条目历史遗留 favorite=0
-            // 会永久藏在家书架外，改名/覆盖安装后重新入库才显示；这里对磁盘上仍存在的记录：
-            // 1) 自动置回书架（保持 id/进度不变）；2) 封面缺失/失效时补提。
-            // 一级条目已在上方 snapshot 循环处理；此处兜底深层条目与纯容器文件夹递归。
-            // 增量状态待写队列：只在「完整校验产生了新的统计量」时入队，批量写回，
-            // 避免数千本每轮各写一次 DB（修复前根本没有这类写，不能引入新的写放大）。
-            val pendingStatUpdates = mutableListOf<MangaUpdate>()
-            try {
-                // 复用本轮已加载/更新的 byUrl（含快照循环新插入的行），不再重复全量查询。
-                for (manga in byUrl.values) {
-                    try {
-                        // 一级条目 O(1) 命中（P1-5）：url 不带 '/' 时就是 comic/ 下的一级名字，
-                        // 直接查本轮快照索引，不再逐级 findFile（SAF 下每次 findFile 都是一次
-                        // ContentResolver 查询，数千本时是数千次多余调用）。
-                        val entry = dirsByName[manga.url] ?: resolveEntry(comicDir, manga.url)
-                        // 磁盘上仍存在但不在书架（favorite=0）：**仅在用户主动刷新时**置回书架
-                        // （与快照循环同一口径，见 allowReshelf 说明）。若记录在磁盘已不存在，
-                        // 保持原状（favorite=0 的脏记录由 deleteLocalMangaNotInUrls 处理一级，深层留给
-                        // 用户手动操作，避免误删用户历史数据）。
-                        if (entry != null && !manga.favorite && allowReshelf) {
-                            mangaRepository.update(MangaUpdate(id = manga.id, favorite = true))
-                            favored++
-                        }
-                        if (entry == null) continue
-
-                        // ---- P1-5：先做「廉价增量判定」，再决定要不要做昂贵的完整校验 ----
-                        //
-                        // 修复前：每一轮都对**每一本**重算指纹（文件要开流读头尾各 1KB；目录要
-                        // listFiles + 逐个 length），再对**每一本**校验封面 URI（一次
-                        // openFileDescriptor），数千本时每 5 分钟数万次文件系统调用。
-                        //
-                        // 现在：`entryStat` 只取 2~3 个真正廉价的属性（isDirectory / length /
-                        // lastModified），与上次完整校验后写进 memo 的 `fs_stat` 比对：
-                        //   一致 → 指纹不变、章节行不变、封面文件也没被删 → 跳过指纹重算、
-                        //          封面校验与章节同步；仅 `fs_stat` 缺失时才补写一条（一次性）。
-                        //   不一致 / 无记录 / 时间戳不可信（SAF 返回 0）→ 完整校验（原路径不变）。
-                        // 新增/删除/重命名一级条目由每轮必做的 listFiles 快照发现，不依赖本判定；
-                        // 目录 mtime 会随子项（章节归档/子目录/cover.jpg）增删改名而变化。
-                        val recordedStat = ComicScanIncremental.decode(manga.memo)
-                        val entryStat = statCache[manga.url] ?: cheapStat(entry)
-                        // 本轮已确认封面有效（含快照循环查过的结果）：跳过下面完整校验里
-                        // 重复的一次封面查询。用本轮缓存，保证同一条目每轮最多查一次。
-                        var coverKnownValid = coverCache[manga.id.toString()] == true
-                        val canSkipFullCheck = entryStat != null &&
-                            manga.url !in addedUrls &&
-                            canSkipUnchangedCheck(
-                                manga = manga,
-                                entry = entry,
-                                forceFull = forceFullSync,
-                                statHint = entryStat,
-                                coverCache = coverCache,
-                            ).also { coverKnownValid = coverKnownValid || coverCache[manga.id.toString()] == true }
-                        if (canSkipFullCheck) {
-                            skippedSync++
-                            ComicScanMetrics.skippedFullCheck()
-                            continue
-                        }
-
-                        // ---- 完整校验（与修复前等价的安全路径） ----
-                        // 指纹回填（3-C-2）：磁盘上仍存在、memo 尚无 fs_id 的记录补写指纹，
-                        // 使既有漫画（升级前入库、无指纹）也能参与未来的移动/重命名匹配，
-                        // 否则重命名既有漫画会被当作删旧建新、丢失进度。只在缺失或算法版本
-                        // 过旧（如目录指纹排除 App 自产 cover 文件后旧指纹需重算）时写一次，
-                        // 其余 memo 字段保留。
-                        // 章节行与文件系统对齐（共同根因修复）：磁盘上仍存在的漫画，用
-                        // LocalSource 的章节生成逻辑拿当前文件系统章节列表，交给
-                        // SyncChaptersWithSource 按 url 增删。删除残留的 stale 章节行
-                        // （移出/删除/改名后的旧行点击会 "Chapter not found"、重启才恢复），
-                        // 并为新出现的条目补齐章节行（否则单ZIP无章节行无法直达 Reader）。
-                        // 指纹有效时先比对当前指纹——一致说明文件系统未变化、章节行不可能变，
-                        // 跳过整轮章节重枚举（省去每章 ZIP 重开/目录扫描）。
-                        // 指纹缺失/版本过旧：照旧回填 + 全量同步；本轮刚入库的条目（addedUrls）
-                        // 章节行尚未生成，必须全量同步，不得因指纹一致而跳过。
-                        var fsIdValid = false
-                        // 本轮结束时 memo 里是否确实带着当前版本的指纹（含本轮刚回填的情况）。
-                        // 只有它为 true，下一轮才允许跳过——否则移动/重命名匹配会失去基线。
-                        var fingerprintPresent = false
-                        // 本轮最终应落库的 memo（fs_id 可能刚写入，fs_stat 必须叠在它之上，
-                        // 否则第二次写会用旧 memo 覆盖掉刚写好的 fs_id）。
-                        var memoForStat: JsonObject = manga.memo
-                        run {
-                            val oldFsId = ComicFingerprint.readFsId(manga.memo)
-                            fsIdValid = oldFsId != null && ComicFingerprint.isCurrentVersion(oldFsId)
-                            fingerprintPresent = fsIdValid
-                            if (!fsIdValid || manga.url in addedUrls) {
-                                if (!fsIdValid) {
-                                    val fp = computeFingerprint(entry)
-                                    if (fp != null) {
-                                        memoForStat = ComicFingerprint.withFsId(memoForStat, fp)
-                                        mangaRepository.update(
-                                            MangaUpdate(id = manga.id, memo = memoForStat),
-                                        )
-                                        // 刚回填成功 = 现在有基线了（下一轮可以跳过）。
-                                        fingerprintPresent = true
-                                    }
-                                }
-                                syncChaptersWithFileSystem(manga)
-                            } else {
-                                val currentFp = computeFingerprint(entry)
-                                if (currentFp == null || currentFp.toString() != oldFsId.toString()) {
-                                    val synced = syncChaptersWithFileSystem(manga)
-                                    if (synced && currentFp != null) {
-                                        // 指纹已变化且同步成功：写回新指纹，后续扫描继续走跳过路径
-                                        memoForStat = ComicFingerprint.withFsId(memoForStat, currentFp)
-                                        mangaRepository.update(
-                                            MangaUpdate(id = manga.id, memo = memoForStat),
-                                        )
-                                        fingerprintPresent = true
-                                    }
-                                } else {
-                                    skippedSync++
-                                }
+                        when (contentDirVerdict(entry)) {
+                            ContentDirVerdict.CONTENT -> true
+                            // 读不到：按"仍然存在"处理（保守原则，见 D-01/C-01）。
+                            ContentDirVerdict.UNKNOWN -> {
+                                unverifiedDirs += name
+                                true
                             }
+                            ContentDirVerdict.NO_CONTENT -> false
                         }
+                    }
+                } else {
+                    // 文件条目：Archive.isSupported 是纯名字判定，不碰文件系统；
+                    // 但归档本身打不开仍要留在快照里（章节同步会单独处理），
+                    // 因此这里只按"是不是受支持的扩展名"决定，语义不变。
+                    Archive.isSupported(entry)
+                }
+            }
+            .mapNotNull { it.name }
+            .distinct()
+        // 一级条目按名索引：插入循环按名查 entry 从 O(n) 线性搜索降为 O(1)
+        // （dirs 为空时构建空 Map 也无害）。
+        val dirsByName = dirs.associateBy { it.name }
 
-                        // 封面：只在「可能无效」时才真的去校验（上面能走到这里的条目本来就少）。
-                        // coverKnownValid = 本轮的私有缓存封面刚被确认过，不必第二次查询；
-                        // 否则**必须**先查一次真实状态——若封面其实有效却把 coverValid 记成
-                        // false，下一轮就会被"上次封面无效"永远拖进完整校验（本轮实测踩到：
-                        // fingerprint/coverCheck 在增量轮不降反升）。
-                        var coverValid = coverKnownValid ||
-                            coverCache.getOrPut(manga.id.toString()) { isCoverValid(manga.thumbnailUrl) }
-                        if (!coverValid) {
+        // 一轮扫描只查一次全量本地漫画，供移动匹配 / 快照循环 / 深层巡检复用
+        // （原实现：快照每条目 1 次存在性查询 + 移动匹配与深层巡检各 1 次全量查询 =
+        // 一轮扫描 N+2 次 DB 查询；现收敛为 1 次，新插入行由 insertNetworkManga 的
+        // 返回值并入，深层巡检同步可见）。
+        val allLocal = allLocalForListing
+        val byUrl = allLocal.associateBy { it.url }.toMutableMap()
+
+        // root 是否刚切换（删除保护依据）：与小说共享 lastScannedRootUri，首次/切换后为非当前值。
+        // 提前到移动匹配处计算：root 切换时新 root 的条目与旧 root 行必然不是同一文件对象，
+        // 不做移动匹配，也不清理（与删除保护一致）。
+        val previousRoot = localLibraryRoot.getLastScannedRootUri()
+        val rootChanged = previousRoot.isNotBlank() && previousRoot != localLibraryRoot.getRootUri()
+
+        // D-02 / C-02：漫画侧此前**完全没有**删除暂停位，只有一个"快照非空 + root 未变"
+        // 的弱保护；用户切 root 后不重启就会在第二轮删除旧库漫画行（收藏/章节/进度）。
+        // 现在与小说共用同一套**持久化**暂停状态：
+        //  - root 真正切换且有既有本地漫画 → 进入暂停并落盘（cross-process 有效）；
+        //  - 暂停期间不清理、也不推进 lastScannedRootUri；
+        //  - 只有用户显式「导入旧书库」/「清空索引」才解除。
+        var deletionPaused = LocalLibraryRoot.shouldPauseDeletion(
+            previousRoot = previousRoot,
+            currentRoot = localLibraryRoot.getRootUri(),
+            paused = localLibraryRoot.isDeletionPaused(),
+            hasExistingRecords = allLocal.isNotEmpty(),
+        )
+        if (deletionPaused && !localLibraryRoot.isDeletionPaused()) {
+            localLibraryRoot.recordScanOutcome(
+                scannedRoot = localLibraryRoot.getRootUri(),
+                pauseDeletion = true,
+            )
+            logcat(LogPriority.INFO) {
+                "ComicScanner: root changed to a new library; deletion paused (persisted) until " +
+                    "the user imports the old library or clears the index"
+            }
+        }
+
+        // 移动/重命名匹配（Phase 3-C-2，共同根因之一）：快照中「DB 没有的新条目」若与
+        // 「DB 有但磁盘一级快照已消失的旧条目」fingerprint 相同（唯一候选），则判定为同一
+        // 实际文件被移动/重命名 —— UPDATE 旧行 url 保留 _id（阅读进度/收藏/chapters 随
+        // _id 与章节 url 前缀更新而保留），而不是 DELETE+INSERT 新建身份。
+        // 复制不误判硬约束：旧 url 仍在快照中则不属于「消失」，不参与匹配（A/B 并存各自独立）。
+        // 返回「新出现条目 url → 指纹」映射：插入循环复用，避免重复采样 I/O。
+        val appearedFps = if (snapshot.isNotEmpty() && !rootChanged) {
+            matchMovedMangas(comicDir, snapshot.toSet(), allLocal, byUrl)
+        } else {
+            emptyMap()
+        }
+
+        var added = 0
+        var favored = 0
+        var covers = 0
+        // 本轮真正新入库的漫画（供「发现新内容」弹窗，与小说共用同一批次）。
+        val discovered = mutableListOf<ScanDiscoveredItem>()
+        var failed = 0
+        // 本轮因「文件系统指纹未变化」跳过章节重枚举的漫画数（增量同步观测）。
+        var skippedSync = 0
+        // 本轮新入库的一级条目 url：其章节行尚未生成，深层巡检必须全量同步（不得跳过）。
+        val addedUrls = mutableSetOf<String>()
+        for (name in snapshot) {
+            // 逐条目容错：单个条目异常（如归档损坏/权限问题）只跳过该条目，
+            // 绝不能中断整个扫描——否则后续条目的封面提取/入库全部漏掉。
+            try {
+                val entry = dirsByName[name]
+                val title = entry
+                    ?.let { if (it.isDirectory) it.name.orEmpty() else it.nameWithoutExtension.orEmpty() }
+                    ?: name
+                val existing = byUrl[name]
+                if (existing != null) {
+                    if (!existing.favorite && allowReshelf) {
+                        // 磁盘上仍存在、但被「移除书架」的书：**只在用户主动刷新/重新扫描时**
+                        // 置回书架（需求：刷新后可重新识别并恢复）。保持 id/进度/章节不变。
+                        //
+                        // 为什么不在静默自动扫描里也这么做：自动扫描每 5 分钟跑一次，若也恢复，
+                        // 用户刚「移除书架」的书会在几分钟内自己跳回书架，「移除」形同虚设。
+                        // 显式刷新是用户的明确意图，才把它恢复。
+                        mangaRepository.update(MangaUpdate(id = existing.id, favorite = true))
+                        favored++
+                    }
+                    // 补封面：已入库但封面缺失/失效（如旧 root 的历史 URI）时重新提取一次。
+                    // P1-5：`isCoverValid` 对 content:// 是一次 ContentResolver 查询，数千本时
+                    // 每轮数千次。跳过条件与深层巡检同一口径（`canSkipUnchangedCheck`）：
+                    // 增量状态一致 + 上次封面有效 → 不再逐本查询；否则老实校验。
+                    if (entry != null &&
+                        canSkipUnchangedCheck(existing, entry, forceFullSync, statCache[name], coverCache)
+                    ) {
+                        ComicScanMetrics.skippedFullCheck()
+                    } else if (entry != null) {
+                        ComicScanMetrics.fullCheck()
+                        val coverOk = coverCache.getOrPut(existing.id.toString()) {
+                            isCoverValid(existing.thumbnailUrl)
+                        }
+                        if (!coverOk) {
                             val sManga = SManga.create().apply {
-                                this.title = manga.title
-                                url = manga.url
+                                this.title = title
+                                url = name
                                 initialized = true
                             }
                             if (extractFirstPageCover(sManga, entry)) {
                                 mangaRepository.update(
                                     MangaUpdate(
-                                        id = manga.id,
+                                        id = existing.id,
                                         thumbnailUrl = sManga.thumbnail_url,
+                                        // 刷新 coverLastModified：让 Coil 的请求 key 变化、重新加载
+                                        // 新封面（否则可能命中旧失败结果/旧占位缓存）。
                                         coverLastModified = System.currentTimeMillis(),
                                     ),
                                 )
                                 covers++
-                                // 重新提取成功后，封面恢复有效（下次扫描可继续走跳过路径）。
-                                coverValid = isCoverValid(sManga.thumbnail_url)
                             }
                         }
-
-                        // 记录本轮统计量：下次扫描据此判断是否可跳过完整校验。
-                        //
-                        // **必须在所有写入之后重新探测**：封面提取会往漫画目录里写 `cover.jpg`，
-                        // 立刻改变该目录的 mtime。若用"检查开始时"的旧 mtime 记录，下一轮必然
-                        // 失配 → 每轮都退化成完整校验（本轮实测就踩到了：3000 本仍算 3000 次指纹）。
-                        // 记录的是"本轮扫描把磁盘留在什么状态"，不是"进来时是什么状态"。
-                        // 只有「指纹存在且为当前版本」才记 fp=true —— 没有基线指纹就不能跳过，
-                        // 否则移动/重命名匹配会永远失去基线（数据安全优先于性能）。
-                        val finalStat = if (entryStat != null) cheapStat(entry, entryStat.isDirectory) else null
-                        if (finalStat != null) {
-                            // 写完封面后目录 mtime 已变：更新缓存，后续若还有代码读它拿到的是新值。
-                            statCache[manga.url] = finalStat
-                            val recorded = ComicScanIncremental.Recorded(
-                                isDirectory = finalStat.isDirectory,
-                                size = finalStat.size,
-                                mtime = finalStat.mtime,
-                                fingerprintPresent = fingerprintPresent,
-                                coverValid = coverValid,
-                                checkedAt = System.currentTimeMillis(),
-                            )
-                            if (recorded != recordedStat) {
-                                pendingStatUpdates += MangaUpdate(
-                                    id = manga.id,
-                                    memo = ComicScanIncremental.withStat(memoForStat, recorded),
-                                )
-                            }
-                        }
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Throwable) {
-                        failed++
-                        logcat(LogPriority.WARN, e) { "ComicScanner: deep backfill failed for ${SensitiveLog.path(manga.url)}" }
                     }
-                }
-            } catch (e: Exception) {
-                logcat(LogPriority.WARN, e) { "ComicScanner: deep backfill failed" }
-            }
-            // 增量状态批量落库（P1-5）：每个条目每轮最多产生一条，且只在统计量真的变化时
-            // 才入队 → 稳定库第二轮起几乎不写。失败不影响扫描结果（下一轮重新完整校验）。
-            if (pendingStatUpdates.isNotEmpty()) {
-                try {
-                    mangaRepository.updateAll(pendingStatUpdates)
-                } catch (e: Exception) {
-                    logcat(LogPriority.WARN, e) {
-                        "ComicScanner: failed to persist ${pendingStatUpdates.size} incremental states"
-                    }
-                }
-            }
-
-            // 删除：书架里存在、目录里已没有的漫画（与小说相同：文件删除后刷新即移除）。
-            // 保护：目录为空（未迁移/暂时无内容）或 root 刚切换（lastScannedRootUri 与小说共享，
-            // 首次/切换后为非当前值）时不清理；previousRoot/rootChanged 已在移动匹配处提前计算。
-            //
-            // C-01：本轮无法确认内容的条目（`unverifiedDirs`）已被保守地放回快照，
-            // 因此天然不会出现在"应删除集合"里。这里再显式断言一次并把数量记进日志，
-            // 让"这次扫描有多少条目是缺证据的"在排查时可见。
-            if (unverifiedDirs.isNotEmpty()) {
-                logcat(LogPriority.INFO) {
-                    "ComicScanner: ${unverifiedDirs.size} entries could not be inspected this scan " +
-                        "and are being kept: ${unverifiedDirs.take(5).joinToString { SensitiveLog.path(it) }}"
-                }
-            }
-            // D-02：暂停期间禁止任何清理（与小说一致）。
-            if (snapshot.isNotEmpty() && !rootChanged && !deletionPaused) {
-                // 大书库安全：`NOT IN :urls` 会把整个快照展开成绑定参数，旧设备 SQLite 变量上限
-                // （999）以下——一级条目极多时一次语句可能因参数过多失败、已删文件的行残留。
-                // 未超限走原语句（语义不变）；超限降级为：取 DB 现存一级 url 与快照的差集
-                // （即应删除集合），再按 url IN 分小批删除（分批并集 == 全集，行为一致）。
-                if (snapshot.size <= DELETE_NOT_IN_SAFE_LIMIT) {
-                    mangaRepository.deleteLocalMangaNotInUrls(LocalSource.ID, snapshot)
                 } else {
-                    try {
-                        val existingTop = mangaRepository.getAllMangaBySource(LocalSource.ID).first()
-                            .map { it.url }
-                            .filter { '/' !in it }
-                        val toDelete = existingTop.toSet() - snapshot.toSet()
-                        for (chunk in toDelete.chunked(DELETE_IN_CHUNK_SIZE)) {
-                            mangaRepository.deleteLocalMangaByUrls(LocalSource.ID, chunk)
+                    // 目录/文件里出现、书架里还没有的漫画：提取封面后直接加入书架显示。
+                    val toInsert = SManga.create().apply {
+                        this.title = title
+                        url = name
+                        initialized = true
+                    }
+                    val coverExtracted = entry != null && extractFirstPageCover(toInsert, entry)
+                    if (coverExtracted) covers++
+                    // 与“已有条目补封面”路径保持一致：入库时写入本条目当时的封面时戳，
+                    // 避免新条目的 cover_last_modified=0（否则 Coil 请求 key 不含时戳，
+                    // 同 url 封面后续重新提取时无法让缓存失效）。
+                    mangaRepository.insertNetworkManga(
+                        listOf(
+                            toInsert.toDomainManga(LocalSource.ID).copy(
+                                favorite = true,
+                                coverLastModified = if (coverExtracted) System.currentTimeMillis() else 0L,
+                                // 指纹随新行入库（3-C-2）：本轮移动匹配已对新出现条目采样过
+                                // fingerprint（appearedFps），直接复用；无指纹（采样失败/纯目录空）
+                                // 时保持空 memo，后续移动退化为「删旧建新」的安全现状行为。
+                                memo = appearedFps[name]?.let { ComicFingerprint.withFsId(JsonObject.EMPTY, it) }
+                                    ?: JsonObject.EMPTY,
+                            ),
+                        ),
+                    ).forEach { inserted -> byUrl[inserted.url] = inserted }
+                    addedUrls.add(name)
+                    added++
+                    discovered += ScanDiscoveredItem(
+                        name = name,
+                        isComic = true,
+                        relativePath = name,
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                failed++
+                logcat(LogPriority.WARN, e) { "ComicScanner: entry '$name' failed, skipping" }
+            }
+            // 每处理完一个条目让出 IO 线程，避免长扫描独占线程池（与小说 buildSnapshot 一致）。
+            yield()
+        }
+
+        // 全量本地漫画巡检（含深层条目与【非收藏记录】——单行本/深层条目历史遗留 favorite=0
+        // 会永久藏在家书架外，改名/覆盖安装后重新入库才显示；这里对磁盘上仍存在的记录：
+        // 1) 自动置回书架（保持 id/进度不变）；2) 封面缺失/失效时补提。
+        // 一级条目已在上方 snapshot 循环处理；此处兜底深层条目与纯容器文件夹递归。
+        // 增量状态待写队列：只在「完整校验产生了新的统计量」时入队，批量写回，
+        // 避免数千本每轮各写一次 DB（修复前根本没有这类写，不能引入新的写放大）。
+        val pendingStatUpdates = mutableListOf<MangaUpdate>()
+        try {
+            // 复用本轮已加载/更新的 byUrl（含快照循环新插入的行），不再重复全量查询。
+            for (manga in byUrl.values) {
+                try {
+                    // 一级条目 O(1) 命中（P1-5）：url 不带 '/' 时就是 comic/ 下的一级名字，
+                    // 直接查本轮快照索引，不再逐级 findFile（SAF 下每次 findFile 都是一次
+                    // ContentResolver 查询，数千本时是数千次多余调用）。
+                    val entry = dirsByName[manga.url] ?: resolveEntry(comicDir, manga.url)
+                    // 磁盘上仍存在但不在书架（favorite=0）：**仅在用户主动刷新时**置回书架
+                    // （与快照循环同一口径，见 allowReshelf 说明）。若记录在磁盘已不存在，
+                    // 保持原状（favorite=0 的脏记录由 deleteLocalMangaNotInUrls 处理一级，深层留给
+                    // 用户手动操作，避免误删用户历史数据）。
+                    if (entry != null && !manga.favorite && allowReshelf) {
+                        mangaRepository.update(MangaUpdate(id = manga.id, favorite = true))
+                        favored++
+                    }
+                    if (entry == null) continue
+
+                    // ---- P1-5：先做「廉价增量判定」，再决定要不要做昂贵的完整校验 ----
+                    //
+                    // 修复前：每一轮都对**每一本**重算指纹（文件要开流读头尾各 1KB；目录要
+                    // listFiles + 逐个 length），再对**每一本**校验封面 URI（一次
+                    // openFileDescriptor），数千本时每 5 分钟数万次文件系统调用。
+                    //
+                    // 现在：`entryStat` 只取 2~3 个真正廉价的属性（isDirectory / length /
+                    // lastModified），与上次完整校验后写进 memo 的 `fs_stat` 比对：
+                    //   一致 → 指纹不变、章节行不变、封面文件也没被删 → 跳过指纹重算、
+                    //          封面校验与章节同步；仅 `fs_stat` 缺失时才补写一条（一次性）。
+                    //   不一致 / 无记录 / 时间戳不可信（SAF 返回 0）→ 完整校验（原路径不变）。
+                    // 新增/删除/重命名一级条目由每轮必做的 listFiles 快照发现，不依赖本判定；
+                    // 目录 mtime 会随子项（章节归档/子目录/cover.jpg）增删改名而变化。
+                    val recordedStat = ComicScanIncremental.decode(manga.memo)
+                    val entryStat = statCache[manga.url] ?: cheapStat(entry)
+                    // 本轮已确认封面有效（含快照循环查过的结果）：跳过下面完整校验里
+                    // 重复的一次封面查询。用本轮缓存，保证同一条目每轮最多查一次。
+                    var coverKnownValid = coverCache[manga.id.toString()] == true
+                    val canSkipFullCheck = entryStat != null &&
+                        manga.url !in addedUrls &&
+                        canSkipUnchangedCheck(
+                            manga = manga,
+                            entry = entry,
+                            forceFull = forceFullSync,
+                            statHint = entryStat,
+                            coverCache = coverCache,
+                        ).also { coverKnownValid = coverKnownValid || coverCache[manga.id.toString()] == true }
+                    if (canSkipFullCheck) {
+                        skippedSync++
+                        ComicScanMetrics.skippedFullCheck()
+                        continue
+                    }
+
+                    // ---- 完整校验（与修复前等价的安全路径） ----
+                    // 指纹回填（3-C-2）：磁盘上仍存在、memo 尚无 fs_id 的记录补写指纹，
+                    // 使既有漫画（升级前入库、无指纹）也能参与未来的移动/重命名匹配，
+                    // 否则重命名既有漫画会被当作删旧建新、丢失进度。只在缺失或算法版本
+                    // 过旧（如目录指纹排除 App 自产 cover 文件后旧指纹需重算）时写一次，
+                    // 其余 memo 字段保留。
+                    // 章节行与文件系统对齐（共同根因修复）：磁盘上仍存在的漫画，用
+                    // LocalSource 的章节生成逻辑拿当前文件系统章节列表，交给
+                    // SyncChaptersWithSource 按 url 增删。删除残留的 stale 章节行
+                    // （移出/删除/改名后的旧行点击会 "Chapter not found"、重启才恢复），
+                    // 并为新出现的条目补齐章节行（否则单ZIP无章节行无法直达 Reader）。
+                    // 指纹有效时先比对当前指纹——一致说明文件系统未变化、章节行不可能变，
+                    // 跳过整轮章节重枚举（省去每章 ZIP 重开/目录扫描）。
+                    // 指纹缺失/版本过旧：照旧回填 + 全量同步；本轮刚入库的条目（addedUrls）
+                    // 章节行尚未生成，必须全量同步，不得因指纹一致而跳过。
+                    var fsIdValid = false
+                    // 本轮结束时 memo 里是否确实带着当前版本的指纹（含本轮刚回填的情况）。
+                    // 只有它为 true，下一轮才允许跳过——否则移动/重命名匹配会失去基线。
+                    var fingerprintPresent = false
+                    // 本轮最终应落库的 memo（fs_id 可能刚写入，fs_stat 必须叠在它之上，
+                    // 否则第二次写会用旧 memo 覆盖掉刚写好的 fs_id）。
+                    var memoForStat: JsonObject = manga.memo
+                    run {
+                        val oldFsId = ComicFingerprint.readFsId(manga.memo)
+                        fsIdValid = oldFsId != null && ComicFingerprint.isCurrentVersion(oldFsId)
+                        fingerprintPresent = fsIdValid
+                        if (!fsIdValid || manga.url in addedUrls) {
+                            if (!fsIdValid) {
+                                val fp = computeFingerprint(entry)
+                                if (fp != null) {
+                                    memoForStat = ComicFingerprint.withFsId(memoForStat, fp)
+                                    mangaRepository.update(
+                                        MangaUpdate(id = manga.id, memo = memoForStat),
+                                    )
+                                    // 刚回填成功 = 现在有基线了（下一轮可以跳过）。
+                                    fingerprintPresent = true
+                                }
+                            }
+                            syncChaptersWithFileSystem(manga)
+                        } else {
+                            val currentFp = computeFingerprint(entry)
+                            if (currentFp == null || currentFp.toString() != oldFsId.toString()) {
+                                val synced = syncChaptersWithFileSystem(manga)
+                                if (synced && currentFp != null) {
+                                    // 指纹已变化且同步成功：写回新指纹，后续扫描继续走跳过路径
+                                    memoForStat = ComicFingerprint.withFsId(memoForStat, currentFp)
+                                    mangaRepository.update(
+                                        MangaUpdate(id = manga.id, memo = memoForStat),
+                                    )
+                                    fingerprintPresent = true
+                                }
+                            } else {
+                                skippedSync++
+                            }
                         }
-                    } catch (e: Exception) {
-                        logcat(LogPriority.WARN, e) { "ComicScanner: large-library delete fallback failed" }
+                    }
+
+                    // 封面：只在「可能无效」时才真的去校验（上面能走到这里的条目本来就少）。
+                    // coverKnownValid = 本轮的私有缓存封面刚被确认过，不必第二次查询；
+                    // 否则**必须**先查一次真实状态——若封面其实有效却把 coverValid 记成
+                    // false，下一轮就会被"上次封面无效"永远拖进完整校验（本轮实测踩到：
+                    // fingerprint/coverCheck 在增量轮不降反升）。
+                    var coverValid = coverKnownValid ||
+                        coverCache.getOrPut(manga.id.toString()) { isCoverValid(manga.thumbnailUrl) }
+                    if (!coverValid) {
+                        val sManga = SManga.create().apply {
+                            this.title = manga.title
+                            url = manga.url
+                            initialized = true
+                        }
+                        if (extractFirstPageCover(sManga, entry)) {
+                            mangaRepository.update(
+                                MangaUpdate(
+                                    id = manga.id,
+                                    thumbnailUrl = sManga.thumbnail_url,
+                                    coverLastModified = System.currentTimeMillis(),
+                                ),
+                            )
+                            covers++
+                            // 重新提取成功后，封面恢复有效（下次扫描可继续走跳过路径）。
+                            coverValid = isCoverValid(sManga.thumbnail_url)
+                        }
+                    }
+
+                    // 记录本轮统计量：下次扫描据此判断是否可跳过完整校验。
+                    //
+                    // **必须在所有写入之后重新探测**：封面提取会往漫画目录里写 `cover.jpg`，
+                    // 立刻改变该目录的 mtime。若用"检查开始时"的旧 mtime 记录，下一轮必然
+                    // 失配 → 每轮都退化成完整校验（本轮实测就踩到了：3000 本仍算 3000 次指纹）。
+                    // 记录的是"本轮扫描把磁盘留在什么状态"，不是"进来时是什么状态"。
+                    // 只有「指纹存在且为当前版本」才记 fp=true —— 没有基线指纹就不能跳过，
+                    // 否则移动/重命名匹配会永远失去基线（数据安全优先于性能）。
+                    val finalStat = if (entryStat != null) cheapStat(entry, entryStat.isDirectory) else null
+                    if (finalStat != null) {
+                        // 写完封面后目录 mtime 已变：更新缓存，后续若还有代码读它拿到的是新值。
+                        statCache[manga.url] = finalStat
+                        val recorded = ComicScanIncremental.Recorded(
+                            isDirectory = finalStat.isDirectory,
+                            size = finalStat.size,
+                            mtime = finalStat.mtime,
+                            fingerprintPresent = fingerprintPresent,
+                            coverValid = coverValid,
+                            checkedAt = System.currentTimeMillis(),
+                        )
+                        if (recorded != recordedStat) {
+                            pendingStatUpdates += MangaUpdate(
+                                id = manga.id,
+                                memo = ComicScanIncremental.withStat(memoForStat, recorded),
+                            )
+                        }
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    failed++
+                    logcat(LogPriority.WARN, e) {
+                        "ComicScanner: deep backfill failed for ${SensitiveLog.path(manga.url)}"
                     }
                 }
             }
+        } catch (e: Exception) {
+            logcat(LogPriority.WARN, e) { "ComicScanner: deep backfill failed" }
+        }
+        // 增量状态批量落库（P1-5）：每个条目每轮最多产生一条，且只在统计量真的变化时
+        // 才入队 → 稳定库第二轮起几乎不写。失败不影响扫描结果（下一轮重新完整校验）。
+        if (pendingStatUpdates.isNotEmpty()) {
+            try {
+                mangaRepository.updateAll(pendingStatUpdates)
+            } catch (e: Exception) {
+                logcat(LogPriority.WARN, e) {
+                    "ComicScanner: failed to persist ${pendingStatUpdates.size} incremental states"
+                }
+            }
+        }
 
+        // 删除：书架里存在、目录里已没有的漫画（与小说相同：文件删除后刷新即移除）。
+        // 保护：目录为空（未迁移/暂时无内容）或 root 刚切换（lastScannedRootUri 与小说共享，
+        // 首次/切换后为非当前值）时不清理；previousRoot/rootChanged 已在移动匹配处提前计算。
+        //
+        // C-01：本轮无法确认内容的条目（`unverifiedDirs`）已被保守地放回快照，
+        // 因此天然不会出现在"应删除集合"里。这里再显式断言一次并把数量记进日志，
+        // 让"这次扫描有多少条目是缺证据的"在排查时可见。
+        if (unverifiedDirs.isNotEmpty()) {
             logcat(LogPriority.INFO) {
-                "ComicScanner: total=${snapshot.size} added=$added favored=$favored covers=$covers " +
-                    "failed=$failed skipped=$skippedSync unverified=${unverifiedDirs.size} " +
-                    "rootChanged=$rootChanged deletionPaused=$deletionPaused"
+                "ComicScanner: ${unverifiedDirs.size} entries could not be inspected this scan " +
+                    "and are being kept: ${unverifiedDirs.take(5).joinToString { SensitiveLog.path(it) }}"
             }
-            // P1-5 的可测量证据：本轮文件系统调用次数 + 耗时 + 完整校验/跳过数。
-            // 仅在计数开启（诊断/基准）时输出，正常使用不增加日志噪声。
-            if (ComicScanMetrics.enabled) {
-                val elapsedMs = (System.nanoTime() - scanStartedAtNs) / 1_000_000
-                logcat(LogPriority.INFO) {
-                    // skipFull/fullChecked 已在 dump() 里；这里只补耗时，避免重复键。
-                    ComicScanMetrics.dump("scan") + " elapsedMs=$elapsedMs"                }
+        }
+        // D-02：暂停期间禁止任何清理（与小说一致）。
+        if (snapshot.isNotEmpty() && !rootChanged && !deletionPaused) {
+            // 大书库安全：`NOT IN :urls` 会把整个快照展开成绑定参数，旧设备 SQLite 变量上限
+            // （999）以下——一级条目极多时一次语句可能因参数过多失败、已删文件的行残留。
+            // 未超限走原语句（语义不变）；超限降级为：取 DB 现存一级 url 与快照的差集
+            // （即应删除集合），再按 url IN 分小批删除（分批并集 == 全集，行为一致）。
+            if (snapshot.size <= DELETE_NOT_IN_SAFE_LIMIT) {
+                mangaRepository.deleteLocalMangaNotInUrls(LocalSource.ID, snapshot)
+            } else {
+                try {
+                    val existingTop = mangaRepository.getAllMangaBySource(LocalSource.ID).first()
+                        .map { it.url }
+                        .filter { '/' !in it }
+                    val toDelete = existingTop.toSet() - snapshot.toSet()
+                    for (chunk in toDelete.chunked(DELETE_IN_CHUNK_SIZE)) {
+                        mangaRepository.deleteLocalMangaByUrls(LocalSource.ID, chunk)
+                    }
+                } catch (e: Exception) {
+                    logcat(LogPriority.WARN, e) { "ComicScanner: large-library delete fallback failed" }
+                }
             }
-            // 新增内容通知：与小说共用同一个通知中心，同一次刷新内会合并成一批。
-            if (discovered.isNotEmpty()) {
-                runCatching { notificationCenter.report(discovered) }
+        }
+
+        logcat(LogPriority.INFO) {
+            "ComicScanner: total=${snapshot.size} added=$added favored=$favored covers=$covers " +
+                "failed=$failed skipped=$skippedSync unverified=${unverifiedDirs.size} " +
+                "rootChanged=$rootChanged deletionPaused=$deletionPaused"
+        }
+        // P1-5 的可测量证据：本轮文件系统调用次数 + 耗时 + 完整校验/跳过数。
+        // 仅在计数开启（诊断/基准）时输出，正常使用不增加日志噪声。
+        if (ComicScanMetrics.enabled) {
+            val elapsedMs = (System.nanoTime() - scanStartedAtNs) / 1_000_000
+            logcat(LogPriority.INFO) {
+                // skipFull/fullChecked 已在 dump() 里；这里只补耗时，避免重复键。
+                ComicScanMetrics.dump("scan") + " elapsedMs=$elapsedMs"
             }
-            // D-02：把"本轮结束时是否暂停"回报给调用方，由它决定是否推进 lastScannedRootUri。
-            deletionPaused
+        }
+        // 新增内容通知：与小说共用同一个通知中心，同一次刷新内会合并成一批。
+        if (discovered.isNotEmpty()) {
+            runCatching { notificationCenter.report(discovered) }
+        }
+        // D-02：把"本轮结束时是否暂停"回报给调用方，由它决定是否推进 lastScannedRootUri。
+        deletionPaused
     }
 
     /**
@@ -714,7 +724,9 @@ class ComicLibraryScanner(
                         val names = children.mapNotNull { it.name }
                         val image = children
                             .filter { !it.isDirectory && isDirectoryComicPageName(it.name.orEmpty(), names) }
-                            .sortedWith { a, b -> a.name.orEmpty().compareToCaseInsensitiveNaturalOrder(b.name.orEmpty()) }
+                            .sortedWith { a, b ->
+                                a.name.orEmpty().compareToCaseInsensitiveNaturalOrder(b.name.orEmpty())
+                            }
                             .firstOrNull()
                         if (image != null) {
                             ComicScanMetrics.openStreamCall()
@@ -724,7 +736,9 @@ class ComicLibraryScanner(
                             // 纯容器目录：递归一层，取第一个子目录的内容首图（如 某作者 → Ri）。
                             val sub = children
                                 .filter { it.isDirectory && !it.name.orEmpty().startsWith('.') }
-                                .sortedWith { a, b -> a.name.orEmpty().compareToCaseInsensitiveNaturalOrder(b.name.orEmpty()) }
+                                .sortedWith { a, b ->
+                                    a.name.orEmpty().compareToCaseInsensitiveNaturalOrder(b.name.orEmpty())
+                                }
                                 .firstOrNull()
                             sub != null && extractFirstPageCover(sManga, sub, depth + 1)
                         }
@@ -1025,7 +1039,11 @@ class ComicLibraryScanner(
                     byUrl[newUrl] = old.copy(url = newUrl, memo = newMemo)
                     matchedIds.add(old.id)
                     moved++
-                    logcat(LogPriority.INFO) { "ComicScanner: moved '${SensitiveLog.path(old.url)}' -> '${SensitiveLog.path(newUrl)}' (id=${old.id}, fp matched)" }
+                    logcat(LogPriority.INFO) {
+                        "ComicScanner: moved '${SensitiveLog.path(
+                            old.url,
+                        )}' -> '${SensitiveLog.path(newUrl)}' (id=${old.id}, fp matched)"
+                    }
                 } catch (e: Exception) {
                     logcat(LogPriority.WARN, e) { "ComicScanner: move match update failed for '$newUrl'" }
                 }

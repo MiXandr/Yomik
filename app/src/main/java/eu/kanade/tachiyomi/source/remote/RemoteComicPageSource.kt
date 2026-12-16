@@ -322,7 +322,15 @@ internal class YacReaderRemoteComicPageSource(
         val token = boundToken ?: return RemotePageResult.NoSession
         // 用运行时解析出的有效库 id：与 ensureSession 保持一致，否则会出现
         // "openComic 用新 id 成功、取页用旧 id 404" 的自相矛盾状态。
-        return api.getPageBytes(base, effectiveLibraryId, comicId, index, token = token, priority = priority, credential = server.credential)
+        return api.getPageBytes(
+            base,
+            effectiveLibraryId,
+            comicId,
+            index,
+            token = token,
+            priority = priority,
+            credential = server.credential,
+        )
     }
 
     override suspend fun syncProgress(remotePage: Int, read: Boolean, numPages: Int) {

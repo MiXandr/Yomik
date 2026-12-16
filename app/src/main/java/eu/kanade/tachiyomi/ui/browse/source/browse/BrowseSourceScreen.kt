@@ -60,12 +60,12 @@ import tachiyomi.core.common.Constants
 import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.domain.source.model.StubSource
 import tachiyomi.i18n.MR
+import tachiyomi.presentation.core.components.material.AppControlDefaults
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.LoadingScreen
 import tachiyomi.source.local.LocalSource
-import tachiyomi.presentation.core.components.material.AppControlDefaults
 
 data class BrowseSourceScreen(
     val sourceId: Long,
@@ -157,7 +157,7 @@ data class BrowseSourceScreen(
                     ) {
                         FilterChip(
                             colors = AppControlDefaults.filterChipColors(),
-selected = state.listing == Listing.Popular,
+                            selected = state.listing == Listing.Popular,
                             onClick = {
                                 viewModel.resetFilters()
                                 viewModel.setListing(Listing.Popular)
@@ -177,7 +177,7 @@ selected = state.listing == Listing.Popular,
                         if (viewModel.source.supportsLatest) {
                             FilterChip(
                                 colors = AppControlDefaults.filterChipColors(),
-selected = state.listing == Listing.Latest,
+                                selected = state.listing == Listing.Latest,
                                 onClick = {
                                     viewModel.resetFilters()
                                     viewModel.setListing(Listing.Latest)
@@ -198,7 +198,7 @@ selected = state.listing == Listing.Latest,
                         if (state.filters.isNotEmpty()) {
                             FilterChip(
                                 colors = AppControlDefaults.filterChipColors(),
-selected = state.listing is Listing.Search,
+                                selected = state.listing is Listing.Search,
                                 onClick = viewModel::openFilterSheet,
                                 leadingIcon = {
                                     Icon(

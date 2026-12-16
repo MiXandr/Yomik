@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.core.security
 
+import android.content.SharedPreferences
 import kotlinx.coroutines.flow.emptyFlow
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -9,7 +10,6 @@ import tachiyomi.core.common.preference.AndroidPreference
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.preference.PreferenceStore
 import java.util.TreeMap
-import android.content.SharedPreferences
 
 /**
  * P2-29：隐私偏好默认值与升级兼容。

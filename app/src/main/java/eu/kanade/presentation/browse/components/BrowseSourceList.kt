@@ -63,7 +63,7 @@ private fun BrowseSourceListItem(
             url = manga.thumbnailUrl,
             lastModified = manga.coverLastModified,
         ),
-        coverAlpha = if (manga.favorite) CommonMangaItemDefaults.BrowseFavoriteCoverAlpha else 1f,
+        coverAlpha = if (manga.favorite) CommonMangaItemDefaults.BROWSE_FAVORITE_COVER_ALPHA else 1f,
         badge = {
             InLibraryBadge(enabled = manga.favorite)
         },

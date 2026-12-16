@@ -15,10 +15,10 @@ import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.CheckboxItem
 import tachiyomi.presentation.core.components.SettingsChipRow
 import tachiyomi.presentation.core.components.SliderItem
+import tachiyomi.presentation.core.components.material.AppControlDefaults
 import tachiyomi.presentation.core.i18n.pluralStringResource
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.util.collectAsState
-import tachiyomi.presentation.core.components.material.AppControlDefaults
 
 private val themes = listOf(
     MR.strings.black_background to 1,
@@ -52,7 +52,7 @@ internal fun ColumnScope.GeneralPage(viewModel: ReaderSettingsViewModel) {
         themes.map { (labelRes, value) ->
             FilterChip(
                 colors = AppControlDefaults.filterChipColors(),
-selected = readerTheme == value,
+                selected = readerTheme == value,
                 onClick = { viewModel.preferences.readerTheme.set(value) },
                 label = { Text(stringResource(labelRes)) },
             )
@@ -70,7 +70,7 @@ selected = readerTheme == value,
         ReadingMode.entries.filter { it != ReadingMode.DEFAULT }.forEach { mode ->
             FilterChip(
                 colors = AppControlDefaults.filterChipColors(),
-selected = verticalNavigatorModes.contains(mode),
+                selected = verticalNavigatorModes.contains(mode),
                 onClick = {
                     val newModes = if (verticalNavigatorModes.contains(mode)) {
                         verticalNavigatorModes - mode
@@ -162,7 +162,7 @@ selected = verticalNavigatorModes.contains(mode),
             flashColors.map { (labelRes, value) ->
                 FilterChip(
                     colors = AppControlDefaults.filterChipColors(),
-selected = flashColor == value,
+                    selected = flashColor == value,
                     onClick = { flashColorPref.set(value) },
                     label = { Text(stringResource(labelRes)) },
                 )

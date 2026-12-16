@@ -7,7 +7,6 @@ import eu.kanade.tachiyomi.data.library.UnifiedBookActionHandler
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull as assertNotNullObj
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -18,6 +17,7 @@ import tachiyomi.source.local.LocalSource
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 import java.io.File
+import org.junit.Assert.assertNotNull as assertNotNullObj
 
 /**
  * 统一删除/移除业务层的**设备端实测**（在真实 Android 运行时跑真实生产代码）。
@@ -196,4 +196,3 @@ class UnifiedBookActionTest {
     @Suppress("unused")
     private fun localSourceId() = LocalSource.ID
 }
-

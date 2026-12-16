@@ -24,27 +24,27 @@ import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.source.AndroidSourceManager
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.protobuf.ProtoBuf
+import logcat.LogPriority
 import nl.adaptivity.xmlutil.XmlDeclMode
 import nl.adaptivity.xmlutil.core.XmlVersion
 import nl.adaptivity.xmlutil.serialization.XML
 import tachiyomi.core.common.storage.AndroidStorageFolderProvider
+import tachiyomi.core.common.util.system.logcat
 import tachiyomi.data.Chapters
 import tachiyomi.data.Database
-import tachiyomi.data.migration.DatabaseHealth
-import tachiyomi.data.migration.DatabaseSchemaPreflight
 import tachiyomi.data.DateColumnAdapter
 import tachiyomi.data.History
 import tachiyomi.data.Mangas
 import tachiyomi.data.MemoColumnAdapter
 import tachiyomi.data.StringListColumnAdapter
 import tachiyomi.data.UpdateStrategyColumnAdapter
+import tachiyomi.data.migration.DatabaseHealth
+import tachiyomi.data.migration.DatabaseSchemaPreflight
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.domain.storage.service.LocalLibraryRoot
 import tachiyomi.domain.storage.service.StorageManager
 import tachiyomi.source.local.image.LocalCoverManager
 import tachiyomi.source.local.io.LocalSourceFileSystem
-import logcat.LogPriority
-import tachiyomi.core.common.util.system.logcat
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.InjektModule
 import uy.kohesive.injekt.api.InjektRegistrar
@@ -224,7 +224,9 @@ class AppModule(val app: Application) : InjektModule {
         // 阅读器章节数"的实现基础，因此必须注入**同一个**实例（不要改成 new）。
         addSingletonFactory { NovelLibraryScanner(app, get(), get(), get()) }
         addSingletonFactory { NovelLibraryStore(get(), ProcessLifecycleOwner.get().lifecycleScope) }
-        addSingletonFactory { eu.kanade.tachiyomi.data.comic.ComicLibraryScanner(app, get(), get(), get(), get(), get(), get()) }
+        addSingletonFactory {
+            eu.kanade.tachiyomi.data.comic.ComicLibraryScanner(app, get(), get(), get(), get(), get(), get())
+        }
         // 新增内容通知中心：漫画与小说共用同一个实例（这样一次刷新能合并成一批弹窗）。
         addSingletonFactory { eu.kanade.tachiyomi.data.library.ScanNotificationCenter() }
         // 统一刷新调度器：漫画 + 小说走同一个刷新窗口。
@@ -277,7 +279,11 @@ class AppModule(val app: Application) : InjektModule {
         }
         addSingletonFactory { eu.kanade.tachiyomi.data.remotemanga.RemoteServerStore(app) }
         addSingletonFactory { eu.kanade.tachiyomi.data.remotemanga.RemoteIndexDb(app) }
-        addSingletonFactory { eu.kanade.tachiyomi.data.remotemanga.YacReaderApi(get(), onNetworkError = { Injekt.get<eu.kanade.tachiyomi.data.remotemanga.RemoteConnectionManager>().markFailed() }) }
+        addSingletonFactory {
+            eu.kanade.tachiyomi.data.remotemanga.YacReaderApi(get(), onNetworkError = {
+                Injekt.get<eu.kanade.tachiyomi.data.remotemanga.RemoteConnectionManager>().markFailed()
+            })
+        }
         addSingletonFactory { eu.kanade.tachiyomi.data.remotemanga.RemoteConnectionManager() }
         addSingletonFactory { eu.kanade.tachiyomi.data.remotemanga.RemoteComicReaderEntry(get(), get(), get(), get()) }
 

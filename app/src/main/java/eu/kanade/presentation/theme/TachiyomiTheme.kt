@@ -17,6 +17,7 @@ import eu.kanade.presentation.theme.colorscheme.MidnightDuskColorScheme
 import eu.kanade.presentation.theme.colorscheme.MonetColorScheme
 import eu.kanade.presentation.theme.colorscheme.MonochromeColorScheme
 import eu.kanade.presentation.theme.colorscheme.NeutralDarkColorScheme
+import eu.kanade.presentation.theme.colorscheme.NeutralLightColorScheme
 import eu.kanade.presentation.theme.colorscheme.NordColorScheme
 import eu.kanade.presentation.theme.colorscheme.StrawberryColorScheme
 import eu.kanade.presentation.theme.colorscheme.TachiyomiColorScheme
@@ -101,6 +102,7 @@ internal fun BaseColorScheme.toAppColorScheme(
         isDark = isDark,
         isAmoled = isAmoled,
         overrideDarkSurfaceContainers = appTheme != AppTheme.MONET,
+        transformLightScheme = { scheme -> NeutralLightColorScheme.apply(scheme, monochromeAccents) },
         transformDarkScheme = { scheme -> NeutralDarkColorScheme.apply(scheme, monochromeAccents) },
     )
 }

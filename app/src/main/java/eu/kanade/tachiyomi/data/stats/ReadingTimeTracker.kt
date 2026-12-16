@@ -155,7 +155,9 @@ class ReadingTimeTracker(
         ensureBaseline()
 
         val current = open.get()
-        if (current != null && current.module == module && current.entryId == entryId && current.chapterId == chapterId) {
+        if (current != null && current.module == module && current.entryId == entryId &&
+            current.chapterId == chapterId
+        ) {
             return
         }
 

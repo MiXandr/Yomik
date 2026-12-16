@@ -35,9 +35,9 @@ import tachiyomi.presentation.core.components.SettingsChipRow
 import tachiyomi.presentation.core.components.SliderItem
 import tachiyomi.presentation.core.components.SortItem
 import tachiyomi.presentation.core.components.TriStateItem
+import tachiyomi.presentation.core.components.material.AppControlDefaults
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.util.collectAsState
-import tachiyomi.presentation.core.components.material.AppControlDefaults
 
 @Composable
 fun LibrarySettingsDialog(
@@ -221,7 +221,7 @@ private fun ColumnScope.DisplayPage(
         displayModes.map { (titleRes, mode) ->
             FilterChip(
                 colors = AppControlDefaults.filterChipColors(),
-selected = displayMode == mode,
+                selected = displayMode == mode,
                 onClick = { viewModel.setDisplayMode(mode) },
                 label = { Text(stringResource(titleRes)) },
             )

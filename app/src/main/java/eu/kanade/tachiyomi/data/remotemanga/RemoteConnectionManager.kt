@@ -78,7 +78,9 @@ class RemoteConnectionManager {
         activeEndpoint?.let { current ->
             if (current == lan || current == ts || current == lastGood) {
                 // 处于 Tailscale 时周期性（cooldown 之外）重探 LAN，成功即自动切回；失败保持 Tailscale 不抖动。
-                if (state == RemoteConnectionState.TAILSCALE && lan != null && now - lastLanProbeAt >= LAN_RECHECK_COOLDOWN_MS) {
+                if (state == RemoteConnectionState.TAILSCALE && lan != null &&
+                    now - lastLanProbeAt >= LAN_RECHECK_COOLDOWN_MS
+                ) {
                     lastLanProbeAt = now
                     if (probe(lan, server)) {
                         activeEndpoint = lan
@@ -101,7 +103,9 @@ class RemoteConnectionManager {
                     return@withLock EndpointResult.Ok(baseUrl(current, server), current, null)
                 }
             }
-            val lanInCooldown = activeEndpoint != null && state == RemoteConnectionState.TAILSCALE && now - lastLanProbeAt < LAN_RECHECK_COOLDOWN_MS
+            val lanInCooldown =
+                activeEndpoint != null && state == RemoteConnectionState.TAILSCALE &&
+                    now - lastLanProbeAt < LAN_RECHECK_COOLDOWN_MS
             state = RemoteConnectionState.CONNECTING
             for (endpoint in orderedEndpoints(server, defaultPort = YACR_DEFAULT_PORT)) {
                 if (endpoint == lan && lanInCooldown) continue

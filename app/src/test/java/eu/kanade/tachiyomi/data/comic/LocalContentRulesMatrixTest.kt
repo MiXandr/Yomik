@@ -299,7 +299,8 @@ class LocalContentRulesMatrixTest {
     fun `multi-dir zip unit detection excludes junk and hidden tops`() {
         detectMultiDirUnits(
             entries(
-                "Part 1/001.jpg", "Part 1/002.jpg",
+                "Part 1/001.jpg",
+                "Part 1/002.jpg",
                 "Part 2/001.jpg",
                 "__MACOSX/Part 1/001.jpg",
                 ".hidden/001.jpg",

@@ -35,11 +35,11 @@ import eu.kanade.tachiyomi.ui.remotemanga.RemoteBrowseContent
 import eu.kanade.tachiyomi.ui.remotemanga.RemoteBrowseScreen
 import eu.kanade.tachiyomi.ui.remotemanga.RemoteServerSettingsScreen
 import tachiyomi.i18n.MR
+import tachiyomi.presentation.core.components.material.AppControlDefaults
 import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
-import tachiyomi.presentation.core.components.material.AppControlDefaults
 
 /**
  * 服务器漫画书架（漫画页「服务器」一侧的**数据内容**）。

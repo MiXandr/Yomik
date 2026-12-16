@@ -1,7 +1,7 @@
 package eu.kanade.tachiyomi.ui.remotemanga
 
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -12,13 +12,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items as lazyItems
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Delete
@@ -69,8 +68,8 @@ import eu.kanade.tachiyomi.data.remotemanga.RemoteDeleteResult
 import eu.kanade.tachiyomi.data.remotemanga.RemoteIndexDb
 import eu.kanade.tachiyomi.data.remotemanga.RemoteServerConfig
 import eu.kanade.tachiyomi.data.remotemanga.RemoteServerStore
-import eu.kanade.tachiyomi.data.remotemanga.retryIntervalMs
 import eu.kanade.tachiyomi.data.remotemanga.YacReaderApi
+import eu.kanade.tachiyomi.data.remotemanga.retryIntervalMs
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -87,12 +86,13 @@ import tachiyomi.core.common.util.system.SensitiveLog
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.VerticalGridFastScroller
+import tachiyomi.presentation.core.components.material.AppControlDefaults
 import tachiyomi.presentation.core.components.material.PullRefresh
 import tachiyomi.presentation.core.components.material.padding
-import tachiyomi.presentation.core.i18n.stringResource as stringRes
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
-import tachiyomi.presentation.core.components.material.AppControlDefaults
+import androidx.compose.foundation.lazy.items as lazyItems
+import tachiyomi.presentation.core.i18n.stringResource as stringRes
 
 /** YACReader 库的根文件夹 id（folder/0 为空占位，实际根为 1）。 */
 internal const val ROOT_FOLDER_ID = 1
@@ -150,7 +150,10 @@ internal fun offlineDetailText(server: RemoteServerConfig, conn: RemoteConnectio
 @Composable
 internal fun probeFailureText(f: ProbeFailure): String {
     val reason = when {
-        f.reason.startsWith("http:") -> stringRes(MR.strings.remote_probe_http, f.reason.substringAfter("http:").toIntOrNull() ?: 0)
+        f.reason.startsWith("http:") -> stringRes(
+            MR.strings.remote_probe_http,
+            f.reason.substringAfter("http:").toIntOrNull() ?: 0,
+        )
         f.reason == "refused" -> stringRes(MR.strings.remote_probe_refused)
         f.reason == "timeout" -> stringRes(MR.strings.remote_probe_timeout)
         f.reason == "dns" -> stringRes(MR.strings.remote_probe_dns)
@@ -162,7 +165,8 @@ internal fun probeFailureText(f: ProbeFailure): String {
 }
 
 /** 连接阶段是否属于"失败但仍在自动重试"（用于决定是否显示重试/设置入口）。 */
-private fun RemoteSyncPhase.isRetrying(): Boolean = this == RemoteSyncPhase.RETRYING || this == RemoteSyncPhase.LOAD_FAILED
+private fun RemoteSyncPhase.isRetrying(): Boolean =
+    this == RemoteSyncPhase.RETRYING || this == RemoteSyncPhase.LOAD_FAILED
 
 /**
  * [tachiyomi.core.common.util.system.logcat] 的显式接收者转发。
@@ -200,7 +204,11 @@ private fun RemoteSyncStatusPanel(
     ) {
         when (phase) {
             RemoteSyncPhase.CONNECTING -> {
-                Text(stringRes(MR.strings.remote_connecting), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+                Text(
+                    stringRes(MR.strings.remote_connecting),
+                    style = MaterialTheme.typography.titleMedium,
+                    textAlign = TextAlign.Center,
+                )
                 CircularProgressIndicator(Modifier.padding(top = MaterialTheme.padding.medium))
             }
 
@@ -229,7 +237,9 @@ private fun RemoteSyncStatusPanel(
 
             RemoteSyncPhase.LOADING_LIBRARY -> {
                 Text(
-                    text = stringRes(if (isFolder) MR.strings.remote_loading_folder else MR.strings.remote_loading_library),
+                    text = stringRes(
+                        if (isFolder) MR.strings.remote_loading_folder else MR.strings.remote_loading_library,
+                    ),
                     style = MaterialTheme.typography.titleMedium,
                     textAlign = TextAlign.Center,
                 )
@@ -238,7 +248,9 @@ private fun RemoteSyncStatusPanel(
 
             RemoteSyncPhase.LOAD_FAILED -> {
                 Text(
-                    text = stringRes(if (isFolder) MR.strings.remote_folder_load_failed_retry else MR.strings.remote_load_failed),
+                    text = stringRes(
+                        if (isFolder) MR.strings.remote_folder_load_failed_retry else MR.strings.remote_load_failed,
+                    ),
                     style = MaterialTheme.typography.titleMedium,
                     textAlign = TextAlign.Center,
                 )
@@ -270,7 +282,10 @@ private fun androidx.compose.foundation.layout.ColumnScope.retryRow(onRetry: () 
             colors = AppControlDefaults.buttonColors(),
         ) {
             Icon(Icons.Outlined.Refresh, contentDescription = null)
-            Text(stringRes(MR.strings.action_retry), modifier = Modifier.padding(start = MaterialTheme.padding.extraSmall))
+            Text(
+                stringRes(MR.strings.action_retry),
+                modifier = Modifier.padding(start = MaterialTheme.padding.extraSmall),
+            )
         }
         TextButton(onClick = onSettings, modifier = Modifier.padding(start = MaterialTheme.padding.small)) {
             Text(stringRes(MR.strings.remote_server_settings))
@@ -291,8 +306,12 @@ private fun RemoteSyncStatusBanner(phase: RemoteSyncPhase, attempt: Int, isFolde
             }
         }
 
-        RemoteSyncPhase.LOADING_LIBRARY -> stringRes(if (isFolder) MR.strings.remote_loading_folder else MR.strings.remote_loading_library)
-        RemoteSyncPhase.LOAD_FAILED -> stringRes(if (isFolder) MR.strings.remote_folder_load_failed_retry else MR.strings.remote_load_failed)
+        RemoteSyncPhase.LOADING_LIBRARY -> stringRes(
+            if (isFolder) MR.strings.remote_loading_folder else MR.strings.remote_loading_library,
+        )
+        RemoteSyncPhase.LOAD_FAILED -> stringRes(
+            if (isFolder) MR.strings.remote_folder_load_failed_retry else MR.strings.remote_load_failed,
+        )
         RemoteSyncPhase.READY -> return
     }
     Row(
@@ -430,10 +449,15 @@ fun RemoteBrowseContent(
                 val freshUuids = remote.map { it.uuid }.toSet()
                 stored to freshUuids
             }
-            val mismatch = storedUuids.isNotEmpty() && remoteUuids.isNotEmpty() && storedUuids.intersect(remoteUuids).isEmpty()
+            val mismatch =
+                storedUuids.isNotEmpty() && remoteUuids.isNotEmpty() && storedUuids.intersect(remoteUuids).isEmpty()
             identityWarning = mismatch
             if (mismatch) {
-                remoteLogcat(LogPriority.WARN) { "Remote: identity changed at ${SensitiveLog.endpoint(ok.endpoint)}, stored=${storedUuids.size} uuids, remote=${remoteUuids.size} uuids" }
+                remoteLogcat(LogPriority.WARN) {
+                    "Remote: identity changed at ${SensitiveLog.endpoint(
+                        ok.endpoint,
+                    )}, stored=${storedUuids.size} uuids, remote=${remoteUuids.size} uuids"
+                }
             } else {
                 withContext(Dispatchers.IO) {
                     store.markGood(fresh.id, ok.endpoint, ok.discoveredPort)
@@ -547,18 +571,33 @@ fun RemoteBrowseContent(
                         verticalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small),
                     ) {
                         lazyItems(libraries, key = { it.remoteId }) { lib ->
-                            Card(Modifier.fillMaxWidth().clickable {
-                                // YACReader 库的根文件夹 id 为 1（folder/0 为空占位）。
-                                // pathName 用空串表示库根，面包屑不显示 "root"。
-                                navigator.push(RemoteFolderScreen(serverId, lib.remoteId, ROOT_FOLDER_ID, "", libName = lib.name))
-                            }) {
+                            Card(
+                                Modifier.fillMaxWidth().clickable {
+                                    // YACReader 库的根文件夹 id 为 1（folder/0 为空占位）。
+                                    // pathName 用空串表示库根，面包屑不显示 "root"。
+                                    navigator.push(
+                                        RemoteFolderScreen(
+                                            serverId,
+                                            lib.remoteId,
+                                            ROOT_FOLDER_ID,
+                                            "",
+                                            libName = lib.name,
+                                        ),
+                                    )
+                                },
+                            ) {
                                 Column(Modifier.padding(MaterialTheme.padding.medium)) {
                                     androidx.compose.material3.Icon(
-                                        Icons.Outlined.Folder, contentDescription = null,
+                                        Icons.Outlined.Folder,
+                                        contentDescription = null,
                                         tint = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.size(32.dp),
                                     )
-                                    Text(lib.name, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = MaterialTheme.padding.small))
+                                    Text(
+                                        lib.name,
+                                        style = MaterialTheme.typography.titleMedium,
+                                        modifier = Modifier.padding(top = MaterialTheme.padding.small),
+                                    )
                                 }
                             }
                         }
@@ -634,7 +673,10 @@ class RemoteBrowseScreen(
                         // 内嵌于 Tab 时无上层可返回：返回交给系统 Back/底部导航，避免 pop 掉 HomeScreen。
                         if (!embedded) {
                             IconButton(onClick = { navigator.pop() }) {
-                                Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = stringRes(MR.strings.action_back))
+                                Icon(
+                                    Icons.AutoMirrored.Outlined.ArrowBack,
+                                    contentDescription = stringRes(MR.strings.action_back),
+                                )
                             }
                         }
                     },
@@ -760,20 +802,26 @@ class RemoteFolderScreen(
                                     withContext(Dispatchers.IO) {
                                         db.upsertLibraries(
                                             serverId,
-                                            serverLibs.map { RemoteIndexDb.LibraryRow(it.id.toInt(), it.uuid, it.name) },
+                                            serverLibs.map {
+                                                RemoteIndexDb.LibraryRow(it.id.toInt(), it.uuid, it.name)
+                                            },
                                             System.currentTimeMillis(),
                                         )
                                         db.migrateLibraryId(serverId, libraryId, newLib.id.toInt())
                                     }
                                     effective = newLib.id.toInt()
                                     effectiveLibraryId = effective
-                                    logcat(LogPriority.WARN) { "Remote: library re-discovered $libraryId -> $effective (uuid $cachedUuid => ${newLib.uuid})" }
+                                    logcat(LogPriority.WARN) {
+                                        "Remote: library re-discovered $libraryId -> $effective (uuid $cachedUuid => ${newLib.uuid})"
+                                    }
                                     context.toast(MR.strings.remote_library_reorganized)
                                 }
 
                                 // 多库且无法唯一确定关联：不静默合并/不删数据，返回书库列表让用户选择。
                                 else -> {
-                                    logcat(LogPriority.WARN) { "Remote: cached library uuid $cachedUuid not found, ${serverLibs.size} libraries on server; returning to library list" }
+                                    logcat(LogPriority.WARN) {
+                                        "Remote: cached library uuid $cachedUuid not found, ${serverLibs.size} libraries on server; returning to library list"
+                                    }
                                     context.toast(MR.strings.remote_library_gone_pop)
                                     navigator.pop()
                                     return false
@@ -796,10 +844,24 @@ class RemoteFolderScreen(
                     return false
                 }
                 val folderRows = items.filter { it.isFolder }.map {
-                    RemoteIndexDb.FolderRow(it.remoteId, it.parentId.toIntOrNull() ?: 0, it.folderName ?: it.id, it.numChildren ?: 0, it.firstComicHash ?: "")
+                    RemoteIndexDb.FolderRow(
+                        it.remoteId,
+                        it.parentId.toIntOrNull() ?: 0,
+                        it.folderName ?: it.id,
+                        it.numChildren ?: 0,
+                        it.firstComicHash ?: "",
+                    )
                 }
                 val comicRows = items.filter { !it.isFolder }.map {
-                    RemoteIndexDb.ComicRow(it.remoteId, it.fileName ?: it.id, it.title ?: "", it.hash ?: "", it.numPages ?: 0, it.currentPage ?: 0, it.read == true)
+                    RemoteIndexDb.ComicRow(
+                        it.remoteId,
+                        it.fileName ?: it.id,
+                        it.title ?: "",
+                        it.hash ?: "",
+                        it.numPages ?: 0,
+                        it.currentPage ?: 0,
+                        it.read == true,
+                    )
                 }
                 val syncedAt = System.currentTimeMillis()
                 // SQLite 事务写 + 全表查询移到 IO 线程（LaunchedEffect/scope 在主线程）。
@@ -845,10 +907,24 @@ class RemoteFolderScreen(
             val libraryUpdating = api.isLibraryUpdating(ok.baseUrl, fresh.credential)
             val items = api.getFolderContent(ok.baseUrl, effectiveLibraryId, folderId, fresh.credential) ?: return false
             val folderRows = items.filter { it.isFolder }.map {
-                RemoteIndexDb.FolderRow(it.remoteId, it.parentId.toIntOrNull() ?: 0, it.folderName ?: it.id, it.numChildren ?: 0, it.firstComicHash ?: "")
+                RemoteIndexDb.FolderRow(
+                    it.remoteId,
+                    it.parentId.toIntOrNull() ?: 0,
+                    it.folderName ?: it.id,
+                    it.numChildren ?: 0,
+                    it.firstComicHash ?: "",
+                )
             }
             val comicRows = items.filter { !it.isFolder }.map {
-                RemoteIndexDb.ComicRow(it.remoteId, it.fileName ?: it.id, it.title ?: "", it.hash ?: "", it.numPages ?: 0, it.currentPage ?: 0, it.read == true)
+                RemoteIndexDb.ComicRow(
+                    it.remoteId,
+                    it.fileName ?: it.id,
+                    it.title ?: "",
+                    it.hash ?: "",
+                    it.numPages ?: 0,
+                    it.currentPage ?: 0,
+                    it.read == true,
+                )
             }
             val syncedAt = System.currentTimeMillis()
             val (newFolders, newComics) = withContext(Dispatchers.IO) {
@@ -885,7 +961,9 @@ class RemoteFolderScreen(
                     when (result) {
                         // P6：成功 → 立即删本地行 + 立即重取本文件夹 content（不等整库扫描）。
                         RemoteDeleteResult.Success -> {
-                            withContext(Dispatchers.IO) { db.deleteComicRow(serverId, effectiveLibraryId, comic.remoteId) }
+                            withContext(Dispatchers.IO) {
+                                db.deleteComicRow(serverId, effectiveLibraryId, comic.remoteId)
+                            }
                             // 内存列表即时移除该行（不等服务器往返），随后以服务器 content 为准刷新。
                             comics = comics.filterNot { it.remoteId == comic.remoteId }
                             context.toast(context.stringResource(MR.strings.remote_delete_success, comic.fileName))
@@ -894,7 +972,9 @@ class RemoteFolderScreen(
 
                         // P6：重复删除返回 404 = 目标已不在 → 按**成功**处理（同样删本地行 + 刷新）。
                         RemoteDeleteResult.NotFound -> {
-                            withContext(Dispatchers.IO) { db.deleteComicRow(serverId, effectiveLibraryId, comic.remoteId) }
+                            withContext(Dispatchers.IO) {
+                                db.deleteComicRow(serverId, effectiveLibraryId, comic.remoteId)
+                            }
                             comics = comics.filterNot { it.remoteId == comic.remoteId }
                             context.toast(MR.strings.remote_delete_not_found)
                             if (!refreshFolderContentAfterDelete(fresh)) triggerSync()
@@ -969,7 +1049,9 @@ class RemoteFolderScreen(
                     when (result) {
                         // P6：成功 → 立即删本地行 + 立即重取本文件夹 content（不等整库扫描）。
                         RemoteDeleteResult.Success -> {
-                            withContext(Dispatchers.IO) { db.deleteFolderRow(serverId, effectiveLibraryId, folder.remoteId) }
+                            withContext(Dispatchers.IO) {
+                                db.deleteFolderRow(serverId, effectiveLibraryId, folder.remoteId)
+                            }
                             // 内存列表即时移除该行（不等服务器往返），随后以服务器 content 为准刷新。
                             folders = folders.filterNot { it.remoteId == folder.remoteId }
                             context.toast(context.stringResource(MR.strings.remote_delete_success, folder.name))
@@ -978,7 +1060,9 @@ class RemoteFolderScreen(
 
                         // P6：重复删除 404 = 已不在 → 按成功处理（同样删本地行 + 刷新）。
                         RemoteDeleteResult.NotFound -> {
-                            withContext(Dispatchers.IO) { db.deleteFolderRow(serverId, effectiveLibraryId, folder.remoteId) }
+                            withContext(Dispatchers.IO) {
+                                db.deleteFolderRow(serverId, effectiveLibraryId, folder.remoteId)
+                            }
                             folders = folders.filterNot { it.remoteId == folder.remoteId }
                             context.toast(MR.strings.remote_delete_not_found)
                             if (!refreshFolderContentAfterDelete(fresh)) triggerSync()
@@ -1104,11 +1188,16 @@ class RemoteFolderScreen(
                     title = { Text(displayPath(), maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     navigationIcon = {
                         IconButton(onClick = { navigator.pop() }) {
-                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = stringRes(MR.strings.action_back))
+                            Icon(
+                                Icons.AutoMirrored.Outlined.ArrowBack,
+                                contentDescription = stringRes(MR.strings.action_back),
+                            )
                         }
                     },
                     actions = {
-                        IconButton(onClick = { triggerSync() }) { Icon(Icons.Outlined.Refresh, contentDescription = stringRes(MR.strings.action_refresh)) }
+                        IconButton(onClick = {
+                            triggerSync()
+                        }) { Icon(Icons.Outlined.Refresh, contentDescription = stringRes(MR.strings.action_refresh)) }
                     },
                 )
             },
@@ -1124,15 +1213,16 @@ class RemoteFolderScreen(
                 Box(Modifier.padding(contentPadding).fillMaxSize()) {
                     when {
                         // 无缓存：阶段面板（连接中/重试中/加载中/加载失败）。
-                        folders.isEmpty() && comics.isEmpty() && phase != RemoteSyncPhase.READY -> RemoteSyncStatusPanel(
-                            phase = phase,
-                            attempt = retryAttempt,
-                            server = server,
-                            conn = conn,
-                            isFolder = true,
-                            onRetry = { triggerSync() },
-                            onSettings = { navigator.push(RemoteServerSettingsScreen) },
-                        )
+                        folders.isEmpty() && comics.isEmpty() && phase != RemoteSyncPhase.READY ->
+                            RemoteSyncStatusPanel(
+                                phase = phase,
+                                attempt = retryAttempt,
+                                server = server,
+                                conn = conn,
+                                isFolder = true,
+                                onRetry = { triggerSync() },
+                                onSettings = { navigator.push(RemoteServerSettingsScreen) },
+                            )
 
                         // 同步失败且本地没有任何缓存：显示可区分的失败诊断（阶段面板已覆盖）。
                         syncFailed && folders.isEmpty() && comics.isEmpty() -> RemoteSyncStatusPanel(
@@ -1154,7 +1244,9 @@ class RemoteFolderScreen(
 
                         else -> Column(Modifier.fillMaxSize()) {
                             // 有缓存内容：阶段横幅（连接中/重试中）+ 旧"同步失败"提示条。
-                            if (phase.isRetrying() || phase == RemoteSyncPhase.CONNECTING || phase == RemoteSyncPhase.LOADING_LIBRARY) {
+                            if (phase.isRetrying() || phase == RemoteSyncPhase.CONNECTING ||
+                                phase == RemoteSyncPhase.LOADING_LIBRARY
+                            ) {
                                 RemoteSyncStatusBanner(phase, retryAttempt, isFolder = true)
                             }
                             if (syncFailed) {
@@ -1164,14 +1256,20 @@ class RemoteFolderScreen(
                                     color = MaterialTheme.colorScheme.error,
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = MaterialTheme.padding.medium, vertical = MaterialTheme.padding.small),
+                                        .padding(
+                                            horizontal = MaterialTheme.padding.medium,
+                                            vertical = MaterialTheme.padding.small,
+                                        ),
                                 )
                             }
                             if (deleting && deletingName != null) {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = MaterialTheme.padding.medium, vertical = MaterialTheme.padding.small),
+                                        .padding(
+                                            horizontal = MaterialTheme.padding.medium,
+                                            vertical = MaterialTheme.padding.small,
+                                        ),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
                                     LinearProgressIndicator(Modifier.weight(1f))
@@ -1207,67 +1305,82 @@ class RemoteFolderScreen(
                                     horizontalArrangement = Arrangement.spacedBy(gridHSpacing),
                                     verticalArrangement = Arrangement.spacedBy(gridVSpacing),
                                 ) {
-                                // 与本地漫画浏览器一致的「文件夹 / 单漫画」分栏语义。
-                                if (folders.isNotEmpty()) {
-                                    item(span = { GridItemSpan(maxLineSpan) }, key = "foldersHeader") {
-                                        ComicSectionHeader(stringRes(MR.strings.local_comic_folders))
-                                    }
-                                    items(folders, key = { "f${it.remoteId}" }) { folder ->
-                                        Column(
-                                            Modifier
-                                                .fillMaxWidth()
-                                                .combinedClickable(
-                                                    onClick = {
-                                                        val childPath = if (pathName.isBlank()) folder.name else "$pathName › ${folder.name}"
-                                                        navigator.push(
-                                                            RemoteFolderScreen(serverId, effectiveLibraryId, folder.remoteId, childPath, libName),
-                                                        )
-                                                    },
-                                                    onLongClick = { pendingDeleteFolder = folder },
-                                                ),
-                                            horizontalAlignment = Alignment.CenterHorizontally,
-                                        ) {
-                                            Box(
-                                                Modifier.fillMaxWidth().aspectRatio(3f / 4f),
-                                                contentAlignment = Alignment.Center,
+                                    // 与本地漫画浏览器一致的「文件夹 / 单漫画」分栏语义。
+                                    if (folders.isNotEmpty()) {
+                                        item(span = { GridItemSpan(maxLineSpan) }, key = "foldersHeader") {
+                                            ComicSectionHeader(stringRes(MR.strings.local_comic_folders))
+                                        }
+                                        items(folders, key = { "f${it.remoteId}" }) { folder ->
+                                            Column(
+                                                Modifier
+                                                    .fillMaxWidth()
+                                                    .combinedClickable(
+                                                        onClick = {
+                                                            val childPath = if (pathName.isBlank()) {
+                                                                folder.name
+                                                            } else {
+                                                                " › ${folder.name}"
+                                                            }
+                                                            navigator.push(
+                                                                RemoteFolderScreen(
+                                                                    serverId,
+                                                                    effectiveLibraryId,
+                                                                    folder.remoteId,
+                                                                    childPath,
+                                                                    libName,
+                                                                ),
+                                                            )
+                                                        },
+                                                        onLongClick = { pendingDeleteFolder = folder },
+                                                    ),
+                                                horizontalAlignment = Alignment.CenterHorizontally,
                                             ) {
-                                                androidx.compose.material3.Icon(
-                                                    Icons.Outlined.Folder,
-                                                    contentDescription = null,
-                                                    tint = MaterialTheme.colorScheme.primary,
-                                                    modifier = Modifier.size(40.dp),
+                                                Box(
+                                                    Modifier.fillMaxWidth().aspectRatio(3f / 4f),
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    androidx.compose.material3.Icon(
+                                                        Icons.Outlined.Folder,
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.primary,
+                                                        modifier = Modifier.size(40.dp),
+                                                    )
+                                                }
+                                                Text(
+                                                    folder.name,
+                                                    maxLines = 2,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    style = MaterialTheme.typography.labelMedium,
                                                 )
                                             }
-                                            Text(folder.name, maxLines = 2, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelMedium)
+                                        }
+                                    }
+                                    if (folders.isNotEmpty() && comics.isNotEmpty()) {
+                                        item(span = { GridItemSpan(maxLineSpan) }, key = "sectionDivider") {
+                                            HorizontalDivider(
+                                                Modifier.padding(
+                                                    horizontal = MaterialTheme.padding.medium,
+                                                    vertical = MaterialTheme.padding.small,
+                                                ),
+                                            )
+                                        }
+                                    }
+                                    if (comics.isNotEmpty()) {
+                                        item(span = { GridItemSpan(maxLineSpan) }, key = "comicsHeader") {
+                                            ComicSectionHeader(stringRes(MR.strings.local_comic_single))
+                                        }
+                                        items(comics, key = { "c${it.remoteId}" }) { comic ->
+                                            ComicGridItem(
+                                                serverId = serverId,
+                                                libraryId = effectiveLibraryId,
+                                                comic = comic,
+                                                baseUrlValue = baseUrl,
+                                                onClick = { openComic(comic) },
+                                                onLongClick = { if (!deleting) pendingDeleteComic = comic },
+                                            )
                                         }
                                     }
                                 }
-                                if (folders.isNotEmpty() && comics.isNotEmpty()) {
-                                    item(span = { GridItemSpan(maxLineSpan) }, key = "sectionDivider") {
-                                        HorizontalDivider(
-                                            Modifier.padding(
-                                                horizontal = MaterialTheme.padding.medium,
-                                                vertical = MaterialTheme.padding.small,
-                                            ),
-                                        )
-                                    }
-                                }
-                                if (comics.isNotEmpty()) {
-                                    item(span = { GridItemSpan(maxLineSpan) }, key = "comicsHeader") {
-                                        ComicSectionHeader(stringRes(MR.strings.local_comic_single))
-                                    }
-                                    items(comics, key = { "c${it.remoteId}" }) { comic ->
-                                        ComicGridItem(
-                                            serverId = serverId,
-                                            libraryId = effectiveLibraryId,
-                                            comic = comic,
-                                            baseUrlValue = baseUrl,
-                                            onClick = { openComic(comic) },
-                                            onLongClick = { if (!deleting) pendingDeleteComic = comic },
-                                        )
-                                    }
-                                }
-                            }
                             }
                         }
                     }
@@ -1391,7 +1504,11 @@ class RemoteFolderScreen(
                         color = MaterialTheme.colorScheme.primary,
                         shape = MaterialTheme.shapes.small,
                     ) {
-                        Text(stringRes(MR.strings.remote_read_badge), modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp), style = MaterialTheme.typography.labelSmall)
+                        Text(
+                            stringRes(MR.strings.remote_read_badge),
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            style = MaterialTheme.typography.labelSmall,
+                        )
                     }
                 }
                 // 长按删除提示角标（不破坏布局的轻量指示）。

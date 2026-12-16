@@ -58,7 +58,7 @@ class NovelToolbarAutoHidePreferenceTest {
             "LaunchedEffect(controlsVisible, interactingWithControls, toolbarSwipeAutoHide)",
         )
         (swipeBlockStart >= 0) shouldBe true
-        val swipeBlock = screenSource.substring(swipeBlockStart).substringBefore("delay(ToolbarAutoHideDelayMs)")
+        val swipeBlock = screenSource.substring(swipeBlockStart).substringBefore("delay(TOOLBAR_AUTO_HIDE_DELAY_MS)")
         swipeBlock shouldContain "!toolbarSwipeAutoHide"
 
         // 延时隐藏的那段 effect：key **不得**包含开关，且必须真的执行隐藏。
@@ -67,7 +67,7 @@ class NovelToolbarAutoHidePreferenceTest {
         val delayStart = screenSource.lastIndexOf(delayKey)
         (delayStart >= 0) shouldBe true
         val delayBlock = screenSource.substring(delayStart).substringBefore("\n    }")
-        delayBlock shouldContain "delay(ToolbarAutoHideDelayMs)"
+        delayBlock shouldContain "delay(TOOLBAR_AUTO_HIDE_DELAY_MS)"
         delayBlock shouldContain "controlsVisible = false"
         delayBlock.contains("toolbarSwipeAutoHide") shouldBe false
     }

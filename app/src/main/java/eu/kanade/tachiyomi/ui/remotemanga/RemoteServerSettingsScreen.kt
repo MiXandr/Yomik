@@ -21,10 +21,10 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -41,24 +41,24 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
+import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.presentation.util.Screen
 import eu.kanade.tachiyomi.data.remotemanga.RemoteConnectionManager
 import eu.kanade.tachiyomi.data.remotemanga.RemoteConnectionState
 import eu.kanade.tachiyomi.data.remotemanga.RemoteIndexDb
 import eu.kanade.tachiyomi.data.remotemanga.RemoteServerConfig
 import eu.kanade.tachiyomi.data.remotemanga.RemoteServerStore
-import eu.kanade.domain.source.service.SourcePreferences
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import tachiyomi.i18n.MR
+import tachiyomi.presentation.core.components.material.AppControlDefaults
 import tachiyomi.presentation.core.components.material.Scaffold
-import tachiyomi.presentation.core.util.collectAsState
 import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
+import tachiyomi.presentation.core.util.collectAsState
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
-import tachiyomi.presentation.core.components.material.AppControlDefaults
 
 /**
  * 「更多」→ 设置 →「电脑漫画服务器设置」。
@@ -94,7 +94,10 @@ object RemoteServerSettingsScreen : Screen() {
                     title = { Text(stringResource(MR.strings.pref_category_remote_server)) },
                     navigationIcon = {
                         IconButton(onClick = { navigator.pop() }) {
-                            Icon(Icons.AutoMirrored.Outlined.ArrowBack, contentDescription = stringResource(MR.strings.action_back))
+                            Icon(
+                                Icons.AutoMirrored.Outlined.ArrowBack,
+                                contentDescription = stringResource(MR.strings.action_back),
+                            )
                         }
                     },
                 )
@@ -249,10 +252,16 @@ object RemoteServerSettingsScreen : Screen() {
                                     }
                                 }
                                 IconButton(onClick = { navigator.push(ServerConfigScreen(server.id)) }) {
-                                    Icon(Icons.Outlined.Edit, contentDescription = stringResource(MR.strings.action_settings))
+                                    Icon(
+                                        Icons.Outlined.Edit,
+                                        contentDescription = stringResource(MR.strings.action_settings),
+                                    )
                                 }
                                 IconButton(onClick = { pendingDelete = server }) {
-                                    Icon(Icons.Outlined.Delete, contentDescription = stringResource(MR.strings.action_delete))
+                                    Icon(
+                                        Icons.Outlined.Delete,
+                                        contentDescription = stringResource(MR.strings.action_delete),
+                                    )
                                 }
                             }
                         }

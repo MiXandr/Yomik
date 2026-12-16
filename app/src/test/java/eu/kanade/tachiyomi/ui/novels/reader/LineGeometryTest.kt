@@ -234,7 +234,13 @@ class LineGeometryTest {
 
     @Test
     fun `overscan window draws two extra lines above and below the viewport`() {
-        val range = LineGeometry.overscanLineRange(first = 10, last = 20, lineCount = 40, linesAbove = 2, linesBelow = 2)
+        val range = LineGeometry.overscanLineRange(
+            first = 10,
+            last = 20,
+            lineCount = 40,
+            linesAbove = 2,
+            linesBelow = 2,
+        )
         assertEquals(8..22, range)
     }
 

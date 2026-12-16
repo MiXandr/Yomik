@@ -1,7 +1,7 @@
 package tachiyomi.data.migration
 
-import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
 
@@ -20,7 +20,7 @@ class DatabaseMigrationsTest {
 
     @Test
     fun `add column statements are recognised with their table and column`() {
-        val match = ADD_COLUMN.find("ALTER TABLE categories ADD COLUMN kind INTEGER NOT NULL DEFAULT 0")
+        val match = addColumn.find("ALTER TABLE categories ADD COLUMN kind INTEGER NOT NULL DEFAULT 0")
         match shouldBe true
         lastTable shouldBe "categories"
         lastColumn shouldBe "kind"
@@ -44,10 +44,10 @@ class DatabaseMigrationsTest {
     fun `non add-column statements are never treated as applied`() {
         // CREATE TABLE IF NOT EXISTS carries its own idempotency, so it must run every time and be
         // delegated to SQLite rather than skipped here.
-        ADD_COLUMN.find("CREATE TABLE IF NOT EXISTS novels_categories(_id INTEGER PRIMARY KEY)") shouldBe false
-        ADD_COLUMN.find("CREATE INDEX IF NOT EXISTS idx ON novels_categories(novel_id)") shouldBe false
-        ADD_COLUMN.find("UPDATE mangas SET score = max(score, 0)") shouldBe false
-        ADD_COLUMN.find("") shouldBe false
+        addColumn.find("CREATE TABLE IF NOT EXISTS novels_categories(_id INTEGER PRIMARY KEY)") shouldBe false
+        addColumn.find("CREATE INDEX IF NOT EXISTS idx ON novels_categories(novel_id)") shouldBe false
+        addColumn.find("UPDATE mangas SET score = max(score, 0)") shouldBe false
+        addColumn.find("") shouldBe false
     }
 
     // --- Repair step shape ----------------------------------------------------------------
@@ -82,7 +82,7 @@ class DatabaseMigrationsTest {
     fun `every repair statement is individually idempotent`() {
         DatabaseMigrations.schema18RepairSteps().forEach { step ->
             step.statements.forEach { sql ->
-                val isAddColumn = ADD_COLUMN.find(sql)
+                val isAddColumn = addColumn.find(sql)
                 val isIfNotExists = sql.contains("IF NOT EXISTS", ignoreCase = true)
                 (isAddColumn || isIfNotExists) shouldBe true
             }
@@ -106,7 +106,7 @@ class DatabaseMigrationsTest {
     private var lastColumn: String? = null
 
     /** Local copy of the recognition rule, so the test does not depend on a private regex. */
-    private val ADD_COLUMN = object {
+    private val addColumn = object {
         private val pattern = Regex(
             """(?is)^ALTER\s+TABLE\s+["'`\[]?(\w+)["'`\]]?\s+ADD\s+COLUMN\s+["'`\[]?(\w+)["'`\]]?""",
         )
@@ -120,7 +120,7 @@ class DatabaseMigrationsTest {
     }
 
     private fun shouldParse(sql: String, table: String, column: String) {
-        ADD_COLUMN.find(sql) shouldBe true
+        addColumn.find(sql) shouldBe true
         lastTable shouldBe table
         lastColumn shouldBe column
     }

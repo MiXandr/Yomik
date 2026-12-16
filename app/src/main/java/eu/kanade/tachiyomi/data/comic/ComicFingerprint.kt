@@ -35,7 +35,13 @@ object ComicFingerprint {
 
     /** App 提取封面时写入目录的封面文件名（可重建缓存，非内容身份一部分，目录指纹排除）。 */
     private val COVER_ART_NAMES = setOf(
-        "cover.jpg", "cover.jpeg", "cover.png", "cover.webp", "cover.gif", "cover.avif", "cover.jxl",
+        "cover.jpg",
+        "cover.jpeg",
+        "cover.png",
+        "cover.webp",
+        "cover.gif",
+        "cover.avif",
+        "cover.jxl",
     )
 
     /** 是否为 App 自产封面文件名（大小写不敏感，仅匹配一级子项）。 */

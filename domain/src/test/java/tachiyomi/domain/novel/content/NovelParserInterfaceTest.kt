@@ -61,7 +61,9 @@ class NovelParserInterfaceTest {
     fun `chapter content reads only its own byte range (large-file guarantee)`() {
         val builder = StringBuilder()
         val chapters = 50
-        repeat(chapters) { i -> builder.append("第${i + 1}章 章节${i + 1}\n").append("这是第${i + 1}章的内容，足够长以模拟真实正文。\n".repeat(30)) }
+        repeat(chapters) { i ->
+            builder.append("第${i + 1}章 章节${i + 1}\n").append("这是第${i + 1}章的内容，足够长以模拟真实正文。\n".repeat(30))
+        }
         val bytes = builder.toString().toByteArray(Charsets.UTF_8)
         val src = InMemoryByteSource(bytes)
         val index = TxtNovelParser.parseChapterIndex(src)

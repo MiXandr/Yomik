@@ -89,12 +89,12 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import tachiyomi.i18n.MR
+import tachiyomi.presentation.core.components.material.AppControlDefaults
 import tachiyomi.presentation.core.components.material.padding
-import tachiyomi.presentation.core.i18n.stringResource as stringRes
 import tachiyomi.presentation.core.util.collectAsState
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
-import tachiyomi.presentation.core.components.material.AppControlDefaults
+import tachiyomi.presentation.core.i18n.stringResource as stringRes
 
 /**
  * 电脑漫画阅读器：支持「单页式」与「条漫（连续纵向）」两种阅读模式。
@@ -182,7 +182,14 @@ class RemoteComicReaderScreen(
                 return@LaunchedEffect
             }
             baseUrl = base
-            val open = api.openComic(base, libraryId, comic.remoteId, token = comicToken, credential = server?.credential ?: RemoteCredential.NONE)
+            val open = api.openComic(
+                base,
+                libraryId,
+                comic.remoteId,
+                token = comicToken,
+                credential =
+                server?.credential ?: RemoteCredential.NONE,
+            )
             if (open.ok) {
                 opened = true
                 prevComicId = open.previousComic
@@ -207,7 +214,21 @@ class RemoteComicReaderScreen(
             saveJob = scope.launch {
                 delay(800)
                 if (uuid.isBlank()) return@launch
-                val line = "u\t$uuid\t${comic.remoteId}\t${comic.hash}\t$pageNumber\t0\t${System.currentTimeMillis()}\t1\t${if (pageNumber >= numPages) 1 else 0}"
+                val completed = if (pageNumber >= numPages) 1 else 0
+                val line = buildString {
+                    append("u\\t")
+                    append(uuid)
+                    append("\\t")
+                    append(comic.remoteId)
+                    append("\\t")
+                    append(comic.hash)
+                    append("\\t")
+                    append(pageNumber)
+                    append("\\t0\\t")
+                    append(System.currentTimeMillis())
+                    append("\\t1\\t")
+                    append(completed)
+                }
                 api.postSync(base, listOf(line), server?.credential ?: RemoteCredential.NONE)
             }
         }
@@ -349,7 +370,16 @@ class RemoteComicReaderScreen(
                                     beyondViewportPageCount = 1, // 预加载相邻页
                                     reverseLayout = resolvedMode == ReadingMode.RIGHT_TO_LEFT,
                                 ) { page ->
-                                    PageView(base, libraryId, comic.remoteId, page, opened, comicToken, server?.credential ?: RemoteCredential.NONE, pageReloadTokens) {
+                                    PageView(
+                                        base,
+                                        libraryId,
+                                        comic.remoteId,
+                                        page,
+                                        opened,
+                                        comicToken,
+                                        server?.credential ?: RemoteCredential.NONE,
+                                        pageReloadTokens,
+                                    ) {
                                         pageReloadTokens[page] = (pageReloadTokens[page] ?: 0) + 1
                                     }
                                 }
@@ -361,7 +391,16 @@ class RemoteComicReaderScreen(
                                     modifier = Modifier.fillMaxSize(),
                                     beyondViewportPageCount = 1,
                                 ) { page ->
-                                    PageView(base, libraryId, comic.remoteId, page, opened, comicToken, server?.credential ?: RemoteCredential.NONE, pageReloadTokens) {
+                                    PageView(
+                                        base,
+                                        libraryId,
+                                        comic.remoteId,
+                                        page,
+                                        opened,
+                                        comicToken,
+                                        server?.credential ?: RemoteCredential.NONE,
+                                        pageReloadTokens,
+                                    ) {
                                         pageReloadTokens[page] = (pageReloadTokens[page] ?: 0) + 1
                                     }
                                 }
@@ -521,7 +560,12 @@ class RemoteComicReaderScreen(
         }
     }
 
-    private fun flip(pagerState: PagerState, forward: Boolean, numPages: Int, scope: kotlinx.coroutines.CoroutineScope) {
+    private fun flip(
+        pagerState: PagerState,
+        forward: Boolean,
+        numPages: Int,
+        scope: kotlinx.coroutines.CoroutineScope,
+    ) {
         val delta = if (forward) 1 else -1
         val target = (pagerState.currentPage + delta).coerceIn(0, (numPages - 1).coerceAtLeast(0))
         if (target != pagerState.currentPage) {
@@ -694,7 +738,16 @@ class RemoteComicReaderScreen(
         if (!opened) return PageLoadState.Loading
         // 412（Loading）表示服务端仍在解压，稍后重试几次；404/424 等硬失败立即判失败。
         for (attempt in 1..MAX_PAGE_ATTEMPTS) {
-            when (val result = api.getPageBytes(baseUrl, libraryId, comicId, page, token = comicToken, credential = credential)) {
+            when (
+                val result = api.getPageBytes(
+                    baseUrl,
+                    libraryId,
+                    comicId,
+                    page,
+                    token = comicToken,
+                    credential = credential,
+                )
+            ) {
                 is eu.kanade.tachiyomi.data.remotemanga.RemotePageResult.Success -> {
                     val decoded = withContext(Dispatchers.IO) {
                         BitmapFactory.decodeByteArray(result.bytes, 0, result.bytes.size)?.asImageBitmap()

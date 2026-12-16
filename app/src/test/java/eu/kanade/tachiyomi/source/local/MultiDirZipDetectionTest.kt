@@ -7,8 +7,8 @@ import io.kotest.matchers.shouldBe
 import mihon.core.archive.ArchiveEntry
 import org.junit.jupiter.api.Test
 import tachiyomi.source.local.detectMultiDirUnits
-import tachiyomi.source.local.isComicPageImageName
 import tachiyomi.source.local.io.archiveContainsSubdir
+import tachiyomi.source.local.isComicPageImageName
 
 /**
  * Phase 3-C-1：单 ZIP 内多顶层目录识别（多目录 ZIP）的纯逻辑测试。

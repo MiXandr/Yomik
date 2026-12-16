@@ -141,7 +141,13 @@ class RemoteIndexDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null,
 
     fun getLibraries(serverId: String): List<LibraryRow> {
         return readableDatabase.query(
-            "libraries", null, "server_id=?", arrayOf(serverId), null, null, "name COLLATE NOCASE",
+            "libraries",
+            null,
+            "server_id=?",
+            arrayOf(serverId),
+            null,
+            null,
+            "name COLLATE NOCASE",
         ).use { c ->
             buildList {
                 while (c.moveToNext()) {
@@ -205,7 +211,9 @@ class RemoteIndexDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null,
     // ---- Folders ----
 
     fun getFolders(serverId: String, libraryId: Int): List<FolderRow> = queryFolders(
-        serverId, libraryId, parentId = null,
+        serverId,
+        libraryId,
+        parentId = null,
     )
 
     /**
@@ -293,9 +301,13 @@ class RemoteIndexDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null,
         // 与服务端 natural sort 一致（数字按数值比较，修复 1,10,2）：SQL 无自然序能力，
         // 因此去掉 ORDER BY，取回后在 Kotlin 侧排序。
         return readableDatabase.query(
-            "comics", null, "server_id=? AND library_id=? AND folder_id=?",
+            "comics",
+            null,
+            "server_id=? AND library_id=? AND folder_id=?",
             arrayOf(serverId, libraryId.toString(), folderId.toString()),
-            null, null, null,
+            null,
+            null,
+            null,
         ).use { c ->
             buildList {
                 while (c.moveToNext()) {
@@ -317,9 +329,13 @@ class RemoteIndexDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null,
 
     fun getComic(serverId: String, libraryId: Int, remoteId: Int): ComicRow? {
         return readableDatabase.query(
-            "comics", null, "server_id=? AND library_id=? AND remote_id=?",
+            "comics",
+            null,
+            "server_id=? AND library_id=? AND remote_id=?",
             arrayOf(serverId, libraryId.toString(), remoteId.toString()),
-            null, null, null,
+            null,
+            null,
+            null,
         ).use { c ->
             if (c.moveToFirst()) {
                 ComicRow(
@@ -353,10 +369,13 @@ class RemoteIndexDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null,
                 for (row in rows) {
                     // 进度合并：本地已记录的更大进度优先（server 进度可能落后于本地阅读）。
                     val existingProgress = db.query(
-                        "comics", arrayOf("current_page", "read"),
+                        "comics",
+                        arrayOf("current_page", "read"),
                         "server_id=? AND library_id=? AND remote_id=?",
                         arrayOf(serverId, libraryId.toString(), row.remoteId.toString()),
-                        null, null, null,
+                        null,
+                        null,
+                        null,
                     ).use { c -> if (c.moveToFirst()) c.getInt(0) else null }
                     val effectiveProgress = if (existingProgress != null && row.currentPage < existingProgress) {
                         existingProgress
@@ -406,7 +425,8 @@ class RemoteIndexDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null,
                 put("read", if (read) 1 else 0)
             }
             writableDatabase.update(
-                "comics", values,
+                "comics",
+                values,
                 "server_id=? AND library_id=? AND remote_id=?",
                 arrayOf(serverId, libraryId.toString(), remoteId.toString()),
             )
@@ -422,7 +442,8 @@ class RemoteIndexDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null,
         synchronized(writeLock) {
             val values = ContentValues().apply { put("num_pages", numPages) }
             writableDatabase.update(
-                "comics", values,
+                "comics",
+                values,
                 "server_id=? AND library_id=? AND remote_id=?",
                 arrayOf(serverId, libraryId.toString(), remoteId.toString()),
             )
@@ -454,8 +475,13 @@ class RemoteIndexDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null,
      */
     fun findComicLibraryUuid(serverId: String, remoteId: Int): LibraryRow? {
         val libraryIds = readableDatabase.query(
-            "comics", arrayOf("library_id"), "server_id=? AND remote_id=?",
-            arrayOf(serverId, remoteId.toString()), null, null, null,
+            "comics",
+            arrayOf("library_id"),
+            "server_id=? AND remote_id=?",
+            arrayOf(serverId, remoteId.toString()),
+            null,
+            null,
+            null,
         ).use { c ->
             buildList { while (c.moveToNext()) add(c.getInt(0)) }.distinct()
         }
@@ -466,7 +492,8 @@ class RemoteIndexDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null,
     }
 
     /** 删除单个子文件夹的本地索引行（服务器删除成功后调用；其下条目由下次同步 NOT IN 清理）。 */
-    fun deleteFolderRow(serverId: String, libraryId: Int, remoteId: Int) {        synchronized(writeLock) {
+    fun deleteFolderRow(serverId: String, libraryId: Int, remoteId: Int) {
+        synchronized(writeLock) {
             writableDatabase.delete(
                 "folders",
                 "server_id=? AND library_id=? AND remote_id=?",

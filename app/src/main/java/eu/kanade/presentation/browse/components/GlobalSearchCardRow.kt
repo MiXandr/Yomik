@@ -68,7 +68,7 @@ private fun MangaItem(
             coverBadgeStart = {
                 InLibraryBadge(enabled = isFavorite)
             },
-            coverAlpha = if (isFavorite) CommonMangaItemDefaults.BrowseFavoriteCoverAlpha else 1f,
+            coverAlpha = if (isFavorite) CommonMangaItemDefaults.BROWSE_FAVORITE_COVER_ALPHA else 1f,
             onClick = onClick,
             onLongClick = onLongClick,
         )

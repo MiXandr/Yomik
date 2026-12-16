@@ -26,8 +26,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import cafe.adriel.voyager.navigator.LocalNavigator
@@ -65,8 +65,8 @@ import tachiyomi.domain.category.model.Category
 import tachiyomi.domain.library.model.LibraryManga
 import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.i18n.MR
-import tachiyomi.presentation.core.components.material.PullRefresh
 import tachiyomi.presentation.core.components.material.LocalBottomNavContentPadding
+import tachiyomi.presentation.core.components.material.PullRefresh
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.EmptyScreen
@@ -180,6 +180,7 @@ fun ComicLibraryPage(
     // （已有条目的章节/详情刷新，与原生一致）。扫描已在跑时 scan() 内部会等待在跑扫描结束
     // 并同步点亮手动指示器，不会重复启动扫描（并发守卫），也不会出现「拉了没反应」。
     val comicScanner = remember { Injekt.get<ComicLibraryScanner>() }
+
     /** 新增内容通知中心（与小说共用同一实例，批次合并展示）。 */
     val comicNotificationCenter = remember { Injekt.get<ScanNotificationCenter>() }
     // refreshing 仅跟随手动刷新（静默自动扫描不点亮 indicator）：进页面自动扫描不再
@@ -371,7 +372,9 @@ fun ComicLibraryPage(
                                                 )
                                             }
                                         } else {
-                                            snackbarHostState.showSnackbar(context.stringResource(MR.strings.no_next_chapter))
+                                            snackbarHostState.showSnackbar(
+                                                context.stringResource(MR.strings.no_next_chapter),
+                                            )
                                         }
                                     }
                                     Unit

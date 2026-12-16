@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.flowOn
 import logcat.LogPriority
 import tachiyomi.core.common.util.system.SensitiveLog
 import tachiyomi.core.common.util.system.logcat
+import tachiyomi.domain.category.interactor.GetHiddenSpaceIds
 import tachiyomi.domain.novel.content.LargeTxtIndex
 import tachiyomi.domain.novel.content.LargeTxtIndexCache
 import tachiyomi.domain.novel.content.NovelContentCache
@@ -25,7 +26,6 @@ import tachiyomi.domain.novel.content.ParsedNovel
 import tachiyomi.domain.novel.content.TextEncodingDetector
 import tachiyomi.domain.novel.content.TxtNovelParser
 import tachiyomi.domain.novel.content.TxtParagraphs
-import tachiyomi.domain.category.interactor.GetHiddenSpaceIds
 import tachiyomi.domain.novel.model.Novel
 import tachiyomi.domain.novel.model.NovelFormat
 import tachiyomi.domain.novel.model.NovelType
@@ -508,7 +508,9 @@ class NovelSearchEngine(
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
-                logcat(LogPriority.WARN, e) { "NovelSearch: cannot index ${novel.title} (${SensitiveLog.path(novel.relativePath)})" }
+                logcat(LogPriority.WARN, e) {
+                    "NovelSearch: cannot index ${novel.title} (${SensitiveLog.path(novel.relativePath)})"
+                }
                 null
             }
             if (plan == null || plan.chapters.isEmpty()) {

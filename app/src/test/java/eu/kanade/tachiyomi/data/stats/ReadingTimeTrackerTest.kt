@@ -2,7 +2,6 @@ package eu.kanade.tachiyomi.data.stats
 
 import eu.kanade.tachiyomi.data.stats.ReadingTimeTrackerTest.FakeBaselineRepository
 import eu.kanade.tachiyomi.data.stats.ReadingTimeTrackerTest.FakeSessionRepository
-import tachiyomi.source.local.LocalSource
 import eu.kanade.tachiyomi.source.remote.RemoteMangaSource
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.flow.Flow
@@ -18,6 +17,7 @@ import tachiyomi.domain.stats.model.ReadingSessionRecord
 import tachiyomi.domain.stats.repository.ReadingBaselineRepository
 import tachiyomi.domain.stats.repository.ReadingSessionRepository
 import tachiyomi.domain.stats.service.ReadingSessionSplitter
+import tachiyomi.source.local.LocalSource
 import java.util.concurrent.ConcurrentLinkedQueue
 import java.util.concurrent.atomic.AtomicInteger
 
@@ -393,7 +393,12 @@ class ReadingTimeTrackerTest {
     fun `pc remote comic completions never leak into a following local interval`() {
         val tracker = tracker()
         // Excluded source: completion is ignored because no interval is open.
-        tracker.onReaderEntered(ReadingModule.COMIC, entryId = 900L, chapterId = 9_000L, sourceId = RemoteMangaSource.ID)
+        tracker.onReaderEntered(
+            ReadingModule.COMIC,
+            entryId = 900L,
+            chapterId = 9_000L,
+            sourceId = RemoteMangaSource.ID,
+        )
         tracker.onChapterCompleted()
 
         // Switching straight to a local comic must not inherit that completion.
@@ -442,7 +447,12 @@ class ReadingTimeTrackerTest {
         fakeNow += 20_000L
 
         // Opening a PC comic without an intervening onReaderLeft must not lose the local reading.
-        tracker.onReaderEntered(ReadingModule.COMIC, entryId = 900L, chapterId = 9_000L, sourceId = RemoteMangaSource.ID)
+        tracker.onReaderEntered(
+            ReadingModule.COMIC,
+            entryId = 900L,
+            chapterId = 9_000L,
+            sourceId = RemoteMangaSource.ID,
+        )
         fakeNow += 20_000L
         tracker.onReaderLeft()
 
@@ -512,7 +522,10 @@ class ReadingTimeTrackerTest {
     @Test
     fun `an empty hidden space still captures with an empty exclusion`() {
         var invoked = 0
-        tracker(hiddenNovelIds = { invoked++; emptySet() })
+        tracker(hiddenNovelIds = {
+            invoked++
+            emptySet()
+        })
         baselines.awaitCalls(minimum = 1)
 
         invoked shouldBe 1

@@ -30,34 +30,27 @@ internal object NeutralDarkColorScheme {
     val NeutralSecondary = Color(0xFFB3B3B3)
     val NeutralTertiary = Color(0xFF999999)
 
+    private val palette = NeutralPalette(
+        page = Page,
+        lowest = Lowest,
+        low = Low,
+        container = Container,
+        card = Card,
+        control = Control,
+        selected = Selected,
+        primaryText = PrimaryText,
+        secondaryText = SecondaryText,
+        outline = Outline,
+        divider = Divider,
+        surfaceTint = PrimaryText,
+        inverseSurface = PrimaryText,
+        inverseOnSurface = Card,
+        bright = SurfaceBright,
+        dim = Page,
+    )
+
     fun apply(scheme: ColorScheme, monochromeAccents: Boolean): ColorScheme {
-        val foundation = scheme.copy(
-            background = Page,
-            onBackground = PrimaryText,
-            surface = Page,
-            onSurface = PrimaryText,
-            surfaceVariant = Low,
-            onSurfaceVariant = SecondaryText,
-            surfaceTint = PrimaryText,
-            inverseSurface = PrimaryText,
-            inverseOnSurface = Card,
-            outline = Outline,
-            outlineVariant = Divider,
-            surfaceDim = Page,
-            surfaceBright = SurfaceBright,
-            surfaceContainerLowest = Lowest,
-            surfaceContainerLow = Low,
-            surfaceContainer = Container,
-            surfaceContainerHigh = Card,
-            surfaceContainerHighest = Control,
-            // Selection tonal role belongs to the neutral control layer, not to an accent hue.
-            primaryContainer = Selected,
-            onPrimaryContainer = PrimaryText,
-            secondaryContainer = Selected,
-            onSecondaryContainer = PrimaryText,
-            tertiaryContainer = Selected,
-            onTertiaryContainer = PrimaryText,
-        )
+        val foundation = scheme.withNeutralFoundation(palette)
         if (!monochromeAccents) return foundation
         return foundation.copy(
             primary = PrimaryText,

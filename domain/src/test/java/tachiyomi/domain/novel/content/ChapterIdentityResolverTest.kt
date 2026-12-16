@@ -282,8 +282,10 @@ class ChapterIdentityResolverTest {
         ChapterIdentityResolver.normalizeTitle("  Chapter   One  ") shouldBe "chapter one"
         ChapterIdentityResolver.normalizeTitle("第一章") shouldBe "第一章"
         // 不同标题不能被合并。
-        (ChapterIdentityResolver.normalizeTitle("第一章 开始") ==
-            ChapterIdentityResolver.normalizeTitle("第一章 结束")) shouldBe false
+        (
+            ChapterIdentityResolver.normalizeTitle("第一章 开始") ==
+                ChapterIdentityResolver.normalizeTitle("第一章 结束")
+            ) shouldBe false
     }
 
     @Test

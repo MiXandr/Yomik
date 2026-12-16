@@ -35,7 +35,10 @@ data class NovelSelection(
      * 后续所有"按行取矩形"的循环都会拿到空区间，表现为"手柄拖过去但没有高亮"。
      */
     fun normalized(): NovelSelection = if (NovelSelectionMath.compare(
-            startSegment, startOffset, endSegment, endOffset,
+            startSegment,
+            startOffset,
+            endSegment,
+            endOffset,
         ) <= 0
     ) {
         this
@@ -106,19 +109,6 @@ object NovelSelectionMath {
         return minOf(a, b) until maxOf(a, b)
     }
 
-    /**
-     * 从 ICU 分词边界里取出**包含 [offset]** 的那个词。
-     *
-     * @param boundaries 升序的词边界（首元素 0，末元素 `text.length`）。
-     *   空数组时退化为"单字"。
-     * @return 闭开区间；越界时返回空区间。
-     *
-     * 语义细节：
-     *  - 光标落在词的**右边界**上（`offset == wordEnd`）时仍属于这个词 ——
-     *    用户点在一个字的右半部分时 `getOffsetForHorizontal` 常常返回下一个偏移，
-     *    若不做这个回退，点"汉字"的右半边会选中后面的空白；
-     *  - 空白/标点构成的"词"没有意义，调用方应回退到单字（见 [isMeaningfulWord]）。
-     */
     /**
      * 从 ICU 分词边界里取出**包含第 [offset] 个字符**的那个词。
      *

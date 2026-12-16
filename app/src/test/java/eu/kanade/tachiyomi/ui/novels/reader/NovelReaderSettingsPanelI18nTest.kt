@@ -107,8 +107,10 @@ class NovelReaderSettingsPanelI18nTest {
     fun `the panel no longer references the old hardcoded option labels`() {
         // 逐条对应审计报告里点名的行（字体/对齐/缩进/字间距/自动翻页/自动滚动/护眼/纯黑）。
         val code = codeWithoutComments(resolvePanel().readText())
-        listOf("字体", "对齐", "左对齐", "两端对齐", "居中", "首行缩进", "字间距",
-            "自动翻页", "自动滚动", "间隔", "速度", "护眼", "纯黑", "默认", "衬线", "等宽", "无衬线")
+        listOf(
+            "字体", "对齐", "左对齐", "两端对齐", "居中", "首行缩进", "字间距",
+            "自动翻页", "自动滚动", "间隔", "速度", "护眼", "纯黑", "默认", "衬线", "等宽", "无衬线",
+        )
             .forEach { literal ->
                 code.contains("\"$literal") shouldBe false
             }

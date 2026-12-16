@@ -90,7 +90,7 @@ fun DeleteLibraryMangaDialog(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     // 选项 A：移出书架 —— **强调色**（深色实底）。
                     // 用户 2026-11-13 指定：移出书架要强调，删除文件要弱化
-                    //（移出书架是可逆、安全的主路径；必须逐级确认的删文件反而应退居其次）。
+                    // （移出书架是可逆、安全的主路径；必须逐级确认的删文件反而应退居其次）。
                     OutlinedChoiceButton(
                         text = stringResource(MR.strings.remove_from_shelf),
                         emphasis = ActionEmphasis.DARK,
@@ -354,4 +354,3 @@ internal fun actionEmphasisColors(
         ActionEmphasis.LIGHT -> lighter
     }
 }
-

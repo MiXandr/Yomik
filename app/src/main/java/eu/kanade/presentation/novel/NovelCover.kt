@@ -36,10 +36,10 @@ import com.hippo.unifile.UniFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import tachiyomi.domain.novel.model.Novel
 import java.io.File
 import java.io.FileInputStream
 import java.io.InputStream
-import tachiyomi.domain.novel.model.Novel
 
 /**
  * Renders a novel cover from a `cover.*` file inside a directory novel or from the extracted EPUB
@@ -334,6 +334,7 @@ private const val THUMB_REQ_H = 384
 
 /** 封面位图缓存最少保留张数（低于此不裁剪，避免小书架频繁失效）。 */
 private const val COVER_BITMAP_CACHE_MIN = 16
+
 /** 封面位图内存预算（16MB ≈ 42 张 256×384 ARGB_8888）。 */
 private const val COVER_BITMAP_BUDGET_BYTES = 16 * 1024 * 1024
 

@@ -78,8 +78,8 @@ import eu.kanade.tachiyomi.util.system.openInBrowser
 import kotlinx.coroutines.launch
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.ScrollbarLazyColumn
-import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.components.material.AppControlDefaults
+import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.EmptyScreen
@@ -186,10 +186,10 @@ fun TrackerSearch(
                         Text(text = stringResource(MR.strings.action_track))
                     }
                     if (supportsPrivateTracking) {
-                            Button(
-                                onClick = { onConfirmSelection(true) },
-                                elevation = ButtonDefaults.elevatedButtonElevation(),
-                                colors = AppControlDefaults.buttonColors(),
+                        Button(
+                            onClick = { onConfirmSelection(true) },
+                            elevation = ButtonDefaults.elevatedButtonElevation(),
+                            colors = AppControlDefaults.buttonColors(),
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.VisibilityOff,

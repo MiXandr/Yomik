@@ -274,8 +274,6 @@ class NotificationReceiver : BroadcastReceiver() {
         private const val EXTRA_CHAPTER_ID = "$ID.$NAME.EXTRA_CHAPTER_ID"
         private const val EXTRA_CHAPTER_URL = "$ID.$NAME.EXTRA_CHAPTER_URL"
 
-        
-
         /**
          * Returns [PendingIntent] that starts a service which dismissed the notification
          *
@@ -397,8 +395,6 @@ class NotificationReceiver : BroadcastReceiver() {
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
             )
         }
-
-        
 
         /**
          * Returns [PendingIntent] that starts a service which stops the library update

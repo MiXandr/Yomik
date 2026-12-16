@@ -13,7 +13,8 @@ class LargeTxtIndexCache(
     private data class Key(val path: String, val size: Long, val lastModified: Long, val version: Int)
 
     private val map = object : LinkedHashMap<Key, LargeTxtIndex>(16, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Key, LargeTxtIndex>?): Boolean = size > maxEntries
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Key, LargeTxtIndex>?): Boolean =
+            size > maxEntries
     }
 
     @Synchronized

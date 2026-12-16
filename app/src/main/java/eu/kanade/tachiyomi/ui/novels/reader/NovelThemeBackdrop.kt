@@ -166,4 +166,3 @@ fun novelThemeColors(
     NovelReaderTheme.TEXTURE ->
         NovelThemeBackdrop.FALLBACK_BACKGROUND to NovelThemeBackdrop.TEXT_COLOR
 }
-

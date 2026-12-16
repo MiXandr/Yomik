@@ -1,9 +1,9 @@
 package eu.kanade.tachiyomi.data.stats
 
-import tachiyomi.source.local.LocalSource
 import eu.kanade.tachiyomi.source.remote.RemoteMangaSource
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
+import tachiyomi.source.local.LocalSource
 
 /**
  * 阅读统计来源口径测试。

@@ -20,8 +20,8 @@ import android.view.MotionEvent
 import android.view.VelocityTracker
 import android.view.View
 import android.view.View.IMPORTANT_FOR_ACCESSIBILITY_YES
-import android.view.accessibility.AccessibilityEvent
 import android.view.ViewConfiguration
+import android.view.accessibility.AccessibilityEvent
 import android.widget.OverScroller
 import androidx.core.view.ViewCompat
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
@@ -233,28 +233,28 @@ class HrBlock {
 // at its element's layout-box edge (0.06-0.14 F below), and all the air opens AFTER the rule.
 
 /** Size of the kicker row relative to the body font (refs: 1.17-1.24). */
-private const val TitleKickerSizeEm = 1.20f
+private const val TITLE_KICKER_SIZE_EM = 1.20f
 
 /** Main title size relative to the body font. Both refs measure 1.56 F by advance. */
-private const val TitleMainSizeEm = 1.56f
+private const val TITLE_MAIN_SIZE_EM = 1.56f
 
 /** Size of the Latin subtitle relative to the body font (refs: ~1.30 by cap-height). */
-private const val TitleSubtitleSizeEm = 1.30f
+private const val TITLE_SUBTITLE_SIZE_EM = 1.30f
 
 /** Kicker is a quiet label: fg at 0.72 alpha (visibly dimmer than the main title in both refs). */
-private const val TitleKickerAlpha = 0.72f
+private const val TITLE_KICKER_ALPHA = 0.72f
 
 /** Subtitle is quieter still. */
-private const val TitleSubtitleAlpha = 0.58f
+private const val TITLE_SUBTITLE_ALPHA = 0.58f
 
 /** Wide tracking on the kicker (0.18 em). */
-private const val TitleKickerTrackingEm = 0.18f
+private const val TITLE_KICKER_TRACKING_EM = 0.18f
 
 /** Wider tracking on the Latin subtitle (0.22 em), per the reference's airy transliteration. */
-private const val TitleSubtitleTrackingEm = 0.22f
+private const val TITLE_SUBTITLE_TRACKING_EM = 0.22f
 
 /** Gap from the top of the content area to the kicker (1.60 F). */
-private const val TitleStartGapEm = 1.60f
+private const val TITLE_START_GAP_EM = 1.60f
 
 /**
  * Vertical rhythm, now carrying the separation that the hairlines used to provide.
@@ -265,16 +265,16 @@ private const val TitleStartGapEm = 1.60f
  * whitespace gap (and slightly reduced, because contiguous white space reads larger than the same
  * distance split by a line). The values stay proportional to the body font F.
  */
-private const val TitleKickerToMainGapEm = 2.10f
+private const val TITLE_KICKER_TO_MAIN_GAP_EM = 2.10f
 
 /** Main title to subtitle (0.0 when the subtitle is absent — see the build code). */
-private const val TitleMainToSubtitleGapEm = 1.30f
+private const val TITLE_MAIN_TO_SUBTITLE_GAP_EM = 1.30f
 
 /** Last title row into the body **when a subtitle exists**. */
-private const val TitleSubtitleToBodyGapEm = 2.90f
+private const val TITLE_SUBTITLE_TO_BODY_GAP_EM = 2.90f
 
 /** Last title row into the body **when the title has no subtitle** (compensates the missing row). */
-private const val TitleMainToBodyGapEm = 3.30f
+private const val TITLE_MAIN_TO_BODY_GAP_EM = 3.30f
 
 /**
  * How many leading heading blocks are considered part of the chapter head (marker + title +
@@ -289,7 +289,7 @@ private const val MAX_LEADING_HEADINGS = 3
  * so the row shrinks instead of wrapping. 0.72 F is the floor: below that the subtitle would stop
  * being subordinate-but-legible and start competing with the body text for attention.
  */
-private const val TitleMinShrinkEm = 0.72f
+private const val TITLE_MIN_SHRINK_EM = 0.72f
 
 /**
  * A laid-out chapter title block: kicker / main title / Latin subtitle, separated purely by
@@ -658,6 +658,7 @@ class ChapterDoc {
         val job = buildJob ?: return true
         if (buildComplete) return true
         val startedAt = System.nanoTime()
+
         // 每排完一个块检查一次预算：单块排版 ≤ 一两毫秒，这个粒度足以把误差控制在预算附近。
         fun budgetLeft(): Boolean = budgetNanos == Long.MAX_VALUE ||
             System.nanoTime() - startedAt < budgetNanos
@@ -1073,7 +1074,7 @@ class ChapterDoc {
      * into the body), so the area always reads as a closed system rather than an unfinished header.
      *
      * [topInsetPx] is the **minimum** band above the first row: the block takes whichever is larger,
-     * the design gap ([TitleStartGapEm]) or the space the chapter-pull indicator needs (see
+     * the design gap ([TITLE_START_GAP_EM]) or the space the chapter-pull indicator needs (see
      * [ChapterPullIndicatorGeometry.titleTopInsetPx]). The title block therefore grows with the
      * reader's font size and with the indicator's real extent instead of relying on one fixed
      * offset that happened to look right in one screenshot — which is exactly what used to make the
@@ -1094,7 +1095,7 @@ class ChapterDoc {
         title.docY = 0
         // Design gap (proportional to the body font) vs. the band the pull indicator actually
         // occupies. The larger wins; nothing is ever clipped, shrunk or hidden.
-        val designTopGapPx = (basePaint.textSize * TitleStartGapEm).roundToInt()
+        val designTopGapPx = (basePaint.textSize * TITLE_START_GAP_EM).roundToInt()
         var y = maxOf(designTopGapPx, topInsetPx)
 
         // Hairlines removed by user request: no rule geometry is derived any more, and `title.rules`
@@ -1111,7 +1112,8 @@ class ChapterDoc {
         ) {
             val paint = TextPaint(basePaint)
             paint.textSize = basePaint.textSize * sizeEm
-            paint.typeface = Typeface.create(basePaint.typeface ?: Typeface.DEFAULT, if (bold) Typeface.BOLD else Typeface.NORMAL)
+            paint.typeface =
+                Typeface.create(basePaint.typeface ?: Typeface.DEFAULT, if (bold) Typeface.BOLD else Typeface.NORMAL)
             paint.color = colorArgB
             paint.letterSpacing = letterSpacingEm
             if (fitToOneLine) {
@@ -1120,7 +1122,9 @@ class ChapterDoc {
                 // never does it; the floor keeps it legible rather than microscopic.
                 val limit = contentWidth.coerceAtLeast(1).toFloat()
                 var guard = 0
-                while (paint.measureText(text) > limit && paint.textSize > basePaint.textSize * TitleMinShrinkEm && guard++ < 32) {
+                while (paint.measureText(text) > limit && paint.textSize > basePaint.textSize * TITLE_MIN_SHRINK_EM &&
+                    guard++ < 32
+                ) {
                     paint.textSize *= 0.96f
                 }
             }
@@ -1146,30 +1150,36 @@ class ChapterDoc {
 
         val kicker = parts.kicker
         if (kicker != null) {
-            addRow(kicker, TitleKickerSizeEm, bold = false, alphaColor(foreground, TitleKickerAlpha), TitleKickerTrackingEm)
-            y += (basePaint.textSize * TitleKickerToMainGapEm).roundToInt()
+            addRow(
+                kicker,
+                TITLE_KICKER_SIZE_EM,
+                bold = false,
+                alphaColor(foreground, TITLE_KICKER_ALPHA),
+                TITLE_KICKER_TRACKING_EM,
+            )
+            y += (basePaint.textSize * TITLE_KICKER_TO_MAIN_GAP_EM).roundToInt()
         }
         val hasSubtitle = !parts.subtitle.isNullOrBlank()
         if (parts.main.isNotBlank()) {
-            addRow(parts.main, TitleMainSizeEm, bold = true, foreground, 0f)
+            addRow(parts.main, TITLE_MAIN_SIZE_EM, bold = true, foreground, 0f)
             // No rules any more: the gap to whatever follows carries the separation. A title with a
             // subtitle keeps a tighter gap to it; a subtitle-less title opens straight into the body
             // with a slightly LARGER gap, so it still reads as a finished block rather than a header
             // that is missing something.
-            y += (basePaint.textSize * if (hasSubtitle) TitleMainToSubtitleGapEm else TitleMainToBodyGapEm)
+            y += (basePaint.textSize * if (hasSubtitle) TITLE_MAIN_TO_SUBTITLE_GAP_EM else TITLE_MAIN_TO_BODY_GAP_EM)
                 .roundToInt()
         }
         val subtitle = parts.subtitle
         if (subtitle != null) {
             addRow(
                 subtitle,
-                TitleSubtitleSizeEm,
+                TITLE_SUBTITLE_SIZE_EM,
                 bold = false,
-                alphaColor(foreground, TitleSubtitleAlpha),
-                TitleSubtitleTrackingEm,
+                alphaColor(foreground, TITLE_SUBTITLE_ALPHA),
+                TITLE_SUBTITLE_TRACKING_EM,
                 fitToOneLine = true,
             )
-            y += (basePaint.textSize * TitleSubtitleToBodyGapEm).roundToInt()
+            y += (basePaint.textSize * TITLE_SUBTITLE_TO_BODY_GAP_EM).roundToInt()
         }
         title.height = y
     }
@@ -1373,6 +1383,7 @@ class NovelPagedView(
     private var bottomPad: Int = 0
     private var lineSpacingMult: Float = 1f
     private var paragraphSpacingPx: Int = 0
+
     /** Letter spacing in em; applied to [paint] so layout and drawing agree. */
     private var letterSpacingEm: Float = 0f
 
@@ -1399,6 +1410,7 @@ class NovelPagedView(
      */
     private var safeLineSpacingFloor: Float = 1f
     private var safeFloorKey: Pair<Float, Typeface?>? = null
+
     /** 正文自然行框高度（px，行距倍数 = 1），由 [refreshSafeLineSpacingFloor] 的真实排版探针给出。 */
     private var naturalBodyLineBoxPx: Float = 0f
 
@@ -1668,7 +1680,7 @@ class NovelPagedView(
         /** Visible blocks for the current scroll/typo state, recomputed only when the page moves. */
         fun currentNodes(): List<NovelAccessibilityBlocks.Node> {
             val doc = activeDoc() ?: return emptyList()
-            val key = "${activeIndex}:${scrollOffset()}:${doc.contentHeight}:${doc.segments.size}:${width}x$height"
+            val key = "$activeIndex:${scrollOffset()}:${doc.contentHeight}:${doc.segments.size}:${width}x$height"
             if (key == cachedKey) return cachedNodes
             val scrolled = scrollOffset()
             val blocks = buildList {
@@ -1992,16 +2004,6 @@ class NovelPagedView(
         if (!d.buildComplete) kickLayoutPump()
     }
 
-    /**
-     * The document for [index], rebuilt on demand when it was invalidated by a typography change.
-     *
-     * `staleDocs` holds the chapters whose layout predates the current 行距 / 段间距 / 字号 settings
-     * (only the on-screen chapter is rebuilt eagerly — see [setContent]). Building it here means
-     * every consumer — drawing, scrolling, the chapter-pull gesture — transparently gets the fresh
-     * layout, so a stale document can never be committed or drawn.
-     *
-     * Returns null when the spec for [index] is not known yet (neighbour preload lag).
-     */
     /**
      * The document for [index], rebuilt on demand when it was invalidated by a typography change.
      *
@@ -2658,7 +2660,11 @@ class NovelPagedView(
                 val sIsText = s.blocks.firstOrNull() is ChapterSpec.BlockSpec.Text
                 val sHasBlocks = s.blocks.isNotEmpty()
                 if (!doc.relayoutVertically(
-                        paraGap, headingSpacing, geomMult, startSpacer, endSpacer,
+                        paraGap,
+                        headingSpacing,
+                        geomMult,
+                        startSpacer,
+                        endSpacer,
                         firstBlockIsText = sIsText,
                         hasBlocks = sHasBlocks,
                     )
@@ -3162,7 +3168,11 @@ class NovelPagedView(
                     (viewTop - row.docY + vh).coerceAtMost(layout.height - 1).coerceAtLeast(0),
                 )
                 val lines = LineGeometry.overscanLineRange(
-                    first, last, layout.lineCount, PRERENDER_BUFFER_LINES_UP, PRERENDER_BUFFER_LINES,
+                    first,
+                    last,
+                    layout.lineCount,
+                    PRERENDER_BUFFER_LINES_UP,
+                    PRERENDER_BUFFER_LINES,
                 )
                 if (lines.isEmpty()) continue
                 canvas.save()
@@ -3202,16 +3212,24 @@ class NovelPagedView(
             val mult = seg.lineSpacingMult
             // 视口映射到"自然坐标"（换算口径见 LineGeometry，与布局/命中测试共用同一套）。
             val natTop = LineGeometry.naturalFromScaled(
-                (viewTop - seg.docY).toFloat(), mult, natural.naturalHeight,
+                (viewTop - seg.docY).toFloat(),
+                mult,
+                natural.naturalHeight,
             )
             val natBottom = LineGeometry.naturalFromScaled(
-                (viewTop - seg.docY + vh).toFloat(), mult, natural.naturalHeight,
+                (viewTop - seg.docY + vh).toFloat(),
+                mult,
+                natural.naturalHeight,
             )
             val first = layout.getLineForVertical(natTop)
             val last = layout.getLineForVertical(natBottom)
             // 真实 overscan：视口上下各多画约 2 行（用真实行数，而不是估算像素）。
             val lines = LineGeometry.overscanLineRange(
-                first, last, layout.lineCount, PRERENDER_BUFFER_LINES_UP, PRERENDER_BUFFER_LINES,
+                first,
+                last,
+                layout.lineCount,
+                PRERENDER_BUFFER_LINES_UP,
+                PRERENDER_BUFFER_LINES,
             )
             if (lines.isEmpty()) continue
             canvas.save()
@@ -3375,7 +3393,7 @@ class NovelPagedView(
             canvas.drawCircle(
                 cx,
                 cy,
-                indicatorRadius + indicatorStroke * ChapterPullIndicatorGeometry.ArmedHaloStrokeFactor,
+                indicatorRadius + indicatorStroke * ChapterPullIndicatorGeometry.ARMED_HALO_STROKE_FACTOR,
                 gestureRingPaint,
             )
         }
@@ -3906,7 +3924,9 @@ class NovelPagedView(
             val layout = natural.layout
             val leftEdge = hPad + seg.indentLeftPx
             val natY = LineGeometry.naturalFromScaled(
-                (y - screenY), seg.lineSpacingMult, natural.naturalHeight,
+                (y - screenY),
+                seg.lineSpacingMult,
+                natural.naturalHeight,
             )
             val line = layout.getLineForVertical(natY)
             val lineLeft = layout.getLineLeft(line)
@@ -4303,7 +4323,14 @@ class NovelPagedView(
             // 拖到文字之外（章首/章末/图片区）：夹到最近的可选边界，而不是让选择"断开"。
             val d = activeDoc() ?: return
             val beyondTop = y < topPad
-            val seg = if (beyondTop) d.segments.firstOrNull { it.natural != null } else d.segments.lastOrNull { it.natural != null }
+            val seg = if (beyondTop) {
+                d.segments.firstOrNull { it.natural != null }
+            } else {
+                d.segments.lastOrNull {
+                    it.natural !=
+                        null
+                }
+            }
             val segIndex = if (seg == null) return else d.segments.indexOf(seg)
             val offset = if (beyondTop) 0 else (seg.natural?.layout?.text?.length ?: 0)
             selection = when (handle) {
@@ -4326,7 +4353,6 @@ class NovelPagedView(
         invalidate()
     }
 
-
     private fun linkAt(x: Float, y: Float): String? {
         val d = activeDoc() ?: return null
         val vh = viewportHeight()
@@ -4343,7 +4369,9 @@ class NovelPagedView(
             val leftEdge = hPad + seg.indentLeftPx
             // 点击位置映射回"自然坐标"（屏幕 Y 是乘过行距倍数的）。
             val natY = LineGeometry.naturalFromScaled(
-                (y - screenY), seg.lineSpacingMult, natural.naturalHeight,
+                (y - screenY),
+                seg.lineSpacingMult,
+                natural.naturalHeight,
             )
             val line = layout.getLineForVertical(natY)
             val lineStart = layout.getLineStart(line)
@@ -4397,7 +4425,10 @@ class NovelPagedView(
                 stopFling()
                 return
             }
-            val d = activeDoc() ?: run { stopFling(); return }
+            val d = activeDoc() ?: run {
+                stopFling()
+                return
+            }
             val y = scroller.currY.coerceIn(d.minScroll, d.maxScroll)
             if (y == scrollOffset() && scroller.isFinished) {
                 stopFling()

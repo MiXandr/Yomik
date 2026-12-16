@@ -1,8 +1,8 @@
 package eu.kanade.tachiyomi.data.library
 
+import eu.kanade.tachiyomi.data.library.Presence
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
-import eu.kanade.tachiyomi.data.library.Presence
 
 /**
  * P1-4 回归测试：**"找不到文件"绝不等于"删除成功"**。

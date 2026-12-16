@@ -190,10 +190,16 @@ class NaturalOrderParityTest {
     fun `novel directory chapter ordering snapshot`() {
         // 小说目录序由 C 决定（NovelLibraryScanner.collectChapters 按 relativePath 排）。
         val chapters = listOf(
-            "book/第十章.txt", "book/第二章.txt", "book/第一章.txt", "book/第十一章.txt",
+            "book/第十章.txt",
+            "book/第二章.txt",
+            "book/第一章.txt",
+            "book/第十一章.txt",
         )
         order(::c, chapters) shouldBe listOf(
-            "book/第一章.txt", "book/第二章.txt", "book/第十章.txt", "book/第十一章.txt",
+            "book/第一章.txt",
+            "book/第二章.txt",
+            "book/第十章.txt",
+            "book/第十一章.txt",
         )
     }
 }

@@ -51,7 +51,7 @@ object CommonMangaItemDefaults {
     val GridVerticalSpacer = 4.dp
 
     @Suppress("ConstPropertyName")
-    const val BrowseFavoriteCoverAlpha = 0.34f
+    const val BROWSE_FAVORITE_COVER_ALPHA = 0.34f
 }
 
 private val ContinueReadingButtonSizeSmall = 28.dp

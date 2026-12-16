@@ -63,7 +63,7 @@ class OAuthStateGuardTest {
 
         // 拿 A 的 state 去解 B 必须失败
         g.consume("bangumi", anilist) shouldBe false
-        // 且 B 的合法 state 仍然可用（失败不应误伤另一位 tracker）… 
+        // 且 B 的合法 state 仍然可用（失败不应误伤另一位 tracker）…
         // 注意：consume 是无条件删除，所以上一步已经把 bangumi 的记录删了。
         // 这是刻意的安全取舍：宁可让用户重新登录，也不留下可重放的记录。
         g.consume("bangumi", bangumi) shouldBe false

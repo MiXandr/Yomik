@@ -24,7 +24,6 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items as gridItems
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -93,6 +92,7 @@ import tachiyomi.presentation.core.util.shouldExpandFAB
 import tachiyomi.source.local.isLocal
 import java.io.File
 import kotlin.time.Instant
+import androidx.compose.foundation.lazy.grid.items as gridItems
 
 @Composable
 fun MangaScreen(
@@ -386,7 +386,11 @@ private fun MangaScreenSmallImpl(
                                     enabled = !isAnySelected,
                                     chapterCount = chapters.size,
                                     missingChapterCount = missingChapterCount,
-                                    onClick = if (state.manga.isLocal()) onFlipChapterSortDirection else onFilterClicked,
+                                    onClick = if (state.manga.isLocal()) {
+                                        onFlipChapterSortDirection
+                                    } else {
+                                        onFilterClicked
+                                    },
                                 )
                             }
                         }
@@ -773,7 +777,11 @@ fun MangaScreenLargeImpl(
                                     chapterCount = chapters.size,
                                     missingChapterCount = missingChapterCount,
                                     // 本地漫画：点击「共 X 章」直接切换排序方向；网络漫画仍打开章节设置对话框
-                                    onClick = if (state.manga.isLocal()) onFlipChapterSortDirection else onFilterButtonClicked,
+                                    onClick = if (state.manga.isLocal()) {
+                                        onFlipChapterSortDirection
+                                    } else {
+                                        onFilterButtonClicked
+                                    },
                                 )
                             }
 
@@ -884,7 +892,9 @@ private fun LazyListScope.sharedChapterItems(
                     },
                     // 本地漫画不显示网络漫画的「更新时间」表头
                     date = if (isLocal) null else relativeDateText(item.chapter.dateUpload),
-                    readProgress = if (isLocal) localReadProgress else {
+                    readProgress = if (isLocal) {
+                        localReadProgress
+                    } else {
                         item.chapter.lastPageRead
                             .takeIf { !item.chapter.read && it > 0L }
                             ?.let {

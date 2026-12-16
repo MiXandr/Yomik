@@ -2,13 +2,9 @@ package eu.kanade.tachiyomi.ui.novels.reader
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
-import androidx.compose.runtime.getValue
-import androidx.compose.ui.draw.rotate
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
-import androidx.compose.runtime.remember
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -23,8 +19,12 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -146,7 +146,7 @@ fun NovelTocRow(
         } else {
             // 叶子行占位与父节点行的箭头按钮同尺寸（32dp 见方）：只给宽度会让叶子行
             // 的高度只由文本决定，而父节点行被 32dp 图标按钮撑高，导致两类行高不一致
-            //（用户看到"可展开条目与不可展开条目上下高度不一样"）。固定 32dp 高度后
+            // （用户看到"可展开条目与不可展开条目上下高度不一样"）。固定 32dp 高度后
             // 两行高度一致（由统一的行内元素尺寸决定），文字基线也因此对齐。
             Spacer(Modifier.size(32.dp))
         }

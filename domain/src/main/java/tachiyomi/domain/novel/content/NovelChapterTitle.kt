@@ -268,10 +268,12 @@ object NovelChapterTitles {
         if (a.isEmpty()) return false
         // `第一章 元老 Old Head` is the parsed title; a head line may stop before the subtitle.
         val parts = split(title)
-        val withoutSubtitle = compact(buildString {
-            parts.kicker?.let { append(it) }
-            append(parts.main)
-        })
+        val withoutSubtitle = compact(
+            buildString {
+                parts.kicker?.let { append(it) }
+                append(parts.main)
+            },
+        )
         return withoutSubtitle.isNotEmpty() && a == withoutSubtitle
     }
 

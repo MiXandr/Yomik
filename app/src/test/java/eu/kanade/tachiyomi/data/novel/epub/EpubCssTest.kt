@@ -11,11 +11,13 @@ class EpubCssTest {
 
     @Test
     fun `parses rules with comments stripped`() {
-        val rules = EpubCssParser.parse("""
+        val rules = EpubCssParser.parse(
+            """
             /* header */
             h1 { font-size: 2em; }
             p { margin-bottom: 1em; /* inline comment */ }
-        """.trimIndent())
+            """.trimIndent(),
+        )
         rules.size shouldBe 2
         rules[0].selector shouldBe "h1"
         rules[0].declarations["font-size"] shouldBe "2em"
@@ -100,15 +102,19 @@ class EpubCssTest {
     @Test
     fun `font size converts px pt em percent and keywords`() {
         val inherited = EpubTextStyle(fontSizeRatio = 1f)
-        val rules = EpubCssParser.parse("""
+        val rules = EpubCssParser.parse(
+            """
             .a { font-size: 24px; }
             .b { font-size: 12pt; }
             .c { font-size: 1.5em; }
             .d { font-size: 120%; }
             .e { font-size: x-large; }
             .f { font-size: larger; }
-        """.trimIndent())
-        val doc = Jsoup.parse("<html><body><p class=\"a\"></p><p class=\"b\"></p><p class=\"c\"></p><p class=\"d\"></p><p class=\"e\"></p><p class=\"f\"></p></body></html>")
+            """.trimIndent(),
+        )
+        val doc = Jsoup.parse(
+            "<html><body><p class=\"a\"></p><p class=\"b\"></p><p class=\"c\"></p><p class=\"d\"></p><p class=\"e\"></p><p class=\"f\"></p></body></html>",
+        )
         doc.select("p").map { EpubCssParser.computeStyle(it, rules, inherited, 0).fontSizeRatio } shouldBe
             listOf(24f / 16f, 12f * 4f / 3f / 16f, 1.5f, 1.2f, 1.5f, 1.2f)
     }
@@ -174,10 +180,14 @@ class EpubCssTest {
 
     @Test
     fun `colors parse hex rgb and names`() {
-        val doc = Jsoup.parse("<html><body>" +
-            "<p class=\"a\"></p><p class=\"b\"></p><p class=\"c\"></p><p class=\"d\"></p>" +
-            "</body></html>")
-        val rules = EpubCssParser.parse(".a { color: #abc; } .b { color: #112233; } .c { color: rgb(255, 0, 0); } .d { color: navy; }")
+        val doc = Jsoup.parse(
+            "<html><body>" +
+                "<p class=\"a\"></p><p class=\"b\"></p><p class=\"c\"></p><p class=\"d\"></p>" +
+                "</body></html>",
+        )
+        val rules = EpubCssParser.parse(
+            ".a { color: #abc; } .b { color: #112233; } .c { color: rgb(255, 0, 0); } .d { color: navy; }",
+        )
         val styles = doc.select("p").map { EpubCssParser.computeStyle(it, rules, EpubTextStyle.NONE, 0).colorArgb }
         styles shouldBe listOf(0xFFAABBCC.toInt(), 0xFF112233.toInt(), 0xFFFF0000.toInt(), 0xFF000080.toInt())
     }
@@ -185,7 +195,9 @@ class EpubCssTest {
     @Test
     fun `unknown family falls back to generic and null`() {
         val doc = Jsoup.parse("<html><body><p class=\"a\"></p><p class=\"b\"></p></body></html>")
-        val rules = EpubCssParser.parse(".a { font-family: \"Songti SC\", serif; } .b { font-family: \"Noto Custom\"; }")
+        val rules = EpubCssParser.parse(
+            ".a { font-family: \"Songti SC\", serif; } .b { font-family: \"Noto Custom\"; }",
+        )
         val styles = doc.select("p").map { EpubCssParser.computeStyle(it, rules, EpubTextStyle.NONE, 0) }
         styles[0].fontFamily shouldBe "serif"
         styles[1].fontFamily.shouldBeNull()

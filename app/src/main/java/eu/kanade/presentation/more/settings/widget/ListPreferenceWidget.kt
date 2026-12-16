@@ -25,8 +25,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.ScrollbarLazyColumn
-import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.components.material.AppControlDefaults
+import tachiyomi.presentation.core.i18n.stringResource
 
 @Composable
 fun <T> ListPreferenceWidget(

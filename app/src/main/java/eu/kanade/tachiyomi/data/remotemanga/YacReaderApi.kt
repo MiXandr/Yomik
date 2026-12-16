@@ -349,15 +349,21 @@ class YacReaderApi(
                             RemotePageResult.Success(bytes)
                         }
                         412 -> {
-                            logcat(LogPriority.DEBUG) { diag(412, 0, RemoteImageFormat.UNKNOWN, classifyHttpStatus(412)) }
+                            logcat(LogPriority.DEBUG) {
+                                diag(412, 0, RemoteImageFormat.UNKNOWN, classifyHttpStatus(412))
+                            }
                             RemotePageResult.Loading
                         }
                         424 -> {
-                            logcat(LogPriority.WARN) { diag(424, 0, RemoteImageFormat.UNKNOWN, classifyHttpStatus(424)) }
+                            logcat(LogPriority.WARN) {
+                                diag(424, 0, RemoteImageFormat.UNKNOWN, classifyHttpStatus(424))
+                            }
                             RemotePageResult.NoSession
                         }
                         404 -> {
-                            logcat(LogPriority.WARN) { diag(404, 0, RemoteImageFormat.UNKNOWN, classifyHttpStatus(404)) }
+                            logcat(LogPriority.WARN) {
+                                diag(404, 0, RemoteImageFormat.UNKNOWN, classifyHttpStatus(404))
+                            }
                             RemotePageResult.NotFound
                         }
                         else -> {
@@ -465,7 +471,9 @@ class YacReaderApi(
             client.newCall(request).await().use { resp ->
                 val result = mapDeleteStatusCode(resp.code)
                 if (result == RemoteDeleteResult.Failed) {
-                    logcat(LogPriority.WARN) { "Remote: DELETE ${SensitiveLog.url(request.url.toString())} -> ${resp.code}" }
+                    logcat(LogPriority.WARN) {
+                        "Remote: DELETE ${SensitiveLog.url(request.url.toString())} -> ${resp.code}"
+                    }
                 }
                 result
             }

@@ -3,13 +3,12 @@ package eu.kanade.tachiyomi.ui.novels
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import eu.kanade.tachiyomi.data.library.BookshelfTarget
 import eu.kanade.tachiyomi.data.library.HiddenSpaceSession
 import eu.kanade.tachiyomi.data.library.LocalFileRemover
-import eu.kanade.tachiyomi.data.library.BookshelfTarget
 import eu.kanade.tachiyomi.data.library.ScanDiscoveryBatch
 import eu.kanade.tachiyomi.data.library.ScanNotificationCenter
 import eu.kanade.tachiyomi.data.library.UnifiedBookActionHandler
-import tachiyomi.core.common.util.lang.launchNonCancellable
 import eu.kanade.tachiyomi.data.novel.NovelLibraryScanner
 import eu.kanade.tachiyomi.data.novel.NovelLibraryState
 import eu.kanade.tachiyomi.data.novel.NovelLibraryStore
@@ -30,6 +29,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import tachiyomi.core.common.util.lang.launchNonCancellable
 import tachiyomi.domain.category.interactor.CreateCategoryWithName
 import tachiyomi.domain.category.interactor.GetCategories
 import tachiyomi.domain.category.interactor.GetHiddenSpaceIds
@@ -172,6 +172,7 @@ class NovelLibraryViewModel(
         .map { list -> list.filterNot { it.isDefaultCategory } }
         .flowOn(Dispatchers.IO)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     /** 小说 id → 所属分类 id（批量读取，避免逐本查询）。 */
     private val novelCategoryPairs: StateFlow<Map<Long, Set<Long>>> = getNovelCategoryPairs.subscribe()
         // 这里不只是 SQL 映射：interactor 还要 buildMap 整张 novels_categories 表。
@@ -262,7 +263,6 @@ class NovelLibraryViewModel(
      */
     val hiddenSpaceUnlocked: StateFlow<Boolean> = hiddenSpaceSession.novelUnlocked
 
-    /** 当前可见的小说（按「是否在隐藏空间」过滤后的普通书架或隐藏空间内容）。 */
     /**
      * 当前可见的小说（按「是否在隐藏空间」过滤后的普通书架或隐藏空间内容）。
      *

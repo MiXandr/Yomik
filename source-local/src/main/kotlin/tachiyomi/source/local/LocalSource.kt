@@ -29,9 +29,9 @@ import tachiyomi.core.common.storage.extension
 import tachiyomi.core.common.storage.nameWithoutExtension
 import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.system.ImageUtil
+import tachiyomi.core.common.util.system.SensitiveLog
 import tachiyomi.core.common.util.system.isImageExtension
 import tachiyomi.core.common.util.system.isJunkEntryName
-import tachiyomi.core.common.util.system.SensitiveLog
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.core.metadata.comicinfo.COMIC_INFO_FILE
 import tachiyomi.core.metadata.comicinfo.ComicInfo
@@ -554,7 +554,9 @@ class LocalSource(
                         val names = children.mapNotNull { it.name }
                         children
                             .filter { !it.isDirectory && isDirectoryComicPageName(it.name.orEmpty(), names) }
-                            .sortedWith { a, b -> a.name.orEmpty().compareToCaseInsensitiveNaturalOrder(b.name.orEmpty()) }
+                            .sortedWith { a, b ->
+                                a.name.orEmpty().compareToCaseInsensitiveNaturalOrder(b.name.orEmpty())
+                            }
                             .firstOrNull()
                             ?.openInputStream()
                             ?.readBytes()
@@ -568,7 +570,9 @@ class LocalSource(
             cacheFile.writeBytes(bytes)
             Uri.fromFile(cacheFile).toString()
         } catch (e: Exception) {
-            logcat(LogPriority.WARN, e) { "LocalSource.getChapterCoverUri failed for chapter '${SensitiveLog.path(chapter.url)}'" }
+            logcat(LogPriority.WARN, e) {
+                "LocalSource.getChapterCoverUri failed for chapter '${SensitiveLog.path(chapter.url)}'"
+            }
             null
         }
     }
@@ -614,7 +618,9 @@ class LocalSource(
             return file?.let(Format.Companion::valueOf)
                 ?: run {
                     logcat(LogPriority.ERROR) {
-                        "LocalSource.getFormat: file for chapter '${SensitiveLog.path(chapter.url)}' not found (fileName='$fileName')"
+                        "LocalSource.getFormat: file for chapter '${SensitiveLog.path(
+                            chapter.url,
+                        )}' not found (fileName='$fileName')"
                     }
                     throw Exception(context.stringResource(MR.strings.chapter_not_found))
                 }

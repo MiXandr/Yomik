@@ -87,7 +87,9 @@ class LocalComicOpenGuard(
 
         // 2) 失效路径：DB 章节指向的文件已不存在/已更换 → 先自愈扫描。
         logcat(LogPriority.INFO) {
-            "LocalComicOpenGuard: '${SensitiveLog.path(manga.url)}' / '${SensitiveLog.path(chapter.url)}' not resolvable, running self-heal scan"
+            "LocalComicOpenGuard: '${SensitiveLog.path(
+                manga.url,
+            )}' / '${SensitiveLog.path(chapter.url)}' not resolvable, running self-heal scan"
         }
         comicScanner.scan(silent = true)
 

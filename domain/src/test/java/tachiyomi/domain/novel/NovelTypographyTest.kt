@@ -47,7 +47,12 @@ class NovelTypographyTest {
     fun `changing paragraph spacing never changes the line pitch`() {
         // 行距倍数只由行距逻辑值决定（签名上就不可能传段距）：逐档遍历段距，行距恒定。
         val mults = NovelTypography.STORED_MIN..NovelTypography.STORED_MAX
-        assertEquals(1, mults.map { NovelTypography.lineSpacingMultiplierOf(NovelTypography.STORED_DEFAULT) }.toSet().size)
+        assertEquals(
+            1,
+            mults.map {
+                NovelTypography.lineSpacingMultiplierOf(NovelTypography.STORED_DEFAULT)
+            }.toSet().size,
+        )
         assertEquals(
             NovelTypography.lineSpacingMultiplierOf(NovelTypography.STORED_DEFAULT),
             NovelTypography.lineSpacingMultiplierOf(NovelTypography.STORED_DEFAULT),
@@ -129,11 +134,13 @@ class NovelTypographyTest {
         // 因此这里钉的是：单调（每步都真的更紧/更松）+ 松侧每步 ≥1px。
         val naturalLineBox = 80f
         val deltas = (NovelTypography.STORED_MIN until NovelTypography.STORED_MAX).map {
-            naturalLineBox * (NovelTypography.lineSpacingMultiplierOf(it + 1) - NovelTypography.lineSpacingMultiplierOf(it))
+            naturalLineBox *
+                (NovelTypography.lineSpacingMultiplierOf(it + 1) - NovelTypography.lineSpacingMultiplierOf(it))
         }
         assertTrue(deltas.all { it >= 0f }, "行距步进不得倒退，最小 ${deltas.min()}")
         val looseDeltas = (NovelTypography.STORED_DEFAULT until NovelTypography.STORED_MAX).map {
-            naturalLineBox * (NovelTypography.lineSpacingMultiplierOf(it + 1) - NovelTypography.lineSpacingMultiplierOf(it))
+            naturalLineBox *
+                (NovelTypography.lineSpacingMultiplierOf(it + 1) - NovelTypography.lineSpacingMultiplierOf(it))
         }
         assertTrue(looseDeltas.all { it >= 1f }, "松侧每步应 ≥1px，最小 ${looseDeltas.min()}")
     }

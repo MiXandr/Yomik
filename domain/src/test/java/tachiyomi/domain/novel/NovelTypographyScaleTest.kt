@@ -41,8 +41,8 @@ class NovelTypographyScaleTest {
 
     @Test
     fun `stored range has no negative values`() {
-        assertEquals(10, NovelTypography.STORED_MIN)   // 1.0
-        assertEquals(40, NovelTypography.STORED_MAX)   // 4.0（行距）
+        assertEquals(10, NovelTypography.STORED_MIN) // 1.0
+        assertEquals(40, NovelTypography.STORED_MAX) // 4.0（行距）
         assertEquals(10, NovelTypography.STORED_DEFAULT)
         assertEquals(40, NovelTypography.PARA_STORED_MAX) // 4.0（段距）
         assertEquals(31, NovelTypography.STORED_MAX - NovelTypography.STORED_MIN + 1) // 1.0..4.0

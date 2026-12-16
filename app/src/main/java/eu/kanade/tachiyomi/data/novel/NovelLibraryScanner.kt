@@ -15,14 +15,14 @@ import kotlinx.coroutines.yield
 import logcat.LogPriority
 import tachiyomi.core.common.util.system.SensitiveLog
 import tachiyomi.core.common.util.system.logcat
+import tachiyomi.domain.novel.content.LargeTxtIndexCache
+import tachiyomi.domain.novel.content.NovelNaturalOrder
+import tachiyomi.domain.novel.content.TxtNovelParser
 import tachiyomi.domain.novel.model.MetadataStatus
 import tachiyomi.domain.novel.model.Novel
 import tachiyomi.domain.novel.model.NovelChapter
 import tachiyomi.domain.novel.model.NovelFormat
 import tachiyomi.domain.novel.model.NovelType
-import tachiyomi.domain.novel.content.LargeTxtIndexCache
-import tachiyomi.domain.novel.content.NovelNaturalOrder
-import tachiyomi.domain.novel.content.TxtNovelParser
 import tachiyomi.domain.novel.model.ReadingStatus
 import tachiyomi.domain.novel.repository.NovelRepository
 import tachiyomi.domain.storage.service.LocalLibraryRoot
@@ -75,7 +75,7 @@ class NovelLibraryScanner(
      * 用 StateFlow 而不是 AtomicBoolean 的原因：手动刷新在已有扫描运行时需要**挂起等待**
      * （`first { !it }`），等它结束后再跑一次新鲜快照的扫描；AtomicBoolean 只能轮询。
      */
-    private val _scanning = MutableStateFlow(false)
+    private val scanning = MutableStateFlow(false)
 
     fun getRootUri(): String = localLibraryRoot.getRootUri()
 
@@ -130,13 +130,13 @@ class NovelLibraryScanner(
         // 然后**重新取当前快照**再扫一次。旧实现直接 return 空结果，而静默扫描的快照多半
         // 在用户放入新文件之前已取好，导致"刷新了但没看到新书，要反复刷新"。
         // 静默自动扫描保持既有语义：与在跑任务合并（跳过），避免自动扫描互相叠加。
-        while (!_scanning.compareAndSet(false, true)) {
+        while (!scanning.compareAndSet(false, true)) {
             if (silent) {
                 logcat(LogPriority.DEBUG) { "NovelScanner: scan already in progress, skipping" }
                 return@withContext ScanSummary.empty()
             }
             logcat(LogPriority.INFO) { "NovelScanner: manual refresh waits for in-flight scan, then rescans" }
-            _scanning.first { !it }
+            scanning.first { !it }
         }
         if (!silent) {
             _state.value = NovelLibraryState.Scanning
@@ -151,7 +151,9 @@ class NovelLibraryScanner(
                 //    保持当前状态**。旧实现无条件发布 NoRootDirectory，会把已有几百本书的书架
                 //    整屏替换成"选择目录"引导页，且状态不会自愈（要等下次扫描成功）。
                 if (silent && localLibraryRoot.isRootSet()) {
-                    logcat(LogPriority.WARN) { "NovelScanner: root unavailable during silent scan, keeping current state" }
+                    logcat(LogPriority.WARN) {
+                        "NovelScanner: root unavailable during silent scan, keeping current state"
+                    }
                     return@withContext ScanSummary.empty()
                 }
                 _state.value = NovelLibraryState.NoRootDirectory
@@ -166,7 +168,9 @@ class NovelLibraryScanner(
                 // 同上：目录创建/读取失败多为瞬时 IO 问题。静默扫描不发布破坏性状态，
                 // 只记日志；用户手动刷新时才发布（那是明确的用户反馈路径）。
                 if (silent) {
-                    logcat(LogPriority.WARN) { "NovelScanner: novel dir unavailable during silent scan, keeping current state" }
+                    logcat(LogPriority.WARN) {
+                        "NovelScanner: novel dir unavailable during silent scan, keeping current state"
+                    }
                     return@withContext ScanSummary.empty()
                 }
                 _state.value = NovelLibraryState.NoNovelDirectory
@@ -272,7 +276,7 @@ class NovelLibraryScanner(
             _state.value = NovelLibraryState.Error
             ScanSummary.empty()
         } finally {
-            _scanning.value = false
+            scanning.value = false
             // 审计 R2-P1（状态卡死）：取消路径（页面退出、WorkManager 10 分钟上限、
             // 手动刷新的 REPLACE 抢占）从上面直接 rethrow，**不会**把 _state 从 Scanning 复位。
             // 结果：NovelsTab 的刷新指示器与仪表盘的 "scanning" 徽标会一直亮着直到进程重启，
@@ -748,7 +752,9 @@ class NovelLibraryScanner(
                 }
                 return null
             }
-            logcat(LogPriority.INFO) { "NovelScanner: extracted EPUB cover (${bytes.size} bytes) for ${SensitiveLog.path(relativePath)}" }
+            logcat(LogPriority.INFO) {
+                "NovelScanner: extracted EPUB cover (${bytes.size} bytes) for ${SensitiveLog.path(relativePath)}"
+            }
             coverFile.writeBytes(bytes)
             // Clean up stale cover files / sentinels for this novel (old size/mtime).
             dir.listFiles()
@@ -1089,7 +1095,9 @@ class NovelLibraryScanner(
             NovelType.DIRECTORY -> "d:" + sha256(
                 scanned.chapters
                     .sortedBy { it.relativePath.substringAfterLast('/') }
-                    .joinToString("|") { "${it.relativePath.substringAfterLast('/')}:${it.sizeBytes}:${it.lastModified}" },
+                    .joinToString("|") {
+                        "${it.relativePath.substringAfterLast('/')}:${it.sizeBytes}:${it.lastModified}"
+                    },
             )
         }
     }
@@ -1103,7 +1111,9 @@ class NovelLibraryScanner(
             NovelType.DIRECTORY -> "d:" + sha256(
                 chapters
                     .sortedBy { it.relativePath.substringAfterLast('/') }
-                    .joinToString("|") { "${it.relativePath.substringAfterLast('/')}:${it.sizeBytes}:${it.lastModified}" },
+                    .joinToString("|") {
+                        "${it.relativePath.substringAfterLast('/')}:${it.sizeBytes}:${it.lastModified}"
+                    },
             )
         }
     }

@@ -55,7 +55,6 @@ import eu.kanade.presentation.util.isTabletUi
 import eu.kanade.tachiyomi.data.library.HiddenSpacePrivacyPolicy
 import eu.kanade.tachiyomi.data.library.HiddenSpaceSession
 import eu.kanade.tachiyomi.ui.browse.BrowseTab
-import eu.kanade.tachiyomi.ui.servermanga.ServerMangaTab
 import eu.kanade.tachiyomi.ui.dashboard.DashboardTab
 import eu.kanade.tachiyomi.ui.history.HistoryTab
 import eu.kanade.tachiyomi.ui.library.LibraryTab
@@ -64,6 +63,7 @@ import eu.kanade.tachiyomi.ui.more.MoreTab
 import eu.kanade.tachiyomi.ui.novels.NovelsTab
 import eu.kanade.tachiyomi.ui.novels.reader.NovelReaderScreen
 import eu.kanade.tachiyomi.ui.reader.ReaderActivity
+import eu.kanade.tachiyomi.ui.servermanga.ServerMangaTab
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.collectLatest
@@ -73,14 +73,14 @@ import soup.compose.material.motion.animation.materialFadeThroughIn
 import soup.compose.material.motion.animation.materialFadeThroughOut
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.material.FloatingNavigationBar
-import tachiyomi.presentation.core.components.material.LocalBottomNavContentPadding
-import tachiyomi.presentation.core.components.material.floatingNavigationBarOccupiedHeight
 import tachiyomi.presentation.core.components.material.FloatingNavigationBarDefaults
 import tachiyomi.presentation.core.components.material.FloatingNavigationBarItem
+import tachiyomi.presentation.core.components.material.LocalBottomNavContentPadding
 import tachiyomi.presentation.core.components.material.NavigationRail
 import tachiyomi.presentation.core.components.material.Scaffold
-import tachiyomi.presentation.core.util.collectAsState
+import tachiyomi.presentation.core.components.material.floatingNavigationBarOccupiedHeight
 import tachiyomi.presentation.core.i18n.pluralStringResource
+import tachiyomi.presentation.core.util.collectAsState
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 
@@ -101,10 +101,10 @@ object HomeScreen : Screen() {
     private val continueReadingEvent = Channel<Unit>(Channel.BUFFERED)
 
     @Suppress("ConstPropertyName")
-    private const val TabFadeDuration = 200
+    private const val TAB_FADE_DURATION = 200
 
     @Suppress("ConstPropertyName")
-    private const val TabNavigatorKey = "HomeTabs"
+    private const val TAB_NAVIGATOR_KEY = "HomeTabs"
 
     /**
      * 底部导航（左 → 右，**固定三项**）：漫画 / **仪表盘** / 小说。
@@ -163,7 +163,7 @@ object HomeScreen : Screen() {
         TabNavigator(
             // 启动默认进入仪表盘（spec §0）。
             tab = DashboardTab,
-            key = TabNavigatorKey,
+            key = TAB_NAVIGATOR_KEY,
         ) { tabNavigator ->
             // Provide usable navigator to content screen
             CompositionLocalProvider(
@@ -206,8 +206,11 @@ object HomeScreen : Screen() {
                         AnimatedContent(
                             targetState = tabNavigator.current,
                             transitionSpec = {
-                                materialFadeThroughIn(initialScale = 1f, durationMillis = TabFadeDuration) togetherWith
-                                    materialFadeThroughOut(durationMillis = TabFadeDuration)
+                                materialFadeThroughIn(
+                                    initialScale = 1f,
+                                    durationMillis = TAB_FADE_DURATION,
+                                ) togetherWith
+                                    materialFadeThroughOut(durationMillis = TAB_FADE_DURATION)
                             },
                             label = "tabContent",
                         ) {

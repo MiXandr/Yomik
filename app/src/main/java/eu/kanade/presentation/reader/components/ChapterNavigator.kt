@@ -47,9 +47,9 @@ import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.theme.TachiyomiPreviewTheme
 import eu.kanade.presentation.util.isTabletUi
 import tachiyomi.i18n.MR
+import tachiyomi.presentation.core.components.material.AppControlDefaults
 import tachiyomi.presentation.core.i18n.stringResource
 import kotlin.math.roundToInt
-import tachiyomi.presentation.core.components.material.AppControlDefaults
 
 enum class ChapterNavigatorType {
     HORIZONTAL_LTR,

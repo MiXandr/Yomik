@@ -3,32 +3,32 @@ package eu.kanade.tachiyomi.ui.novels
 import android.content.Intent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.material3.ExtendedFloatingActionButton
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.MenuBook
-import androidx.compose.foundation.layout.calculateEndPadding
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.filled.MenuBook
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -62,9 +62,10 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import cafe.adriel.voyager.navigator.LocalNavigator
+import cafe.adriel.voyager.navigator.Navigator
 import cafe.adriel.voyager.navigator.currentOrThrow
-import tachiyomi.presentation.core.components.VerticalFastScroller
 import com.hippo.unifile.UniFile
+import eu.kanade.presentation.library.DeleteLibraryMangaDialog
 import eu.kanade.presentation.novel.NovelCover
 import eu.kanade.presentation.util.Screen
 import eu.kanade.presentation.util.sharedCover
@@ -79,12 +80,10 @@ import eu.kanade.tachiyomi.data.novel.epub.NovelTocNode
 import eu.kanade.tachiyomi.data.novel.epub.buildNovelTocTree
 import eu.kanade.tachiyomi.data.novel.epub.expandableTocPaths
 import eu.kanade.tachiyomi.ui.novels.reader.NovelReaderEntry
-import cafe.adriel.voyager.navigator.Navigator
 import eu.kanade.tachiyomi.ui.novels.reader.NovelReaderScreen
 import eu.kanade.tachiyomi.ui.novels.reader.NovelTocRow
 import eu.kanade.tachiyomi.ui.novels.reader.UniFileByteSource
 import eu.kanade.tachiyomi.ui.novels.reader.buildTocRows
-import eu.kanade.presentation.library.DeleteLibraryMangaDialog
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -97,20 +96,21 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.lang.launchNonCancellable
+import tachiyomi.domain.novel.content.LargeTxtIndexCache
+import tachiyomi.domain.novel.content.NovelChapterLocator
+import tachiyomi.domain.novel.content.NovelProgress
+import tachiyomi.domain.novel.content.TxtNovelParser
 import tachiyomi.domain.novel.model.MetadataStatus
 import tachiyomi.domain.novel.model.Novel
 import tachiyomi.domain.novel.model.NovelChapter
 import tachiyomi.domain.novel.model.NovelFormat
 import tachiyomi.domain.novel.model.NovelType
 import tachiyomi.domain.novel.model.ReadingStatus
-import tachiyomi.domain.novel.content.LargeTxtIndexCache
-import tachiyomi.domain.novel.content.NovelChapterLocator
-import tachiyomi.domain.novel.content.NovelProgress
-import tachiyomi.domain.novel.content.TxtNovelParser
 import tachiyomi.domain.novel.repository.NovelRepository
 import tachiyomi.domain.novel.service.NovelTocExpansionStore
 import tachiyomi.domain.storage.service.LocalLibraryRoot
 import tachiyomi.i18n.MR
+import tachiyomi.presentation.core.components.VerticalFastScroller
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
@@ -377,264 +377,267 @@ private fun NovelDetailContent(
     // EPUB 目录就绪前显示稳定的加载占位，绝不回退到 DB 平铺旧列表（避免旧 UI → 树形切换）。
     val tocPreparing = isEpub && !tocReady
     Box(modifier = Modifier.fillMaxSize()) {
-    // 章节选择栏的可拖动进度条：**直接复用漫画详情页那一个组件**
-    // （`tachiyomi.presentation.core.components.VerticalFastScroller`，漫画的 MangaScreen
-    // 两种布局都用它），所以拇指粗细、48dp 拇指长度、渐隐时长、边缘缩进、拖动→滚动的换算
-    // 以及「拖到底必须真到底」的端点兜底全部与漫画逐像素一致 —— 不新增第二套交互实现。
-    //
-    // 章节数很多时的性能：VerticalFastScroller 是 SubcomposeLayout，只在滚动/拖动时重组自己的
-    // 拇指层，列表本身不会被重组；它读取 layoutInfo 做算术换算，不遍历章节列表，
-    // 因此上千章（EPUB/TXT 都会）不会因为这条滚动条多出 O(n) 的工作。
-    val chapterListState = rememberLazyListState()
-    VerticalFastScroller(
-        listState = chapterListState,
-        // 列表内容已自带 contentPadding（含状态栏内边距），拇指轨道同样要让开，
-        // 否则顶部一段轨道会被工具栏遮住。
-        topContentPadding = contentPadding.calculateTopPadding(),
-        endContentPadding = contentPadding.calculateEndPadding(LocalLayoutDirection.current),
-    ) {
-    LazyColumn(
-        // 底部留出悬浮按钮的高度，避免最后一行章节被按钮盖住。
-        modifier = Modifier.fillMaxSize().padding(contentPadding).padding(bottom = 88.dp),
-        state = chapterListState,
-    ) {
-        item {
-            Column(modifier = Modifier.padding(horizontal = MaterialTheme.padding.medium)) {
-                Row(verticalAlignment = Alignment.Top) {
-                    NovelCover(
-                        novel = novel,
-                        rootUri = rootUri,
-                        modifier = Modifier
-                            .width(112.dp)
-                            .aspectRatio(3f / 4f)
-                            // 共享元素目标端：key 与小说书库/仪表盘卡片里的逐字相同（novel_<id>），
-                            // 因此点封面进详情时它会从原位放大到这里，返回时缩回去。
-                            .sharedCover("novel_${novel.id}"),
-                    )
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(start = MaterialTheme.padding.medium),
-                    ) {
-                        Text(
-                            text = novel.title,
-                            style = MaterialTheme.typography.headlineSmall,
-                        )
-                        novel.author?.let {
-                            Text(
-                                text = it,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+        // 章节选择栏的可拖动进度条：**直接复用漫画详情页那一个组件**
+        // （`tachiyomi.presentation.core.components.VerticalFastScroller`，漫画的 MangaScreen
+        // 两种布局都用它），所以拇指粗细、48dp 拇指长度、渐隐时长、边缘缩进、拖动→滚动的换算
+        // 以及「拖到底必须真到底」的端点兜底全部与漫画逐像素一致 —— 不新增第二套交互实现。
+        //
+        // 章节数很多时的性能：VerticalFastScroller 是 SubcomposeLayout，只在滚动/拖动时重组自己的
+        // 拇指层，列表本身不会被重组；它读取 layoutInfo 做算术换算，不遍历章节列表，
+        // 因此上千章（EPUB/TXT 都会）不会因为这条滚动条多出 O(n) 的工作。
+        val chapterListState = rememberLazyListState()
+        VerticalFastScroller(
+            listState = chapterListState,
+            // 列表内容已自带 contentPadding（含状态栏内边距），拇指轨道同样要让开，
+            // 否则顶部一段轨道会被工具栏遮住。
+            topContentPadding = contentPadding.calculateTopPadding(),
+            endContentPadding = contentPadding.calculateEndPadding(LocalLayoutDirection.current),
+        ) {
+            LazyColumn(
+                // 底部留出悬浮按钮的高度，避免最后一行章节被按钮盖住。
+                modifier = Modifier.fillMaxSize().padding(contentPadding).padding(bottom = 88.dp),
+                state = chapterListState,
+            ) {
+                item {
+                    Column(modifier = Modifier.padding(horizontal = MaterialTheme.padding.medium)) {
+                        Row(verticalAlignment = Alignment.Top) {
+                            NovelCover(
+                                novel = novel,
+                                rootUri = rootUri,
+                                modifier = Modifier
+                                    .width(112.dp)
+                                    .aspectRatio(3f / 4f)
+                                    // 共享元素目标端：key 与小说书库/仪表盘卡片里的逐字相同（novel_<id>），
+                                    // 因此点封面进详情时它会从原位放大到这里，返回时缩回去。
+                                    .sharedCover("novel_${novel.id}"),
                             )
-                        }
-                        Text(
-                            text = formatType(novel),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        if (novel.metadataStatus == MetadataStatus.FAILED) {
-                            Text(
-                                text = stringResource(MR.strings.novel_corrupted),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.error,
-                            )
-                        }
-                        Text(
-                            text = stringResource(MR.strings.novel_file_size, formatBytes(novel.fileSize)),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Text(
-                            text = stringResource(MR.strings.novel_chapter_count, novel.chapterCount.toString()),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(top = MaterialTheme.padding.small),
-                ) {
-                    LinearProgressIndicator(
-                        progress = { novel.readingProgress.toFloat() },
-                        modifier = Modifier.weight(1f),
-                    )
-                    Text(
-                        text = stringResource(
-                            MR.strings.novel_reading_progress,
-                            // 与阅读器底部「全书进度」同一函数、同一精度（3 位小数），
-                            // 因此从阅读器退回详情页时两处数字完全一致，不会出现
-                            // 「阅读器 23.456% / 详情页 23%」这种口径分裂。
-                            NovelProgress.formatPercent(novel.readingProgress * 100.0),
-                        ),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(start = MaterialTheme.padding.small),
-                    )
-                }
-                // Prefer the real chapter title from the chapter list. When the saved path no longer maps
-                // to a row (e.g. a leading cover page that the reader now merges into the first
-                // chapter), fall back to the first chapter title instead of a raw path fragment.
-                //
-                // R-01：单文件 TXT 的所有虚拟章节共享同一个 relativePath，光按路径匹配永远命中
-                // 第一章（读到 3.4% 仍显示"前言"）。这里改用 [NovelChapterLocator]：
-                //  - 新记录带 `#@<章节起始字节>` / `#e/<href>` 标记 → 精确定位；
-                //  - 旧记录（只有路径）→ 路径唯一时按路径匹配，否则按整本进度反算章节
-                //    （与阅读器续读、底部百分比同一套 [NovelProgress] 口径）。
-                // 真机性能（2026-12-08 / 0.21.3.16）：这里必须在 `remember` 里算。
-                //
-                // `resolveCurrentChapterTitle` 内部会做 `NovelChapterLocator.parse()` +
-                // `chapters.filter { ... }` / `chapters.map { it.sortIndex }` —— 对目录型大部头
-                // 是**每次重组都跑一遍的全表扫描**。它原来直接写在组合体里，于是详情页任何一次
-                // 重组（封面加载完成、收藏状态变化、目录展开/收起、对话框开关…）都会重新执行。
-                //
-                // 真机实测：打开详情页的 2.5s 窗口内只渲染 26 帧（≈10fps），p95=113ms、p99=200ms，
-                // 慢帧主线程段（in->draw）最高 70ms、平均 35ms —— 就是这个位置贡献的。
-                //
-                // 缓存键只取真正影响结果的三项：章节集合、保存的定位符、整本进度。
-                // 缺一项就会读到过期标题（例如换章后仍显示旧章名）。
-                val currentTitle = remember(chapters, novel.currentChapterPath, novel.readingProgress) {
-                    resolveCurrentChapterTitle(novel, chapters)
-                        ?: chapters.firstOrNull()?.title
-                        ?: novel.currentChapterTitle()
-                }
-                currentTitle?.let {
-                    Text(
-                        text = stringResource(MR.strings.novel_current_chapter, it),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-
-                // 主阅读入口只保留右下角悬浮按钮（见下方 FAB）。旧实现同时有
-                //「Start reading」全宽按钮 +「Continue reading」FAB，两者点击行为完全相同，
-                // 且进度为 0 时仍显示「继续阅读」，自相矛盾。
-            }
-        }
-
-        if (chapters.isNotEmpty()) {
-            item {
-                Text(
-                    text = stringResource(MR.strings.chapters),
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.padding(
-                        horizontal = MaterialTheme.padding.medium,
-                        vertical = MaterialTheme.padding.small,
-                    ),
-                )
-            }
-            when {
-                tocPreparing -> {
-                    // EPUB 目录构建中：稳定加载占位（不进旧平铺列表，不掩盖为“空”）。
-                    item {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = MaterialTheme.padding.medium, vertical = 16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(20.dp),
-                                strokeWidth = 2.dp,
-                            )
-                            Text(
-                                text = stringResource(MR.strings.novel_loading_chapters),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(start = MaterialTheme.padding.medium),
-                            )
-                        }
-                    }
-                }
-                tocTree.isNotEmpty() -> {
-                    // 树形目录（EPUB，就绪即首帧；非 EPUB 平铺叶子）：默认递归展开所有层级；
-                    // 箭头展开/折叠各分支，行主体点击跳章节。
-                    //
-                    // 真机性能（2026-12-08 / 0.21.3.16）：已读章节判定原本写成
-                    // `chapters.any { it.id == chapterId && it.read }`，位于**行级 trailing lambda**
-                    // 里 —— 每个可见目录行、每次重组，都要对整章列表做一次线性扫描。
-                    // 大部头（上千章 EPUB）滚动目录时这是 O(可见行 × 总章数) 的重复计算。
-                    //
-                    // 改为在外层算一次"已读章节 id 集合"，行内只做 O(1) 哈希查找。
-                    // 键取 chapters（章节状态变化必须重算），集合本身不可变，可安全跨重组复用。
-                    items(tocRows, key = { it.path }) { row ->
-                        NovelTocRow(
-                            row = row,
-                            expanded = tocExpanded,
-                            isCurrent = false,
-                            onToggle = onToggleTocNode,
-                            onNodeClick = { node ->
-                                val leaf = node.chapterIndex?.let { tocLeaves.getOrNull(it) }
-                                val canOpen = leaf != null &&
-                                    (leaf.href != null || (!isEpub && node.chapterIndex != null))
-                                if (canOpen) {
-                                    onOpenLeaf(leaf.href, node.chapterIndex)
-                                } else if (node.children.isNotEmpty()) {
-                                    onToggleTocNode(node.path)
-                                }
-                            },
-                            trailing = @Composable { node ->
-                                val leaf = node.chapterIndex?.let { tocLeaves.getOrNull(it) }
-                                val chapterId = leaf?.chapterId
-                                if (chapterId != null && chapterId in readChapterIds) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Check,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.padding(start = 8.dp),
-                                    )
-                                }
-                            },
-                        )
-                        HorizontalDivider()
-                    }
-                }
-                else -> {
-                    // 非 EPUB（TXT 单文件/目录小说）或 EPUB 解析失败回退：平铺章节列表（最终态）。
-                    items(chapters, key = { it.id }) { chapter ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onOpenChapter(chapter) }
-                                .padding(
-                                    horizontal = MaterialTheme.padding.medium,
-                                    vertical = MaterialTheme.padding.small,
-                                ),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(start = MaterialTheme.padding.medium),
+                            ) {
                                 Text(
-                                    text = chapter.title,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    // 与共享目录行 NovelTocRow 保持一致：统一所有目录项（父级/叶子/平铺
-                                    // 回退）的字体大小，避免回退列表继承默认正文大号样式而比树形目录大一号。
-                                    style = MaterialTheme.typography.bodyMedium,
+                                    text = novel.title,
+                                    style = MaterialTheme.typography.headlineSmall,
                                 )
-                                chapter.volume?.let {
+                                novel.author?.let {
                                     Text(
                                         text = it,
-                                        style = MaterialTheme.typography.labelSmall,
+                                        style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
-                            }
-                            if (chapter.read) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Check,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
+                                Text(
+                                    text = formatType(novel),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                if (novel.metadataStatus == MetadataStatus.FAILED) {
+                                    Text(
+                                        text = stringResource(MR.strings.novel_corrupted),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.error,
+                                    )
+                                }
+                                Text(
+                                    text = stringResource(MR.strings.novel_file_size, formatBytes(novel.fileSize)),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                Text(
+                                    text = stringResource(
+                                        MR.strings.novel_chapter_count,
+                                        novel.chapterCount.toString(),
+                                    ),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
                         }
-                        HorizontalDivider()
+
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(top = MaterialTheme.padding.small),
+                        ) {
+                            LinearProgressIndicator(
+                                progress = { novel.readingProgress.toFloat() },
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                text = stringResource(
+                                    MR.strings.novel_reading_progress,
+                                    // 与阅读器底部「全书进度」同一函数、同一精度（3 位小数），
+                                    // 因此从阅读器退回详情页时两处数字完全一致，不会出现
+                                    // 「阅读器 23.456% / 详情页 23%」这种口径分裂。
+                                    NovelProgress.formatPercent(novel.readingProgress * 100.0),
+                                ),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(start = MaterialTheme.padding.small),
+                            )
+                        }
+                        // Prefer the real chapter title from the chapter list. When the saved path no longer maps
+                        // to a row (e.g. a leading cover page that the reader now merges into the first
+                        // chapter), fall back to the first chapter title instead of a raw path fragment.
+                        //
+                        // R-01：单文件 TXT 的所有虚拟章节共享同一个 relativePath，光按路径匹配永远命中
+                        // 第一章（读到 3.4% 仍显示"前言"）。这里改用 [NovelChapterLocator]：
+                        //  - 新记录带 `#@<章节起始字节>` / `#e/<href>` 标记 → 精确定位；
+                        //  - 旧记录（只有路径）→ 路径唯一时按路径匹配，否则按整本进度反算章节
+                        //    （与阅读器续读、底部百分比同一套 [NovelProgress] 口径）。
+                        // 真机性能（2026-12-08 / 0.21.3.16）：这里必须在 `remember` 里算。
+                        //
+                        // `resolveCurrentChapterTitle` 内部会做 `NovelChapterLocator.parse()` +
+                        // `chapters.filter { ... }` / `chapters.map { it.sortIndex }` —— 对目录型大部头
+                        // 是**每次重组都跑一遍的全表扫描**。它原来直接写在组合体里，于是详情页任何一次
+                        // 重组（封面加载完成、收藏状态变化、目录展开/收起、对话框开关…）都会重新执行。
+                        //
+                        // 真机实测：打开详情页的 2.5s 窗口内只渲染 26 帧（≈10fps），p95=113ms、p99=200ms，
+                        // 慢帧主线程段（in->draw）最高 70ms、平均 35ms —— 就是这个位置贡献的。
+                        //
+                        // 缓存键只取真正影响结果的三项：章节集合、保存的定位符、整本进度。
+                        // 缺一项就会读到过期标题（例如换章后仍显示旧章名）。
+                        val currentTitle = remember(chapters, novel.currentChapterPath, novel.readingProgress) {
+                            resolveCurrentChapterTitle(novel, chapters)
+                                ?: chapters.firstOrNull()?.title
+                                ?: novel.currentChapterTitle()
+                        }
+                        currentTitle?.let {
+                            Text(
+                                text = stringResource(MR.strings.novel_current_chapter, it),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+
+                        // 主阅读入口只保留右下角悬浮按钮（见下方 FAB）。旧实现同时有
+                        // 「Start reading」全宽按钮 +「Continue reading」FAB，两者点击行为完全相同，
+                        // 且进度为 0 时仍显示「继续阅读」，自相矛盾。
+                    }
+                }
+
+                if (chapters.isNotEmpty()) {
+                    item {
+                        Text(
+                            text = stringResource(MR.strings.chapters),
+                            style = MaterialTheme.typography.titleMedium,
+                            modifier = Modifier.padding(
+                                horizontal = MaterialTheme.padding.medium,
+                                vertical = MaterialTheme.padding.small,
+                            ),
+                        )
+                    }
+                    when {
+                        tocPreparing -> {
+                            // EPUB 目录构建中：稳定加载占位（不进旧平铺列表，不掩盖为“空”）。
+                            item {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = MaterialTheme.padding.medium, vertical = 16.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(20.dp),
+                                        strokeWidth = 2.dp,
+                                    )
+                                    Text(
+                                        text = stringResource(MR.strings.novel_loading_chapters),
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(start = MaterialTheme.padding.medium),
+                                    )
+                                }
+                            }
+                        }
+                        tocTree.isNotEmpty() -> {
+                            // 树形目录（EPUB，就绪即首帧；非 EPUB 平铺叶子）：默认递归展开所有层级；
+                            // 箭头展开/折叠各分支，行主体点击跳章节。
+                            //
+                            // 真机性能（2026-12-08 / 0.21.3.16）：已读章节判定原本写成
+                            // `chapters.any { it.id == chapterId && it.read }`，位于**行级 trailing lambda**
+                            // 里 —— 每个可见目录行、每次重组，都要对整章列表做一次线性扫描。
+                            // 大部头（上千章 EPUB）滚动目录时这是 O(可见行 × 总章数) 的重复计算。
+                            //
+                            // 改为在外层算一次"已读章节 id 集合"，行内只做 O(1) 哈希查找。
+                            // 键取 chapters（章节状态变化必须重算），集合本身不可变，可安全跨重组复用。
+                            items(tocRows, key = { it.path }) { row ->
+                                NovelTocRow(
+                                    row = row,
+                                    expanded = tocExpanded,
+                                    isCurrent = false,
+                                    onToggle = onToggleTocNode,
+                                    onNodeClick = { node ->
+                                        val leaf = node.chapterIndex?.let { tocLeaves.getOrNull(it) }
+                                        val canOpen = leaf != null &&
+                                            (leaf.href != null || (!isEpub && node.chapterIndex != null))
+                                        if (canOpen) {
+                                            onOpenLeaf(leaf.href, node.chapterIndex)
+                                        } else if (node.children.isNotEmpty()) {
+                                            onToggleTocNode(node.path)
+                                        }
+                                    },
+                                    trailing = @Composable { node ->
+                                        val leaf = node.chapterIndex?.let { tocLeaves.getOrNull(it) }
+                                        val chapterId = leaf?.chapterId
+                                        if (chapterId != null && chapterId in readChapterIds) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Check,
+                                                contentDescription = null,
+                                                tint = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.padding(start = 8.dp),
+                                            )
+                                        }
+                                    },
+                                )
+                                HorizontalDivider()
+                            }
+                        }
+                        else -> {
+                            // 非 EPUB（TXT 单文件/目录小说）或 EPUB 解析失败回退：平铺章节列表（最终态）。
+                            items(chapters, key = { it.id }) { chapter ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable { onOpenChapter(chapter) }
+                                        .padding(
+                                            horizontal = MaterialTheme.padding.medium,
+                                            vertical = MaterialTheme.padding.small,
+                                        ),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = chapter.title,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            // 与共享目录行 NovelTocRow 保持一致：统一所有目录项（父级/叶子/平铺
+                                            // 回退）的字体大小，避免回退列表继承默认正文大号样式而比树形目录大一号。
+                                            style = MaterialTheme.typography.bodyMedium,
+                                        )
+                                        chapter.volume?.let {
+                                            Text(
+                                                text = it,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
+                                    if (chapter.read) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Check,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                        )
+                                    }
+                                }
+                                HorizontalDivider()
+                            }
+                        }
                     }
                 }
             }
-        }
-    }
-    } // VerticalFastScroller
+        } // VerticalFastScroller
 
         // --- 目录页唯一的阅读入口 -----------------------------------------------------
         // 位置：右下角悬浮按钮（拇指自然落点）。启动/继续文案随真实进度切换，
@@ -652,8 +655,11 @@ private fun NovelDetailContent(
                 text = {
                     Text(
                         stringResource(
-                            if (hasProgress) MR.strings.novel_continue_reading
-                            else MR.strings.novel_start_reading,
+                            if (hasProgress) {
+                                MR.strings.novel_continue_reading
+                            } else {
+                                MR.strings.novel_start_reading
+                            },
                         ),
                     )
                 },
@@ -681,7 +687,9 @@ private fun resolveCurrentChapterTitle(novel: Novel, chapters: List<NovelChapter
     return when (val target = NovelChapterLocator.parse(saved)) {
         // EPUB：href 天然唯一，直接命中。
         is NovelChapterLocator.Target.EpubHref ->
-            chapters.firstOrNull { it.relativePath == target.href || it.relativePath.endsWith("/${target.href}") }?.title
+            chapters.firstOrNull {
+                it.relativePath == target.href || it.relativePath.endsWith("/${target.href}")
+            }?.title
                 ?: chapters.firstOrNull { it.relativePath == target.href }?.title
 
         // 单文件 TXT 新记录：按章节起始字节精确定位。
@@ -1063,7 +1071,7 @@ class NovelDetailViewModel(
             scanner.deleteCoverCache(current.relativePath)
             repository.deleteNovel(current.id)
             // 删书时必须把该书的目录展开记录一并清掉，否则会永久残留无效状态
-            //（需求二第 6 条：已删除的目录不应继续保留无效状态）。此前只清了进度，
+            // （需求二第 6 条：已删除的目录不应继续保留无效状态）。此前只清了进度，
             // 漏了这一步。
             tocExpansionStore.clear(current.id)
             // 目录树磁盘缓存同样要清：缓存文件名就是 novelId，而 SQLite 的 rowid 会被复用，

@@ -19,8 +19,8 @@ import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.RadioItem
 import tachiyomi.presentation.core.components.SettingsChipRow
 import tachiyomi.presentation.core.components.SortItem
-import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.components.material.AppControlDefaults
+import tachiyomi.presentation.core.i18n.stringResource
 
 /**
  * 小说书架的筛选/排序/显示设置对话框。
@@ -123,7 +123,7 @@ private fun ColumnScope.DisplayPage(
         displayModes.forEach { (titleRes, mode) ->
             FilterChip(
                 colors = AppControlDefaults.filterChipColors(),
-selected = displayMode == mode,
+                selected = displayMode == mode,
                 onClick = { onDisplayModeChange(mode) },
                 label = { Text(stringResource(titleRes)) },
             )

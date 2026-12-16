@@ -57,7 +57,12 @@ data class RemoteServerConfig(
     /** 是否配置了至少一个可连接地址。 */
     fun hasEndpoint(): Boolean = lan.isNotBlank() || tailscale.isNotBlank()
 
-    fun endpointList(): List<String> = listOfNotNull(lan.takeIf { it.isNotBlank() }, tailscale.takeIf { it.isNotBlank() })
+    fun endpointList(): List<String> = listOfNotNull(
+        lan.takeIf {
+            it.isNotBlank()
+        },
+        tailscale.takeIf { it.isNotBlank() },
+    )
 }
 
 /**
@@ -114,7 +119,14 @@ class RemoteServerStore(context: Context) {
             server.copy(
                 lastGoodEndpoint = endpoint,
                 lan = if (server.lan.isNotBlank()) replacePort(server.lan, discoveredPort) else server.lan,
-                tailscale = if (server.tailscale.isNotBlank()) replacePort(server.tailscale, discoveredPort) else server.tailscale,
+                tailscale = if (server.tailscale.isNotBlank()) {
+                    replacePort(
+                        server.tailscale,
+                        discoveredPort,
+                    )
+                } else {
+                    server.tailscale
+                },
             )
         }
         save(updated)

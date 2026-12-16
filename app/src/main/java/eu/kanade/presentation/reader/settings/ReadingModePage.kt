@@ -20,10 +20,10 @@ import tachiyomi.presentation.core.components.CheckboxItem
 import tachiyomi.presentation.core.components.HeadingItem
 import tachiyomi.presentation.core.components.SettingsChipRow
 import tachiyomi.presentation.core.components.SliderItem
+import tachiyomi.presentation.core.components.material.AppControlDefaults
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.util.collectAsState
 import java.text.NumberFormat
-import tachiyomi.presentation.core.components.material.AppControlDefaults
 
 @Composable
 internal fun ColumnScope.ReadingModePage(viewModel: ReaderSettingsViewModel) {
@@ -35,7 +35,7 @@ internal fun ColumnScope.ReadingModePage(viewModel: ReaderSettingsViewModel) {
         ReadingMode.entries.map {
             FilterChip(
                 colors = AppControlDefaults.filterChipColors(),
-selected = it == readingMode,
+                selected = it == readingMode,
                 onClick = { viewModel.onChangeReadingMode(it) },
                 label = { Text(stringResource(it.stringRes)) },
             )
@@ -47,7 +47,7 @@ selected = it == readingMode,
         ReaderOrientation.entries.map {
             FilterChip(
                 colors = AppControlDefaults.filterChipColors(),
-selected = it == orientation,
+                selected = it == orientation,
                 onClick = { viewModel.onChangeOrientation(it) },
                 label = { Text(stringResource(it.stringRes)) },
             )
@@ -80,7 +80,7 @@ private fun ColumnScope.PagerViewerSettings(viewModel: ReaderSettingsViewModel) 
         ReaderPreferences.ImageScaleType.mapIndexed { index, it ->
             FilterChip(
                 colors = AppControlDefaults.filterChipColors(),
-selected = imageScaleType == index + 1,
+                selected = imageScaleType == index + 1,
                 onClick = { viewModel.preferences.imageScaleType.set(index + 1) },
                 label = { Text(stringResource(it)) },
             )
@@ -92,7 +92,7 @@ selected = imageScaleType == index + 1,
         ReaderPreferences.ZoomStart.mapIndexed { index, it ->
             FilterChip(
                 colors = AppControlDefaults.filterChipColors(),
-selected = zoomStart == index + 1,
+                selected = zoomStart == index + 1,
                 onClick = { viewModel.preferences.zoomStart.set(index + 1) },
                 label = { Text(stringResource(it)) },
             )
@@ -220,7 +220,7 @@ private fun ColumnScope.TapZonesItems(
         ReaderPreferences.TapZones.mapIndexed { index, it ->
             FilterChip(
                 colors = AppControlDefaults.filterChipColors(),
-selected = selected == index,
+                selected = selected == index,
                 onClick = { onSelect(index) },
                 label = { Text(stringResource(it)) },
             )
@@ -232,7 +232,7 @@ selected = selected == index,
             ReaderPreferences.TappingInvertMode.entries.map {
                 FilterChip(
                     colors = AppControlDefaults.filterChipColors(),
-selected = it == invertMode,
+                    selected = it == invertMode,
                     onClick = { onSelectInvertMode(it) },
                     label = { Text(stringResource(it.titleRes)) },
                 )

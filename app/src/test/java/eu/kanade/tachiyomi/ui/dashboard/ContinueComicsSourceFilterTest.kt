@@ -1,11 +1,11 @@
 package eu.kanade.tachiyomi.ui.dashboard
 
-import tachiyomi.source.local.LocalSource
 import eu.kanade.tachiyomi.source.remote.RemoteMangaSource
 import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
 import tachiyomi.domain.history.model.HistoryWithRelations
 import tachiyomi.domain.manga.model.MangaCover
+import tachiyomi.source.local.LocalSource
 import java.util.Date
 
 /**

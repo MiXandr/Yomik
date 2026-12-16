@@ -33,6 +33,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
@@ -50,10 +53,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -63,23 +66,21 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.draw.clip
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.net.toUri
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -88,17 +89,27 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import com.hippo.unifile.UniFile
-import androidx.core.net.toUri
 import eu.kanade.presentation.util.Screen
+import eu.kanade.tachiyomi.data.novel.epub.BlockType
+import eu.kanade.tachiyomi.data.novel.epub.EpubContent
+import eu.kanade.tachiyomi.data.novel.epub.EpubNovelParser
+import eu.kanade.tachiyomi.data.novel.epub.EpubTextStyle
+import eu.kanade.tachiyomi.data.novel.epub.EpubTocNode
+import eu.kanade.tachiyomi.data.novel.epub.NovelTocLeaf
+import eu.kanade.tachiyomi.data.novel.epub.NovelTocNode
+import eu.kanade.tachiyomi.data.novel.epub.buildNovelTocTree
+import eu.kanade.tachiyomi.data.stats.ReadingTimeTracker
+import eu.kanade.tachiyomi.ui.novels.NovelDetailScreen
+import eu.kanade.tachiyomi.ui.novels.search.NovelSearchScreen
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -110,53 +121,42 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import logcat.LogPriority
+import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.novel.content.LargeTxtIndex
 import tachiyomi.domain.novel.content.LargeTxtIndexCache
-import tachiyomi.domain.novel.content.NovelContentCache
-import tachiyomi.domain.novel.content.NovelChapterTitles
 import tachiyomi.domain.novel.content.NovelChapterLocator
+import tachiyomi.domain.novel.content.NovelChapterTitles
+import tachiyomi.domain.novel.content.NovelContentCache
 import tachiyomi.domain.novel.content.NovelProgress
 import tachiyomi.domain.novel.content.ParsedNovel
 import tachiyomi.domain.novel.content.TextEncodingDetector
-import eu.kanade.tachiyomi.data.novel.epub.BlockType
-import eu.kanade.tachiyomi.data.novel.epub.EpubContent
-import eu.kanade.tachiyomi.data.novel.epub.EpubNovelParser
-import eu.kanade.tachiyomi.data.novel.epub.EpubTextStyle
-import eu.kanade.tachiyomi.data.novel.epub.EpubTocNode
-import eu.kanade.tachiyomi.data.novel.epub.NovelTocLeaf
-import eu.kanade.tachiyomi.data.novel.epub.NovelTocNode
-import eu.kanade.tachiyomi.data.novel.epub.buildNovelTocTree
-import eu.kanade.tachiyomi.ui.novels.NovelDetailScreen
-import eu.kanade.tachiyomi.ui.novels.search.NovelSearchScreen
-import eu.kanade.tachiyomi.data.stats.ReadingTimeTracker
-import java.io.File
-import java.nio.charset.Charset
-import logcat.LogPriority
-import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.novel.content.TxtNovelParser
 import tachiyomi.domain.novel.content.TxtParagraphs
-import tachiyomi.domain.novel.service.NovelEncodingOverrideStore
 import tachiyomi.domain.novel.model.MetadataStatus
 import tachiyomi.domain.novel.model.Novel
 import tachiyomi.domain.novel.model.NovelFormat
 import tachiyomi.domain.novel.model.NovelType
 import tachiyomi.domain.novel.model.ReadingStatus
 import tachiyomi.domain.novel.repository.NovelRepository
+import tachiyomi.domain.novel.service.NovelEncodingOverrideStore
 import tachiyomi.domain.novel.service.NovelReaderPreferences
-import tachiyomi.domain.novel.service.NovelTocExpansionStore
 import tachiyomi.domain.novel.service.NovelReaderTheme
 import tachiyomi.domain.novel.service.NovelTextAlign
+import tachiyomi.domain.novel.service.NovelTocExpansionStore
 import tachiyomi.domain.novel.service.NovelTypography
 import tachiyomi.domain.stats.model.ReadingModule
 import tachiyomi.domain.storage.service.LocalLibraryRoot
-import kotlinx.coroutines.isActive
 import tachiyomi.i18n.MR
+import tachiyomi.presentation.core.components.material.AppControlDefaults
 import tachiyomi.presentation.core.i18n.stringResource
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
-import tachiyomi.presentation.core.components.material.AppControlDefaults
+import java.io.File
+import java.nio.charset.Charset
 
 /** 目录树里所有**可展开**（有子节点）的路径集合，用于校验持久化状态是否仍然有效。 */
 private fun expandableTocPaths(nodes: List<NovelTocNode>): Set<String> {
@@ -187,7 +187,7 @@ private const val CONTROLS_ANIM_MS = 180
  * 48dp 在 1080×2400 的机器上约 144px，约等于 1.5 行正文高度 —— 与"有意滑动"和
  * "手指抖动"之间的自然分界一致。
  */
-private const val ToolbarAutoHideThresholdDp = 48
+private const val TOOLBAR_AUTO_HIDE_THRESHOLD_DP = 48
 
 /**
  * 工具栏无操作自动隐藏的延时（0.0.2 需求 7 第 3 条：约 3 秒）。
@@ -195,7 +195,7 @@ private const val ToolbarAutoHideThresholdDp = 48
  * 3 秒足够用户看清工具栏并决定点哪个按钮（Material 的 tooltip/短提示也是这个量级），
  * 又不会让工具栏长期占用阅读空间。
  */
-private const val ToolbarAutoHideDelayMs = 3000L
+private const val TOOLBAR_AUTO_HIDE_DELAY_MS = 3000L
 
 data class ReaderChapter(
     val title: String,
@@ -687,8 +687,8 @@ class NovelReaderViewModel(
     private val _firstLineIndent = MutableStateFlow(readerPreferences.firstLineIndent.get())
     val firstLineIndent: StateFlow<Int> = _firstLineIndent.asStateFlow()
 
-    private val _letterSpacing = MutableStateFlow(readerPreferences.letterSpacing.get())
-    val letterSpacing: StateFlow<Int> = _letterSpacing.asStateFlow()
+    private val letterSpacingFlow = MutableStateFlow(readerPreferences.letterSpacing.get())
+    val letterSpacing: StateFlow<Int> = letterSpacingFlow.asStateFlow()
 
     /**
      * 行距 / 段落间距的**显示值**（大整数标度，见 [NovelTypography]）。
@@ -699,8 +699,8 @@ class NovelReaderViewModel(
      * SharedPreferences 会造成一串连锁代价（同步磁盘 IO → 监听器 → keyFlow → 整页重组 →
      * 重建 ChapterDoc），一帧做不完。
      */
-    private val _lineSpacing = MutableStateFlow(readerPreferences.lineHeight.get())
-    val lineHeight: StateFlow<Int> = _lineSpacing.asStateFlow()
+    private val lineSpacingFlow = MutableStateFlow(readerPreferences.lineHeight.get())
+    val lineHeight: StateFlow<Int> = lineSpacingFlow.asStateFlow()
 
     private val _paragraphSpacing = MutableStateFlow(readerPreferences.paragraphSpacing.get())
     val paragraphSpacing: StateFlow<Int> = _paragraphSpacing.asStateFlow()
@@ -717,11 +717,11 @@ class NovelReaderViewModel(
      * - 松手 / 退出时调用 [commitTypography]，把排版值立即同步到最终值，保证**最终结果精确**，
      *   不会停在某个中间节流值上。
      */
-    private val _layoutLineSpacing = MutableStateFlow(readerPreferences.lineHeight.get())
-    val layoutLineHeight: StateFlow<Int> = _layoutLineSpacing.asStateFlow()
+    private val layoutLineSpacingFlow = MutableStateFlow(readerPreferences.lineHeight.get())
+    val layoutLineHeight: StateFlow<Int> = layoutLineSpacingFlow.asStateFlow()
 
-    private val _layoutParagraphSpacing = MutableStateFlow(readerPreferences.paragraphSpacing.get())
-    val layoutParagraphSpacing: StateFlow<Int> = _layoutParagraphSpacing.asStateFlow()
+    private val layoutParagraphSpacingFlow = MutableStateFlow(readerPreferences.paragraphSpacing.get())
+    val layoutParagraphSpacing: StateFlow<Int> = layoutParagraphSpacingFlow.asStateFlow()
 
     /**
      * 字号 / 边距 / 缩进 / 字间距的**排版值**：正文实际按它整章重排。
@@ -881,10 +881,10 @@ class NovelReaderViewModel(
         // 迁移可能刚改写了 prefs，而内存状态是在构造期读的（早于迁移），这里必须重新同步，
         // 否则新装用户的第一帧会用"迁移前的默认值"排版，与落盘值不一致。
         // 显示值与排版值都要同步：只同步一个会让滑块数字和正文版式对不上。
-        _lineSpacing.value = readerPreferences.lineHeight.get()
+        lineSpacingFlow.value = readerPreferences.lineHeight.get()
         _paragraphSpacing.value = readerPreferences.paragraphSpacing.get()
-        _layoutLineSpacing.value = _lineSpacing.value
-        _layoutParagraphSpacing.value = _paragraphSpacing.value
+        layoutLineSpacingFlow.value = lineSpacingFlow.value
+        layoutParagraphSpacingFlow.value = _paragraphSpacing.value
         try {
             val n = repository.getNovelById(novelId)
             if (n == null) {
@@ -1412,7 +1412,9 @@ class NovelReaderViewModel(
             targetLongEdge = target,
         )
         val bmp = BitmapFactory.decodeByteArray(
-            bytes, 0, bytes.size,
+            bytes,
+            0,
+            bytes.size,
             BitmapFactory.Options().apply { inSampleSize = sample },
         )
         Triple(bmp, iw, ih)
@@ -1477,13 +1479,13 @@ class NovelReaderViewModel(
             // position 仍是「文件内的字节/字符比例」：这是单文件 TXT 章节定位所需的文件级
             // 锚点（resolveResume 用它反算回章节），与「整本阅读进度」是两件不同的事。
             val fileFrac = if (n.type == NovelType.SINGLE_FILE && chapter.endOffset > 0) {
-                val large = _largeIndex
+                val large = cachedLargeIndex
                 if (large != null) {
                     val total = large.totalBytes.toDouble()
                     val offset = chapter.startOffset + withinFraction * (chapter.endOffset - chapter.startOffset)
                     if (total > 0) offset / total else 0.0
                 } else {
-                    val parsed = _parsed ?: return null
+                    val parsed = cachedParsed ?: return null
                     val total = parsed.text.length.toDouble()
                     val offset = chapter.startOffset + withinFraction * (chapter.endOffset - chapter.startOffset)
                     if (total > 0) offset / total else 0.0
@@ -1561,8 +1563,8 @@ class NovelReaderViewModel(
         val status: ReadingStatus,
     )
 
-    private var _parsed: ParsedNovel? = null
-    private var _largeIndex: LargeTxtIndex? = null
+    private var cachedParsed: ParsedNovel? = null
+    private var cachedLargeIndex: LargeTxtIndex? = null
     private val largeCache: LargeTxtIndexCache = Injekt.get()
 
     /**
@@ -1659,15 +1661,15 @@ class NovelReaderViewModel(
                 val file = resolveFile(novel.relativePath) ?: return@withContext emptyList()
                 if (file.length() > TxtNovelParser.LARGE_FILE_THRESHOLD_BYTES) {
                     val index = indexCached(file, override)
-                    _largeIndex = index
-                    _parsed = null
+                    cachedLargeIndex = index
+                    cachedParsed = null
                     _effectiveEncoding.value = index.charset.name()
                     index.chapters.map { ReaderChapter(it.title, novel.relativePath, it.startByte, it.endByte) }
                 } else {
                     val bytes = readBytes(file)
                     val parsed = parseCached(file, bytes, override)
-                    _parsed = parsed
-                    _largeIndex = null
+                    cachedParsed = parsed
+                    cachedLargeIndex = null
                     // parsed.encoding 由 TxtNovelParser 在**解码后**填入（`charset.name()`），
                     // 是自动检测或用户覆盖的最终结果 —— 这正是 UI 需要显示的那个值。
                     _effectiveEncoding.value = parsed.encoding.takeIf { it.isNotBlank() }
@@ -1699,7 +1701,13 @@ class NovelReaderViewModel(
         }
     }
 
-    private suspend fun loadChapterContent(novel: Novel, index: Int, chapter: ReaderChapter): LoadedChapter = withContext(Dispatchers.IO) {
+    private suspend fun loadChapterContent(
+        novel: Novel,
+        index: Int,
+        chapter: ReaderChapter,
+    ): LoadedChapter = withContext(
+        Dispatchers.IO,
+    ) {
         val file = resolveFile(chapter.filePath)
         val items: List<ChapterItem> = when {
             file == null -> emptyList()
@@ -1725,14 +1733,15 @@ class NovelReaderViewModel(
     }
 
     private fun loadChapterTextRaw(file: UniFile, chapter: ReaderChapter): String {
-        val large = _largeIndex
+        val large = cachedLargeIndex
         if (large != null && chapter.endOffset > 0) {
-            val range = readByteRange(file, chapter.startOffset.toLong(), (chapter.endOffset - chapter.startOffset).toLong())
+            val range =
+                readByteRange(file, chapter.startOffset.toLong(), (chapter.endOffset - chapter.startOffset).toLong())
             return TextEncodingDetector.decode(range, large.charset)
         }
         // Small single-file TXT: the full parse is already resident, so slice the chapter out of
         // memory instead of re-reading the whole file from disk for every chapter load.
-        val parsed = _parsed
+        val parsed = cachedParsed
         if (parsed != null && chapter.endOffset > 0 && chapter.startOffset in 0 until chapter.endOffset) {
             val end = chapter.endOffset.coerceAtMost(parsed.text.length)
             return parsed.text.substring(chapter.startOffset.coerceAtMost(end), end)
@@ -1871,7 +1880,7 @@ class NovelReaderViewModel(
                     return Resume(index, 0f)
                 }
             }
-            val large = _largeIndex
+            val large = cachedLargeIndex
             if (large != null && large.totalBytes > 0) {
                 // P0（审计 R2-1）：position 是**按整文件比例**存的，最后一章读到底时
                 // withinFraction == 1.0 → position == 1.0 → offset == totalBytes。
@@ -1882,7 +1891,10 @@ class NovelReaderViewModel(
                 // 修法：offset 夹到文件内最后一个字节，匹配不到时退回最后一章。
                 val total = large.totalBytes
                 val offset = (position * total).toInt().coerceIn(0, (total - 1).coerceAtLeast(0))
-                val index = chapters.indexOfFirst { offset in it.startOffset until it.endOffset.coerceAtLeast(it.startOffset + 1) }
+                val index = chapters.indexOfFirst {
+                    offset in
+                        it.startOffset until it.endOffset.coerceAtLeast(it.startOffset + 1)
+                }
                 if (index >= 0) {
                     val chapter = chapters[index]
                     val length = (chapter.endOffset - chapter.startOffset).coerceAtLeast(1)
@@ -1896,12 +1908,15 @@ class NovelReaderViewModel(
                 }
                 return Resume(0, 0f)
             }
-            val parsed = _parsed
+            val parsed = cachedParsed
             if (parsed != null && parsed.text.isNotEmpty()) {
                 // 同上（P0 审计 R2-1）：char 偏移也要夹到最后一个字符。
                 val len = parsed.text.length
                 val offset = (position * len).toInt().coerceIn(0, (len - 1).coerceAtLeast(0))
-                val index = chapters.indexOfFirst { offset in it.startOffset until it.endOffset.coerceAtLeast(it.startOffset + 1) }
+                val index = chapters.indexOfFirst {
+                    offset in
+                        it.startOffset until it.endOffset.coerceAtLeast(it.startOffset + 1)
+                }
                 if (index >= 0) {
                     val chapter = chapters[index]
                     val length = (chapter.endOffset - chapter.startOffset).coerceAtLeast(1)
@@ -1928,8 +1943,8 @@ class NovelReaderViewModel(
     /** 单文件 TXT 的总长度（字节或字符，取决于当前是否走大文件流式索引）。 */
     private fun totalSizeOf(novel: Novel): Int {
         if (novel.type != NovelType.SINGLE_FILE) return 0
-        _largeIndex?.let { if (it.totalBytes > 0) return it.totalBytes }
-        _parsed?.let { return it.text.length }
+        cachedLargeIndex?.let { if (it.totalBytes > 0) return it.totalBytes }
+        cachedParsed?.let { return it.text.length }
         return 0
     }
 
@@ -1955,8 +1970,8 @@ class NovelReaderViewModel(
      */
     fun setLineHeight(v: Int) {
         val value = NovelTypography.clampStored(v)
-        if (value == _lineSpacing.value) return
-        _lineSpacing.value = value
+        if (value == lineSpacingFlow.value) return
+        lineSpacingFlow.value = value
         scheduleLayoutTypography()
         schedulePersistTypography()
     }
@@ -1974,15 +1989,6 @@ class NovelReaderViewModel(
     }
 
     /**
-     * 节流重排：拖动中最多每 [TYPOGRAPHY_LAYOUT_THROTTLE_MS] 把排版值推进一次。
-     *
-     * 重排一章需要上百毫秒，若每帧都做，拖动帧率会塌到个位数。节流后一次拖动有数次正文刷新
-     * （肉眼即"实时跟随"），且每次重排之间有足够时间渲染，不会卡死。
-     *
-     * 用 `job?.isActive == true` 判断是否已有一轮在排队：在跑就让这一轮结束后用**最新**值再排，
-     * 因此永远不会用旧值覆盖新值（每次执行都读 [_lineSpacing] 当前值）。
-     */
-    /**
      * 节流重排：把排版值推进到最新显示值。
      *
      * **不再有 60ms 等待**：行距 / 段距变化现在走 `NovelPagedView` 的"只重算几何"快速路径
@@ -1996,12 +2002,12 @@ class NovelReaderViewModel(
             // 立刻推进，不等待：每次推进永远读取**最新**显示值（in-flight 守卫只负责合并
             // 同一帧内的多次调用），不会用旧值覆盖新值。行距/段距走"只重算几何"的快速路径，
             // 字号/边距/缩进/字间距触发整章重排——由 NovelPagedView 的分帧排版预算消化。
-            _layoutLineSpacing.value = _lineSpacing.value
-            _layoutParagraphSpacing.value = _paragraphSpacing.value
+            layoutLineSpacingFlow.value = lineSpacingFlow.value
+            layoutParagraphSpacingFlow.value = _paragraphSpacing.value
             _layoutFontSize.value = _fontSize.value
             _layoutHorizontalPadding.value = _horizontalPadding.value
             _layoutFirstLineIndent.value = _firstLineIndent.value
-            _layoutLetterSpacing.value = _letterSpacing.value
+            _layoutLetterSpacing.value = letterSpacingFlow.value
         }
     }
 
@@ -2026,12 +2032,12 @@ class NovelReaderViewModel(
     fun commitTypography() {
         typographyLayoutJob?.cancel()
         typographyLayoutJob = null
-        _layoutLineSpacing.value = _lineSpacing.value
-        _layoutParagraphSpacing.value = _paragraphSpacing.value
+        layoutLineSpacingFlow.value = lineSpacingFlow.value
+        layoutParagraphSpacingFlow.value = _paragraphSpacing.value
         _layoutFontSize.value = _fontSize.value
         _layoutHorizontalPadding.value = _horizontalPadding.value
         _layoutFirstLineIndent.value = _firstLineIndent.value
-        _layoutLetterSpacing.value = _letterSpacing.value
+        _layoutLetterSpacing.value = letterSpacingFlow.value
         typographyPersistJob?.cancel()
         typographyPersistJob = null
         persistTypographyNow()
@@ -2045,7 +2051,7 @@ class NovelReaderViewModel(
      * 一次 `edit().apply()`（以及可能的下游监听/重组）。这里先读一次比较，命中即跳过。
      */
     private fun persistTypographyNow() {
-        val line = _lineSpacing.value
+        val line = lineSpacingFlow.value
         if (readerPreferences.lineHeight.get() != line) readerPreferences.lineHeight.set(line)
         val para = _paragraphSpacing.value
         if (readerPreferences.paragraphSpacing.get() != para) readerPreferences.paragraphSpacing.set(para)
@@ -2055,7 +2061,7 @@ class NovelReaderViewModel(
         if (readerPreferences.horizontalPadding.get() != padding) readerPreferences.horizontalPadding.set(padding)
         val indent = _firstLineIndent.value
         if (readerPreferences.firstLineIndent.get() != indent) readerPreferences.firstLineIndent.set(indent)
-        val spacing = _letterSpacing.value
+        val spacing = letterSpacingFlow.value
         if (readerPreferences.letterSpacing.get() != spacing) readerPreferences.letterSpacing.set(spacing)
     }
 
@@ -2085,8 +2091,8 @@ class NovelReaderViewModel(
     /** 字间距（0..12，单位 0.01em，与设置面板滑块一致）。 */
     fun setLetterSpacing(v: Int) {
         val value = v.coerceIn(LETTER_SPACING_MIN, LETTER_SPACING_MAX)
-        if (value == _letterSpacing.value) return
-        _letterSpacing.value = value
+        if (value == letterSpacingFlow.value) return
+        letterSpacingFlow.value = value
         scheduleLayoutTypography()
         schedulePersistTypography()
     }
@@ -2118,8 +2124,8 @@ class NovelReaderViewModel(
         // 解码结果变了：所有与"解码后文本"绑定的缓存都必须失效。
         chapterCache.clear()
         specCache.clear()
-        _parsed = null
-        _largeIndex = null
+        cachedParsed = null
+        cachedLargeIndex = null
         _currentSpec.value = null
         _prevSpec.value = null
         _nextSpec.value = null
@@ -2390,10 +2396,10 @@ private fun NovelReaderContent(
     //  - 阅读器知道"哪些是阅读控制交互"（滑块、设置面板、目录、跳转框），
     //    视图只知道自己被滚动了多少；
     //  - 滚动距离用**像素累计**而不是"是否滚动过"：需求明确"不要因为手指抖动或极短
-    //    距离移动就立即隐藏"，因此需要一个 40~60dp 的阈值（见 ToolbarAutoHideThresholdDp）。
+    //    距离移动就立即隐藏"，因此需要一个 40~60dp 的阈值（见 TOOLBAR_AUTO_HIDE_THRESHOLD_DP）。
     val density = LocalDensity.current
     val autoHideThresholdPx = remember(density) {
-        with(density) { ToolbarAutoHideThresholdDp.dp.toPx() }
+        with(density) { TOOLBAR_AUTO_HIDE_THRESHOLD_DP.dp.toPx() }
     }
     // 阅读区域高度（px）：用于把"章内 fraction 增量"换算成像素位移。
     // 取本地配置的屏幕高度即可（阅读器是满屏的），不需要向 View 追问实测高度 ——
@@ -2450,7 +2456,7 @@ private fun NovelReaderContent(
     //  - 正在与控制交互（拖进度条、设置面板打开）时不计时，避免用户操作到一半工具栏消失。
     LaunchedEffect(controlsVisible, interactingWithControls, scrollTick) {
         if (!controlsVisible || interactingWithControls) return@LaunchedEffect
-        kotlinx.coroutines.delay(ToolbarAutoHideDelayMs)
+        kotlinx.coroutines.delay(TOOLBAR_AUTO_HIDE_DELAY_MS)
         controlsVisible = false
     }
 
@@ -2696,12 +2702,21 @@ private fun NovelReaderContent(
                     ) {
                         Column(Modifier.statusBarsPadding()) {
                             androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
-                                IconButton(onClick = { noteToolbarInteraction(); onBack() }) {
-                                    Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(MR.strings.action_back), tint = foreground)
+                                IconButton(onClick = {
+                                    noteToolbarInteraction()
+                                    onBack()
+                                }) {
+                                    Icon(
+                                        Icons.AutoMirrored.Outlined.ArrowBack,
+                                        stringResource(MR.strings.action_back),
+                                        tint = foreground,
+                                    )
                                 }
                                 Text(
                                     text = if (chapters.isNotEmpty()) {
-                                        "${currentIndex + 1}/${chapters.size} · ${chapters.getOrNull(currentIndex)?.title.orEmpty()}"
+                                        "${currentIndex + 1}/${chapters.size} · ${chapters.getOrNull(
+                                            currentIndex,
+                                        )?.title.orEmpty()}"
                                     } else {
                                         ""
                                     },
@@ -2709,16 +2724,37 @@ private fun NovelReaderContent(
                                     style = MaterialTheme.typography.titleMedium,
                                     modifier = Modifier.weight(1f),
                                 )
-                                IconButton(onClick = { noteToolbarInteraction(); showToc = true }) {
-                                    Icon(Icons.AutoMirrored.Outlined.FormatListBulleted, stringResource(MR.strings.novel_toc), tint = foreground)
+                                IconButton(onClick = {
+                                    noteToolbarInteraction()
+                                    showToc = true
+                                }) {
+                                    Icon(
+                                        Icons.AutoMirrored.Outlined.FormatListBulleted,
+                                        stringResource(MR.strings.novel_toc),
+                                        tint = foreground,
+                                    )
                                 }
                                 // 全文搜索入口：与目录/设置同一行、同一 IconButton 规格（48dp 触摸区、
                                 // 同色 tint、同样的点击反馈），保持现有原生工具栏视觉一致。
-                                IconButton(onClick = { noteToolbarInteraction(); onOpenSearch() }) {
-                                    Icon(Icons.Outlined.Search, stringResource(MR.strings.novel_search), tint = foreground)
+                                IconButton(onClick = {
+                                    noteToolbarInteraction()
+                                    onOpenSearch()
+                                }) {
+                                    Icon(
+                                        Icons.Outlined.Search,
+                                        stringResource(MR.strings.novel_search),
+                                        tint = foreground,
+                                    )
                                 }
-                                IconButton(onClick = { noteToolbarInteraction(); showSettings = true }) {
-                                    Icon(Icons.Outlined.Settings, stringResource(MR.strings.novel_settings), tint = foreground)
+                                IconButton(onClick = {
+                                    noteToolbarInteraction()
+                                    showSettings = true
+                                }) {
+                                    Icon(
+                                        Icons.Outlined.Settings,
+                                        stringResource(MR.strings.novel_settings),
+                                        tint = foreground,
+                                    )
                                 }
                                 // 文字编码入口**已移入阅读设置面板**（需求：顶部导航栏不再单独显示编码入口）。
                                 // 编码是"文件属性"而非"翻页操作"，放在设置里与其它显示/排版选项同处一栏更合理，
@@ -2806,13 +2842,19 @@ private fun NovelReaderContent(
                                 horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween,
                             ) {
                                 TextButton(
-                                    onClick = { noteToolbarInteraction(); onPrevious() },
+                                    onClick = {
+                                        noteToolbarInteraction()
+                                        onPrevious()
+                                    },
                                     enabled = currentIndex > 0,
                                 ) {
                                     Text(stringResource(MR.strings.novel_previous_chapter), color = foreground)
                                 }
                                 TextButton(
-                                    onClick = { noteToolbarInteraction(); onNext() },
+                                    onClick = {
+                                        noteToolbarInteraction()
+                                        onNext()
+                                    },
                                     enabled = currentIndex < chapters.lastIndex,
                                 ) {
                                     Text(stringResource(MR.strings.novel_next_chapter), color = foreground)
@@ -2881,7 +2923,10 @@ private fun NovelReaderContent(
             pendingFraction = pendingFraction,
             onRevealToc = onRevealToc,
             onToggleNode = onToggleTocNode,
-            onOpenNode = { node -> showToc = false; onOpenTocNode(node) },
+            onOpenNode = { node ->
+                showToc = false
+                onOpenTocNode(node)
+            },
             onDismiss = { showToc = false },
         )
     }
@@ -3057,7 +3102,12 @@ private fun NovelTocSheet(
                         trailing = @Composable { node ->
                             val index = node.chapterIndex
                             if (index != null && index in chapters.indices) {
-                                val (read, position) = chapterProgress(chapters[index], index, currentIndex, liveFraction)
+                                val (read, position) = chapterProgress(
+                                    chapters[index],
+                                    index,
+                                    currentIndex,
+                                    liveFraction,
+                                )
                                 if (read || position > 0.0) {
                                     Text(
                                         // 目录行与底部进度同一精度（3 位小数），避免同一本书在两处
@@ -3115,7 +3165,12 @@ private fun NovelProgressBar(
  * is inferred from the current index: chapters before the current one are treated as read, the
  * current chapter uses the live [currentFraction], and everything after is unread.
  */
-private fun chapterProgress(chapter: ReaderChapter, index: Int, currentIndex: Int, currentFraction: Float): Pair<Boolean, Double> {
+private fun chapterProgress(
+    chapter: ReaderChapter,
+    index: Int,
+    currentIndex: Int,
+    currentFraction: Float,
+): Pair<Boolean, Double> {
     val directoryBacked = chapter.internalHref == null && chapter.startOffset < 0
     return if (directoryBacked) {
         chapter.read to chapter.position

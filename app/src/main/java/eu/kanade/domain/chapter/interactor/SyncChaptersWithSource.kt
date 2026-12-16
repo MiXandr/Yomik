@@ -105,7 +105,15 @@ class SyncChaptersWithSource(
                     // 本地漫画章节名=实际文件/文件夹名原样（01.zip 显示 01.zip，需求五）；
                     // 在线图源才应用“移除漫画标题前缀”的章节名清洗（本地文件名以漫画标题开头时
                     // 会被 removePrefix 误伤成 ".zip"，Reader 过渡卡显示 Current: .zip）。
-                    .copy(name = if (source.isLocal()) sChapter.name else with(ChapterSanitizer) { sChapter.name.sanitize(manga.title) })
+                    .copy(
+                        name = if (source.isLocal()) {
+                            sChapter.name
+                        } else {
+                            with(ChapterSanitizer) {
+                                sChapter.name.sanitize(manga.title)
+                            }
+                        },
+                    )
                     .copy(mangaId = manga.id, sourceOrder = i.toLong())
             }
 

@@ -39,7 +39,10 @@ class NeutralDarkThemeTest {
             ).forEach { assertTrue(isNeutral(it), "$theme role ${argb(it)} must not carry hue") }
             assertNotEquals(Color(0xFF202125), s.surfaceVariant, "$theme still using the old blue-grey")
             assertNotEquals(Color(0xFF202125), s.surfaceContainerHighest, "$theme still using the old blue-grey")
-            assertTrue(s.primaryContainer.luminance() < s.primary.luminance(), "$theme filled accent should be quieter than accent ink")
+            assertTrue(
+                s.primaryContainer.luminance() < s.primary.luminance(),
+                "$theme filled accent should be quieter than accent ink",
+            )
             assertTrue(contrast(s.onSurface, s.surface) >= 4.5f, "$theme readable body text")
             assertTrue(contrast(s.onPrimaryContainer, s.primaryContainer) >= 4.5f, "$theme readable button label")
         }
@@ -48,7 +51,13 @@ class NeutralDarkThemeTest {
     @Test
     fun `default and monet dark accents are neutral while presets keep their accent ink`() {
         for (theme in listOf(AppTheme.DEFAULT, AppTheme.MONET)) {
-            val source = if (theme == AppTheme.MONET) MonetCompatColorScheme(Color(0xFF4F7CDD)) else colorSchemes.getValue(theme)
+            val source = if (theme ==
+                AppTheme.MONET
+            ) {
+                MonetCompatColorScheme(Color(0xFF4F7CDD))
+            } else {
+                colorSchemes.getValue(theme)
+            }
             val s = source.toAppColorScheme(theme, true, false)
             listOf(s.primary, s.secondary, s.tertiary, s.onPrimary, s.inversePrimary).forEach {
                 assertTrue(isNeutral(it), "$theme dynamic/default accent leaked ${argb(it)}")
@@ -64,7 +73,10 @@ class NeutralDarkThemeTest {
             assertEquals(original.onPrimary, s.onPrimary, "$theme must keep on-accent")
             assertEquals(original.inversePrimary, s.inversePrimary, "$theme must keep inverse accent")
             assertEquals(original.error, s.error, "$theme must keep error semantics")
-            assertTrue(!isNeutral(s.primary) || !isNeutral(s.secondary) || !isNeutral(s.tertiary), "$theme lost its identity")
+            assertTrue(
+                !isNeutral(s.primary) || !isNeutral(s.secondary) || !isNeutral(s.tertiary),
+                "$theme lost its identity",
+            )
         }
     }
 
@@ -76,7 +88,10 @@ class NeutralDarkThemeTest {
                 isDark = false,
                 isAmoled = false,
                 overrideDarkSurfaceContainers = true,
-                transformDarkScheme = { called = true; it },
+                transformDarkScheme = {
+                    called = true
+                    it
+                },
             )
             assertTrue(!called, "$theme light scheme must not be transformed")
             val expected = source.lightScheme
@@ -86,7 +101,11 @@ class NeutralDarkThemeTest {
             assertEquals(expected.primaryContainer, actual.primaryContainer)
         }
         val actual = colorSchemes.getValue(AppTheme.DEFAULT).toAppColorScheme(AppTheme.DEFAULT, false, true)
-        assertEquals(colorSchemes.getValue(AppTheme.DEFAULT).lightScheme.surface, actual.surface, "AMOLED must not change light")
+        assertEquals(
+            colorSchemes.getValue(AppTheme.DEFAULT).lightScheme.surface,
+            actual.surface,
+            "AMOLED must not change light",
+        )
     }
 
     @Test
@@ -103,7 +122,10 @@ class NeutralDarkThemeTest {
         assertEquals(Color.Black, dynamic.surface)
         assertTrue(isNeutral(dynamic.primary), "AMOLED dynamic accents stay neutral")
         assertEquals(Color(0xFF161616), dynamic.surfaceContainer, "Monet AMOLED container override is unchanged")
-        assertTrue(dynamic.surfaceContainer.luminance() < dynamic.surfaceContainerHighest.luminance(), "AMOLED container steps remain ordered")
+        assertTrue(
+            dynamic.surfaceContainer.luminance() < dynamic.surfaceContainerHighest.luminance(),
+            "AMOLED container steps remain ordered",
+        )
     }
 
     private fun isNeutral(c: Color): Boolean = c.red == c.green && c.green == c.blue

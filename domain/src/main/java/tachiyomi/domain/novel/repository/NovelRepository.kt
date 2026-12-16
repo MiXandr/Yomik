@@ -127,7 +127,13 @@ interface NovelRepository {
     suspend fun addReadingTime(novelId: Long, deltaMs: Long)
 
     /** Updates optional metadata (title/author/cover) and its parse status. */
-    suspend fun updateMetadata(novelId: Long, title: String, author: String?, coverPath: String?, status: MetadataStatus)
+    suspend fun updateMetadata(
+        novelId: Long,
+        title: String,
+        author: String?,
+        coverPath: String?,
+        status: MetadataStatus,
+    )
 
     /** Marks the novel parse/read health status. */
     suspend fun setMetadataStatus(novelId: Long, status: MetadataStatus)

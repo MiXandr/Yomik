@@ -27,7 +27,10 @@ class TxtNovelParserLargeTest {
 
         index.chapters.map { it.title } shouldBe listOf("第一章 开始", "第二章 继续")
         index.chapters.first().startByte shouldBe 3
-        TextEncodingDetector.decode(bytes.copyOfRange(index.chapters[0].startByte, index.chapters[0].endByte), index.charset) shouldBe
+        TextEncodingDetector.decode(
+            bytes.copyOfRange(index.chapters[0].startByte, index.chapters[0].endByte),
+            index.charset,
+        ) shouldBe
             "第一章 开始\n正文一\n"
     }
 

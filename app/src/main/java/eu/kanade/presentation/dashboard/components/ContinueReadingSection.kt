@@ -48,7 +48,7 @@ private val CardWidth = 132.dp
 private val TypeIconSize = 14.dp
 
 /** 继续阅读卡片标题固定占用的行数（一行/两行/超长都占同样的高度）。 */
-private const val TitleLines = 2
+private const val TITLE_LINES = 2
 
 /**
  * 占位用不换行空格（U+00A0）。
@@ -57,7 +57,7 @@ private const val TitleLines = 2
  * 而 U+00A0 一定有一个字符的宽度，能稳定撑住行高；同时它不会换行，
  * 因此占位行永远是"短的一行"，不会被折成两行破坏"固定高度"的目的。
  */
-private const val NonBreakingSpace = "\u00A0"
+private const val NON_BREAKING_SPACE = "\u00A0"
 
 /**
  * 继续阅读：**漫画与小说混排在同一个横向滚动行**里。
@@ -143,7 +143,8 @@ fun ContinueReadingSection(
                             onClick = { onOpenNovel(entry.item.novel.id) },
                         )
                     }
-                }            }
+                }
+            }
         }
     }
 }
@@ -371,13 +372,13 @@ private fun CardTitleWithTypeIcon(
 ) {
     Row(verticalAlignment = Alignment.Top) {
         Text(
-            text = title.ifBlank { NonBreakingSpace },
+            text = title.ifBlank { NON_BREAKING_SPACE },
             style = MaterialTheme.typography.bodySmall,
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurface,
             // 固定两行：minLines 撑起一行标题的高度，maxLines + Ellipsis 截止两行。
-            minLines = TitleLines,
-            maxLines = TitleLines,
+            minLines = TITLE_LINES,
+            maxLines = TITLE_LINES,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f, fill = false),
         )
@@ -402,7 +403,7 @@ private fun CardTitleWithTypeIcon(
 @Composable
 private fun CardMetaLine(text: String?) {
     Text(
-        text = text?.takeIf { it.isNotBlank() } ?: NonBreakingSpace,
+        text = text?.takeIf { it.isNotBlank() } ?: NON_BREAKING_SPACE,
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         minLines = 1,

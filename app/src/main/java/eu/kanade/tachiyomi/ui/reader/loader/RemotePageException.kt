@@ -76,6 +76,7 @@ enum class RemotePageFailureKind {
     LIBRARY_CHANGED,
     SESSION_LOST,
     STILL_PREPARING,
+
     /** 412 等待超出总时长预算（P1-19）。 */
     PREPARING_TIMED_OUT,
     NOT_AN_IMAGE,

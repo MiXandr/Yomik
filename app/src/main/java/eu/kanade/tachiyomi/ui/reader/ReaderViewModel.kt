@@ -392,6 +392,7 @@ class ReaderViewModel @JvmOverloads constructor(
         // 4. 与冷启动同一条路径（同一个 init()，不复制一份换书专用逻辑）。
         init()
     }
+
     /**
      * Loads the given [chapter] with this [loader] and updates the currently active chapters.
      * Callers must handle errors.

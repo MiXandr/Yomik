@@ -1,7 +1,7 @@
 package eu.kanade.tachiyomi.data.library
 
-import eu.kanade.tachiyomi.data.novel.NovelLibraryScanner
 import eu.kanade.tachiyomi.data.cache.CoverCache
+import eu.kanade.tachiyomi.data.novel.NovelLibraryScanner
 import eu.kanade.tachiyomi.ui.novels.NovelTocCache
 import logcat.LogPriority
 import tachiyomi.core.common.util.system.SensitiveLog
@@ -171,7 +171,7 @@ class UnifiedBookActionHandler(
                 if (hasOtherReference(target, relativePath)) {
                     sharedReference++
                     // P2-30：日志里**绝不**直接插值本地路径，必须经 SensitiveLog 脱敏
-                    //（SensitiveLogScanTest 是源码级闸门，写错会当场失败）。
+                    // （SensitiveLogScanTest 是源码级闸门，写错会当场失败）。
                     logcat(LogPriority.WARN) {
                         "UnifiedBookAction: refusing to delete ${target.describe()} — " +
                             "path ${SensitiveLog.path(relativePath)} is also referenced by another record"

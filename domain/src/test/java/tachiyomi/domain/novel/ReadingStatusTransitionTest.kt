@@ -188,7 +188,7 @@ class ReadingStatusTransitionTest {
     @Test
     fun `legacy row already completed but with null completion time is not regressed`() {
         // 兼容旧库：历史缺陷已经把某些书的 completed_at 清成 NULL，而状态仍是 COMPLETED
-        //（或反之）。仅凭位置保存不得擅自补写或清掉任何东西 —— 保持原样即可。
+        // （或反之）。仅凭位置保存不得擅自补写或清掉任何东西 —— 保持原样即可。
         val store = FakeNovelStore(status = ReadingStatus.COMPLETED, completedAt = null)
 
         store.saveReaderPosition(ReadingStatus.READING, now = 100L)

@@ -37,7 +37,6 @@ import eu.kanade.presentation.library.components.LibraryToolbar
 import eu.kanade.presentation.library.components.LibraryToolbarTitle
 import eu.kanade.tachiyomi.data.novel.NovelLibraryState
 import eu.kanade.tachiyomi.ui.novels.NovelLibraryCategory
-import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import tachiyomi.domain.category.model.Category
@@ -45,19 +44,21 @@ import tachiyomi.domain.novel.model.Novel
 import tachiyomi.domain.novel.model.NovelDisplayMode
 import tachiyomi.domain.novel.model.NovelSort
 import tachiyomi.i18n.MR
+import tachiyomi.presentation.core.components.material.LocalBottomNavContentPadding
 import tachiyomi.presentation.core.components.material.PullRefresh
 import tachiyomi.presentation.core.components.material.Scaffold
-import tachiyomi.presentation.core.components.material.LocalBottomNavContentPadding
-import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.components.material.TabText
+import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.EmptyScreen
 import tachiyomi.presentation.core.screens.EmptyScreenAction
 import tachiyomi.presentation.core.screens.LoadingScreen
 import tachiyomi.presentation.core.theme.active
+import kotlin.time.Duration.Companion.seconds
 
 /** 上次已完成封面预热的（rootUri, 封面签名）——Tab 重进时跳过重复预热与整表 rebind（本轮性能优化）。 */
 @Volatile private var lastWarmedRoot: String? = null
+
 @Volatile private var lastWarmedSig: String? = null
 
 /**
@@ -301,7 +302,11 @@ fun NovelLibraryScreen(
                         scanState is NovelLibraryState.NoNovelDirectory -> EmptyScreen(
                             message = stringResource(MR.strings.novel_no_directory),
                             actions = listOf(
-                                EmptyScreenAction(MR.strings.novel_create_directory, Icons.Outlined.Folder, onCreateNovelDir),
+                                EmptyScreenAction(
+                                    MR.strings.novel_create_directory,
+                                    Icons.Outlined.Folder,
+                                    onCreateNovelDir,
+                                ),
                             ),
                         )
                         // 扫描失败但书架已有数据：保留书架（数据仍然可用），不再整屏替换成错误页
@@ -345,12 +350,19 @@ fun NovelLibraryScreen(
                                             EmptyScreenAction(
                                                 MR.strings.novel_category_all,
                                                 Icons.Outlined.ClearAll,
-                                                { onSelectCategory(null); onCategoryChange(NovelLibraryCategory.ALL) },
+                                                {
+                                                    onSelectCategory(null)
+                                                    onCategoryChange(NovelLibraryCategory.ALL)
+                                                },
                                             ),
                                         )
                                     } else {
                                         listOf(
-                                            EmptyScreenAction(MR.strings.action_refresh, Icons.Outlined.Refresh, onScan),
+                                            EmptyScreenAction(
+                                                MR.strings.action_refresh,
+                                                Icons.Outlined.Refresh,
+                                                onScan,
+                                            ),
                                         )
                                     },
                                 )
@@ -472,7 +484,6 @@ private fun NovelCategoryTabs(
         }
     }
 }
-
 
 internal fun NovelLibraryCategory.labelRes() = when (this) {
     NovelLibraryCategory.ALL -> MR.strings.novel_category_all

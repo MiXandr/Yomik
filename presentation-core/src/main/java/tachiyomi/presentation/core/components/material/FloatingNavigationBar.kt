@@ -65,7 +65,7 @@ fun FloatingNavigationBar(
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
     content: @Composable RowScope.() -> Unit,
 ) {
-    val capsuleShape = RoundedCornerShape(percent = FloatingNavigationBarDefaults.CapsuleCornerPercent)
+    val capsuleShape = RoundedCornerShape(percent = FloatingNavigationBarDefaults.CAPSULE_CORNER_PERCENT)
 
     Box(
         modifier = modifier
@@ -87,7 +87,7 @@ fun FloatingNavigationBar(
                 .shadow(elevation = 8.dp, shape = capsuleShape)
                 .clip(capsuleShape)
                 // 半透明材质：内容从胶囊下方穿过时能透出来一点，强化"悬浮"而不是"贴底栏"。
-                .background(containerColor.copy(alpha = FloatingNavigationBarDefaults.ContainerAlpha))
+                .background(containerColor.copy(alpha = FloatingNavigationBarDefaults.CONTAINER_ALPHA))
                 .selectableGroup()
                 .padding(horizontal = FloatingNavigationBarDefaults.ContentHorizontalPadding),
             horizontalArrangement = Arrangement.SpaceEvenly,
@@ -120,12 +120,12 @@ fun RowScope.FloatingNavigationBarItem(
 ) {
     val highlightColor = animateColorAsState(
         targetValue = if (selected) {
-            MaterialTheme.colorScheme.onSurface.copy(alpha = FloatingNavigationBarDefaults.HighlightAlpha)
+            MaterialTheme.colorScheme.onSurface.copy(alpha = FloatingNavigationBarDefaults.HIGHLIGHT_ALPHA)
         } else {
             Color.Transparent
         },
         animationSpec = androidx.compose.animation.core.tween(
-            durationMillis = FloatingNavigationBarDefaults.ColorTransitionMillis,
+            durationMillis = FloatingNavigationBarDefaults.COLOR_TRANSITION_MILLIS,
         ),
         label = "navHighlightColor",
     )
@@ -136,7 +136,7 @@ fun RowScope.FloatingNavigationBarItem(
             MaterialTheme.colorScheme.onSurfaceVariant
         },
         animationSpec = androidx.compose.animation.core.tween(
-            durationMillis = FloatingNavigationBarDefaults.ColorTransitionMillis,
+            durationMillis = FloatingNavigationBarDefaults.COLOR_TRANSITION_MILLIS,
         ),
         label = "navIconColor",
     )
@@ -155,7 +155,7 @@ fun RowScope.FloatingNavigationBarItem(
             .weight(1f)
             .height(FloatingNavigationBarDefaults.HighlightHeight)
             .padding(horizontal = FloatingNavigationBarDefaults.HighlightSlotGap)
-            .clip(RoundedCornerShape(percent = FloatingNavigationBarDefaults.HighlightCornerPercent))
+            .clip(RoundedCornerShape(percent = FloatingNavigationBarDefaults.HIGHLIGHT_CORNER_PERCENT))
             .background(highlightColor.value)
             .clickable(
                 interactionSource = interactionSource,
@@ -223,13 +223,13 @@ object FloatingNavigationBarDefaults {
     val IconSize: Dp = 24.dp
 
     /** 圆角百分比：50% = 完整胶囊轮廓。 */
-    const val CapsuleCornerPercent: Int = 50
+    const val CAPSULE_CORNER_PERCENT: Int = 50
 
     /** 高亮块圆角百分比（44dp 高时约 17dp 观感）。 */
-    const val HighlightCornerPercent: Int = 40
+    const val HIGHLIGHT_CORNER_PERCENT: Int = 40
 
     /** 高亮块透明度：用 `onSurface` 的低透明度做中性高亮，深/浅主题都协调，且不鲜艳。 */
-    const val HighlightAlpha: Float = 0.10f
+    const val HIGHLIGHT_ALPHA: Float = 0.10f
 
     /**
      * 胶囊底色透明度。
@@ -237,8 +237,8 @@ object FloatingNavigationBarDefaults {
      * 半透明是"悬浮"的关键：内容从胶囊下方滚过时能隐约透出，胶囊才像浮在内容之上，
      * 而不是又一条贴在底部的实心栏。深/浅主题都用同一比例（底色本身已随主题变化）。
      */
-    const val ContainerAlpha: Float = 0.92f
+    const val CONTAINER_ALPHA: Float = 0.92f
 
     /** 颜色过渡时长。轻量、有反馈，但不拖沓。 */
-    const val ColorTransitionMillis: Int = 180
+    const val COLOR_TRANSITION_MILLIS: Int = 180
 }

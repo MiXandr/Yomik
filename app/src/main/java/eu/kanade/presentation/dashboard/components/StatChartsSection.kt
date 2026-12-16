@@ -14,8 +14,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
-import eu.kanade.presentation.dashboard.MonthlyHeatStrip
 import eu.kanade.presentation.dashboard.ModuleComparisonBar
+import eu.kanade.presentation.dashboard.MonthlyHeatStrip
 import eu.kanade.presentation.dashboard.WeeklyActivityChart
 import eu.kanade.presentation.dashboard.formatReadingDayKey
 import eu.kanade.presentation.dashboard.formatReadingDayShort

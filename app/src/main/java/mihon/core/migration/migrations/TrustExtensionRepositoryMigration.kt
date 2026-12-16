@@ -22,7 +22,9 @@ class TrustExtensionRepositoryMigration : Migration {
                     name = "Repo #${index + 1}",
                 )
             } catch (e: Exception) {
-                logcat(LogPriority.ERROR, e) { "Error Migrating Extension Repo with baseUrl: ${SensitiveLog.url(source)}" }
+                logcat(LogPriority.ERROR, e) {
+                    "Error Migrating Extension Repo with baseUrl: ${SensitiveLog.url(source)}"
+                }
             }
         }
         sourcePreferences.extensionRepos.delete()
