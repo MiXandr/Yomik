@@ -61,6 +61,7 @@ import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.util.collectAsState
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import tachiyomi.presentation.core.components.material.AppControlDefaults
 
 object SettingsDataScreen : SearchableSettings {
 
@@ -325,6 +326,7 @@ object SettingsDataScreen : SearchableSettings {
                                     artistSelected = false
                                 }
                             },
+                            colors = AppControlDefaults.checkboxColors(),
                         )
                         Text(text = stringResource(MR.strings.title))
                     }
@@ -334,6 +336,7 @@ object SettingsDataScreen : SearchableSettings {
                             checked = authorSelected,
                             onCheckedChange = { authorSelected = it },
                             enabled = titleSelected,
+                            colors = AppControlDefaults.checkboxColors(),
                         )
                         Text(text = stringResource(MR.strings.author))
                     }
@@ -343,6 +346,7 @@ object SettingsDataScreen : SearchableSettings {
                             checked = artistSelected,
                             onCheckedChange = { artistSelected = it },
                             enabled = titleSelected,
+                            colors = AppControlDefaults.checkboxColors(),
                         )
                         Text(text = stringResource(MR.strings.artist))
                     }

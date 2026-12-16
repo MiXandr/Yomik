@@ -32,6 +32,7 @@ import tachiyomi.domain.category.model.Category
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
+import tachiyomi.presentation.core.components.material.AppControlDefaults
 
 @Composable
 fun CategoryCreateDialog(
@@ -273,12 +274,14 @@ fun ChangeCategoryDialog(
                                 TriStateCheckbox(
                                     state = checkbox.asToggleableState(),
                                     onClick = { onChange(checkbox) },
+                                    colors = AppControlDefaults.checkboxColors(),
                                 )
                             }
                             is CheckboxState.State -> {
                                 Checkbox(
                                     checked = checkbox.isChecked,
                                     onCheckedChange = { onChange(checkbox) },
+                                    colors = AppControlDefaults.checkboxColors(),
                                 )
                             }
                         }

@@ -61,6 +61,7 @@ import eu.kanade.tachiyomi.util.lang.toLocalDate
 import eu.kanade.tachiyomi.util.system.copyToClipboard
 import kotlinx.datetime.toJavaLocalDate
 import tachiyomi.i18n.MR
+import tachiyomi.presentation.core.components.material.AppControlDefaults
 import tachiyomi.presentation.core.i18n.stringResource
 import java.time.format.DateTimeFormatter
 
@@ -170,8 +171,8 @@ private fun TrackInfoItem(
                 badge = {
                     if (private) {
                         Badge(
-                            containerColor = MaterialTheme.colorScheme.primary,
-                            contentColor = MaterialTheme.colorScheme.onPrimary,
+                            containerColor = AppControlDefaults.buttonContainerColor(),
+                            contentColor = AppControlDefaults.buttonContentColor(),
                             modifier = Modifier.absoluteOffset(x = (-5).dp),
                         ) {
                             Icon(

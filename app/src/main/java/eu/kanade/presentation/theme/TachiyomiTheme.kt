@@ -16,6 +16,7 @@ import eu.kanade.presentation.theme.colorscheme.LavenderColorScheme
 import eu.kanade.presentation.theme.colorscheme.MidnightDuskColorScheme
 import eu.kanade.presentation.theme.colorscheme.MonetColorScheme
 import eu.kanade.presentation.theme.colorscheme.MonochromeColorScheme
+import eu.kanade.presentation.theme.colorscheme.NeutralDarkColorScheme
 import eu.kanade.presentation.theme.colorscheme.NordColorScheme
 import eu.kanade.presentation.theme.colorscheme.StrawberryColorScheme
 import eu.kanade.presentation.theme.colorscheme.TachiyomiColorScheme
@@ -81,14 +82,30 @@ private fun getThemeColorScheme(
     } else {
         colorSchemes.getOrDefault(appTheme, TachiyomiColorScheme)
     }
-    return colorScheme.getColorScheme(
+    return colorScheme.toAppColorScheme(
+        appTheme = appTheme,
         isDark = isDark,
         isAmoled = isAmoled,
-        overrideDarkSurfaceContainers = appTheme != AppTheme.MONET,
     )
 }
 
-private val colorSchemes: Map<AppTheme, BaseColorScheme> = mapOf(
+internal fun BaseColorScheme.toAppColorScheme(
+    appTheme: AppTheme,
+    isDark: Boolean,
+    isAmoled: Boolean,
+): ColorScheme {
+    // Dynamic and Default have no chromatic identity of their own: in dark mode both use
+    // neutral accent roles too. Named presets keep their accent on icons/text/charts only.
+    val monochromeAccents = appTheme == AppTheme.MONET || this is TachiyomiColorScheme
+    return getColorScheme(
+        isDark = isDark,
+        isAmoled = isAmoled,
+        overrideDarkSurfaceContainers = appTheme != AppTheme.MONET,
+        transformDarkScheme = { scheme -> NeutralDarkColorScheme.apply(scheme, monochromeAccents) },
+    )
+}
+
+internal val colorSchemes: Map<AppTheme, BaseColorScheme> = mapOf(
     AppTheme.DEFAULT to TachiyomiColorScheme,
     AppTheme.CATPPUCCIN to CatppuccinColorScheme,
     AppTheme.TOKYONIGHT to TokyoNightColorScheme,

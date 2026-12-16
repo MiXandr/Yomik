@@ -18,6 +18,7 @@ import tachiyomi.presentation.core.components.SliderItem
 import tachiyomi.presentation.core.i18n.pluralStringResource
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.util.collectAsState
+import tachiyomi.presentation.core.components.material.AppControlDefaults
 
 private val themes = listOf(
     MR.strings.black_background to 1,
@@ -50,7 +51,8 @@ internal fun ColumnScope.GeneralPage(viewModel: ReaderSettingsViewModel) {
     SettingsChipRow(MR.strings.pref_reader_theme) {
         themes.map { (labelRes, value) ->
             FilterChip(
-                selected = readerTheme == value,
+                colors = AppControlDefaults.filterChipColors(),
+selected = readerTheme == value,
                 onClick = { viewModel.preferences.readerTheme.set(value) },
                 label = { Text(stringResource(labelRes)) },
             )
@@ -67,7 +69,8 @@ internal fun ColumnScope.GeneralPage(viewModel: ReaderSettingsViewModel) {
     SettingsChipRow(MR.strings.pref_vertical_navigator) {
         ReadingMode.entries.filter { it != ReadingMode.DEFAULT }.forEach { mode ->
             FilterChip(
-                selected = verticalNavigatorModes.contains(mode),
+                colors = AppControlDefaults.filterChipColors(),
+selected = verticalNavigatorModes.contains(mode),
                 onClick = {
                     val newModes = if (verticalNavigatorModes.contains(mode)) {
                         verticalNavigatorModes - mode
@@ -158,7 +161,8 @@ internal fun ColumnScope.GeneralPage(viewModel: ReaderSettingsViewModel) {
         SettingsChipRow(MR.strings.pref_flash_with) {
             flashColors.map { (labelRes, value) ->
                 FilterChip(
-                    selected = flashColor == value,
+                    colors = AppControlDefaults.filterChipColors(),
+selected = flashColor == value,
                     onClick = { flashColorPref.set(value) },
                     label = { Text(stringResource(labelRes)) },
                 )

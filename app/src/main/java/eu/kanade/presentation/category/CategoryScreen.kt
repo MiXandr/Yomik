@@ -35,6 +35,7 @@ import tachiyomi.presentation.core.components.material.topSmallPaddingValues
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.EmptyScreen
 import tachiyomi.presentation.core.util.plus
+import tachiyomi.presentation.core.components.material.AppControlDefaults
 
 @Composable
 fun CategoryScreen(
@@ -114,6 +115,7 @@ private fun CategoryKindSwitch(
         )
         options.forEachIndexed { index, (kind, label) ->
             SegmentedButton(
+                colors = AppControlDefaults.segmentedButtonColors(),
                 selected = selected == kind,
                 onClick = { onSelect(kind) },
                 shape = SegmentedButtonDefaults.itemShape(index = index, count = options.size),

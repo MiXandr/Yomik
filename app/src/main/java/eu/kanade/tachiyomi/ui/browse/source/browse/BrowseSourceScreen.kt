@@ -65,6 +65,7 @@ import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.LoadingScreen
 import tachiyomi.source.local.LocalSource
+import tachiyomi.presentation.core.components.material.AppControlDefaults
 
 data class BrowseSourceScreen(
     val sourceId: Long,
@@ -155,7 +156,8 @@ data class BrowseSourceScreen(
                         horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small),
                     ) {
                         FilterChip(
-                            selected = state.listing == Listing.Popular,
+                            colors = AppControlDefaults.filterChipColors(),
+selected = state.listing == Listing.Popular,
                             onClick = {
                                 viewModel.resetFilters()
                                 viewModel.setListing(Listing.Popular)
@@ -174,7 +176,8 @@ data class BrowseSourceScreen(
                         )
                         if (viewModel.source.supportsLatest) {
                             FilterChip(
-                                selected = state.listing == Listing.Latest,
+                                colors = AppControlDefaults.filterChipColors(),
+selected = state.listing == Listing.Latest,
                                 onClick = {
                                     viewModel.resetFilters()
                                     viewModel.setListing(Listing.Latest)
@@ -194,7 +197,8 @@ data class BrowseSourceScreen(
                         }
                         if (state.filters.isNotEmpty()) {
                             FilterChip(
-                                selected = state.listing is Listing.Search,
+                                colors = AppControlDefaults.filterChipColors(),
+selected = state.listing is Listing.Search,
                                 onClick = viewModel::openFilterSheet,
                                 leadingIcon = {
                                     Icon(

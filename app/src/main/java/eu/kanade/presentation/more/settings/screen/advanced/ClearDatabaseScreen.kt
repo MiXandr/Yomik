@@ -60,6 +60,7 @@ import tachiyomi.presentation.core.screens.LoadingScreen
 import tachiyomi.presentation.core.util.selectedBackground
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import tachiyomi.presentation.core.components.material.AppControlDefaults
 
 class ClearDatabaseScreen : Screen() {
 
@@ -97,6 +98,7 @@ class ClearDatabaseScreen : Screen() {
                                     Switch(
                                         checked = keepReadManga,
                                         onCheckedChange = { keepReadManga = it },
+                                        colors = AppControlDefaults.switchColors(),
                                     )
                                 }
                                 if (!keepReadManga) {
@@ -215,6 +217,7 @@ class ClearDatabaseScreen : Screen() {
             Checkbox(
                 checked = isSelected,
                 onCheckedChange = { onClickSelect() },
+                colors = AppControlDefaults.checkboxColors(),
             )
         }
     }

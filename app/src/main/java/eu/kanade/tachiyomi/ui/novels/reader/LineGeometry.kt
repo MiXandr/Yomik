@@ -96,14 +96,37 @@ object LineGeometry {
     }
 
     /**
-     * 一段文字在自然坐标下的裁剪上边界：第 [line] 行行顶向上外扩。
+     * 一段文字在自然坐标下、按行框向外扩一圈的边界（行顶向上外扩）。
      *
-     * 与 [scaledLineTop] 一样是纯函数，绘制、命中测试与单测共用同一口径。
+     * 只保留为几何工具与单测口径；`drawDoc` 已不再按行框裁剪，改为真实绘制视口上下各约 2 行
+     * 后由屏幕边界自然裁剪（见 [overscanLineRange]）。
      */
     fun clipTopNatural(layoutNaturalTop: Int, mult: Float): Float =
         (layoutNaturalTop - inkPadFor(mult)).toFloat()
 
-    /** 一段文字在自然坐标下的裁剪下边界：第 [line] 行行底向下外扩。 */
+    /** 一段文字在自然坐标下、按行框向外扩一圈的边界（行底向下外扩），用途见 [clipTopNatural]。 */
     fun clipBottomNatural(layoutNaturalBottom: Int, mult: Float): Float =
         (layoutNaturalBottom + inkPadFor(mult)).toFloat()
+
+    /**
+     * 真实绘制行窗口：把与视口相交的 [first]..[last] 行向上下各多取 [linesAbove]/[linesBelow] 行，
+     * 并夹在 `0 until lineCount` 内。
+     *
+     * 这个窗口只决定「把哪些行真正交给 Canvas.drawText」；不负责裁掉视口外的行——视口外那几行
+     * 由 View 按屏幕边界自然裁剪。旧实现只画 [first]..[last]，紧邻视口的两行根本没被绘制，
+     * 而 `inkPadFor` 只是在同一组行上放宽裁剪边界，替代不了真正的 overscan。
+     */
+    fun overscanLineRange(
+        first: Int,
+        last: Int,
+        lineCount: Int,
+        linesAbove: Int,
+        linesBelow: Int,
+    ): IntRange {
+        if (lineCount <= 0) return IntRange.EMPTY
+        val maxLine = lineCount - 1
+        val start = (first.coerceIn(0, maxLine) - linesAbove.coerceAtLeast(0)).coerceAtLeast(0)
+        val end = (last.coerceIn(0, maxLine) + linesBelow.coerceAtLeast(0)).coerceAtMost(maxLine)
+        return if (start <= end) start..end else IntRange.EMPTY
+    }
 }

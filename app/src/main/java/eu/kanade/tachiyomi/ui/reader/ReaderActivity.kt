@@ -985,7 +985,9 @@ class ReaderActivity : BaseActivity() {
             }
         }
 
-        private val grayBackgroundColor = Color.rgb(0x20, 0x21, 0x25)
+        // Reader grey is a backdrop choice, independent of the selected accent theme.
+        // It follows the neutral dark page; white/black reader choices stay untouched.
+        private val grayBackgroundColor = Color.rgb(0x14, 0x14, 0x14)
 
         /*
          * Initializes the reader subscriptions.

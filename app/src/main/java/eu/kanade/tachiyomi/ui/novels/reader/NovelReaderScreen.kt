@@ -156,6 +156,7 @@ import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import tachiyomi.presentation.core.components.material.AppControlDefaults
 
 /** 目录树里所有**可展开**（有子节点）的路径集合，用于校验持久化状态是否仍然有效。 */
 private fun expandableTocPaths(nodes: List<NovelTocNode>): Set<String> {
@@ -998,6 +999,9 @@ class NovelReaderViewModel(
         pendingInitialFraction = startFraction
         pendingInitialAnchor = anchor
         pendingInitialLanding = null
+        // 显式打开章节：上一次滚动留下的"重建重放"值属于**旧位置**，必须作废，
+        // 否则重组时它会盖掉本次指定的起始位置（例如点「下一章」却落到目标章一半）。
+        pendingReplayFraction = null
         // 章节切换后立刻按新章节 + 该章位置重算整本百分比，不等第一帧滚动回调；
         // 否则切章瞬间底部会短暂显示上一章的进度（用户明确要求「切章后不能重置成局部进度」）。
         _pendingFraction.value = startFraction
@@ -1052,6 +1056,7 @@ class NovelReaderViewModel(
             fallbackFraction = fallbackFraction.coerceIn(0f, 1f),
         )
         pendingInitialAnchor = null
+        pendingReplayFraction = null
         _pendingFraction.value = fallbackFraction.coerceIn(0f, 1f)
         refreshOverallProgress()
         seekJob = viewModelScope.launch { loadCurrentChapterPaged(chapterIndex) }
@@ -1062,7 +1067,14 @@ class NovelReaderViewModel(
         if (index !in chapters.indices) return
         seekJob?.cancel()
         _currentIndex.value = index
-        pendingInitialFraction = if (forward) 0f else 1f
+        val startFraction = if (forward) 0f else 1f
+        pendingInitialFraction = startFraction
+        pendingInitialAnchor = null
+        pendingInitialLanding = null
+        pendingReplayFraction = null
+        _pendingFraction.value = startFraction
+        chapterFractions[index] = startFraction
+        refreshOverallProgress()
         seekJob = viewModelScope.launch { loadCurrentChapterPaged(index) }
     }
 
@@ -1071,7 +1083,8 @@ class NovelReaderViewModel(
     /** Explicit "next chapter" is a completion of the current one even if the last tick was short. */
     fun next() {
         markChapterRead(currentIndex.value)
-        openChapter(currentIndex.value + 1)
+        // 「下一章」是开始读新章：无论这一章以前读到过哪里，都从章首进入。
+        openChapter(currentIndex.value + 1, fractionOverride = 0f)
     }
 
     // --- TOC tree ------------------------------------------------------------
@@ -1412,6 +1425,9 @@ class NovelReaderViewModel(
     fun seekInChapter(fraction: Float) {
         val f = fraction.coerceIn(0f, 1f)
         pendingInitialFraction = f
+        // 滑块拖动是显式 seek：清掉上一次滚动留下的重放值，否则重组时旧位置会把刚设置的
+        // 位置盖回去（表现为拖动后正文不动、松手拇指弹回）。
+        pendingReplayFraction = null
         _pendingFraction.value = f
         chapterFractions[currentIndex.value] = f
         refreshOverallProgress()
@@ -2438,6 +2454,16 @@ private fun NovelReaderContent(
         controlsVisible = false
     }
 
+    // 点击工具栏上的任何按钮都算一次有效操作（需求：点完「下一章」后 3 秒计时重新开始）。
+    //  - scrollTick++ 重启无操作计时；
+    //  - 清掉累计的滚动距离并丢弃上一次 fraction，避免按钮导致的程序化跳转（章内 fraction
+    //    大跨度变化）被上面的滑动回调误判成"用户滑动"，立刻把工具栏收起。
+    val noteToolbarInteraction: () -> Unit = {
+        scrollTick++
+        scrollAccumulatedPx = 0f
+        lastScrollFraction = null
+    }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -2463,6 +2489,7 @@ private fun NovelReaderContent(
                         modifier = Modifier.padding(top = 8.dp),
                     )
                     Button(
+                        colors = AppControlDefaults.buttonColors(),
                         onClick = onRetry,
                         modifier = Modifier.padding(top = 16.dp),
                     ) {
@@ -2669,7 +2696,7 @@ private fun NovelReaderContent(
                     ) {
                         Column(Modifier.statusBarsPadding()) {
                             androidx.compose.foundation.layout.Row(verticalAlignment = Alignment.CenterVertically) {
-                                IconButton(onClick = onBack) {
+                                IconButton(onClick = { noteToolbarInteraction(); onBack() }) {
                                     Icon(Icons.AutoMirrored.Outlined.ArrowBack, stringResource(MR.strings.action_back), tint = foreground)
                                 }
                                 Text(
@@ -2682,15 +2709,15 @@ private fun NovelReaderContent(
                                     style = MaterialTheme.typography.titleMedium,
                                     modifier = Modifier.weight(1f),
                                 )
-                                IconButton(onClick = { showToc = true }) {
+                                IconButton(onClick = { noteToolbarInteraction(); showToc = true }) {
                                     Icon(Icons.AutoMirrored.Outlined.FormatListBulleted, stringResource(MR.strings.novel_toc), tint = foreground)
                                 }
                                 // 全文搜索入口：与目录/设置同一行、同一 IconButton 规格（48dp 触摸区、
                                 // 同色 tint、同样的点击反馈），保持现有原生工具栏视觉一致。
-                                IconButton(onClick = onOpenSearch) {
+                                IconButton(onClick = { noteToolbarInteraction(); onOpenSearch() }) {
                                     Icon(Icons.Outlined.Search, stringResource(MR.strings.novel_search), tint = foreground)
                                 }
-                                IconButton(onClick = { showSettings = true }) {
+                                IconButton(onClick = { noteToolbarInteraction(); showSettings = true }) {
                                     Icon(Icons.Outlined.Settings, stringResource(MR.strings.novel_settings), tint = foreground)
                                 }
                                 // 文字编码入口**已移入阅读设置面板**（需求：顶部导航栏不再单独显示编码入口）。
@@ -2772,15 +2799,22 @@ private fun NovelReaderContent(
                                     preview = null
                                     sliderInteracting = false
                                 },
+                                colors = AppControlDefaults.sliderColors(),
                             )
                             androidx.compose.foundation.layout.Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween,
                             ) {
-                                TextButton(onClick = onPrevious, enabled = currentIndex > 0) {
+                                TextButton(
+                                    onClick = { noteToolbarInteraction(); onPrevious() },
+                                    enabled = currentIndex > 0,
+                                ) {
                                     Text(stringResource(MR.strings.novel_previous_chapter), color = foreground)
                                 }
-                                TextButton(onClick = onNext, enabled = currentIndex < chapters.lastIndex) {
+                                TextButton(
+                                    onClick = { noteToolbarInteraction(); onNext() },
+                                    enabled = currentIndex < chapters.lastIndex,
+                                ) {
                                     Text(stringResource(MR.strings.novel_next_chapter), color = foreground)
                                 }
                             }

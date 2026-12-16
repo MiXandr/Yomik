@@ -19,9 +19,11 @@ internal abstract class BaseColorScheme {
         isDark: Boolean,
         isAmoled: Boolean,
         overrideDarkSurfaceContainers: Boolean,
+        transformDarkScheme: (ColorScheme) -> ColorScheme = { it },
     ): ColorScheme {
         if (!isDark) return lightScheme.withLightContrastFloor()
 
+        val darkScheme = darkScheme.withNeutralSurfaces(transformDarkScheme)
         if (!isAmoled) return darkScheme
 
         val amoledScheme = darkScheme.copy(

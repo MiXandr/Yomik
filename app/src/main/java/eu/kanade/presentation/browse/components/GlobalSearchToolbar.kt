@@ -31,6 +31,7 @@ import eu.kanade.tachiyomi.ui.browse.source.globalsearch.SourceFilter
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
+import tachiyomi.presentation.core.components.material.AppControlDefaults
 
 @Composable
 fun GlobalSearchToolbar(
@@ -76,7 +77,8 @@ fun GlobalSearchToolbar(
             // TODO: make this UX better; it only applies when triggering a new search
             if (!hideSourceFilter) {
                 FilterChip(
-                    selected = sourceFilter == SourceFilter.PinnedOnly,
+                    colors = AppControlDefaults.filterChipColors(),
+selected = sourceFilter == SourceFilter.PinnedOnly,
                     onClick = { onChangeSearchFilter(SourceFilter.PinnedOnly) },
                     leadingIcon = {
                         Icon(
@@ -91,7 +93,8 @@ fun GlobalSearchToolbar(
                     },
                 )
                 FilterChip(
-                    selected = sourceFilter == SourceFilter.All,
+                    colors = AppControlDefaults.filterChipColors(),
+selected = sourceFilter == SourceFilter.All,
                     onClick = { onChangeSearchFilter(SourceFilter.All) },
                     leadingIcon = {
                         Icon(
@@ -110,7 +113,8 @@ fun GlobalSearchToolbar(
             }
 
             FilterChip(
-                selected = onlyShowHasResults,
+                colors = AppControlDefaults.filterChipColors(),
+selected = onlyShowHasResults,
                 onClick = { onToggleResults() },
                 leadingIcon = {
                     Icon(

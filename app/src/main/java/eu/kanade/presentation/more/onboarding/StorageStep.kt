@@ -52,6 +52,7 @@ import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.util.collectAsState
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import tachiyomi.presentation.core.components.material.AppControlDefaults
 
 /**
  * 迎新「漫画文件夹」步骤。
@@ -202,6 +203,7 @@ internal class StorageStep : OnboardingStep {
 
             // 主操作：实心按钮（原版风格），不再是低对比度的描边药丸。
             Button(
+                colors = AppControlDefaults.buttonColors(),
                 modifier = Modifier.fillMaxWidth(),
                 enabled = !busy,
                 onClick = {

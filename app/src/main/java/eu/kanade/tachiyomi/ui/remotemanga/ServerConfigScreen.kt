@@ -49,6 +49,7 @@ import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource as stringRes
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import tachiyomi.presentation.core.components.material.AppControlDefaults
 
 /**
  * 电脑漫画服务器配置页：名称 + LAN 地址 + Tailscale 地址 + 分别测试连接 + 保存。
@@ -176,7 +177,7 @@ class ServerConfigScreen(private val serverId: String?) : Screen() {
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    Switch(checked = useHttps, onCheckedChange = { useHttps = it })
+                    Switch(checked = useHttps, onCheckedChange = { useHttps = it }, colors = AppControlDefaults.switchColors())
                 }
 
                 if (!useHttps) {
@@ -206,6 +207,7 @@ class ServerConfigScreen(private val serverId: String?) : Screen() {
                         Switch(
                             checked = allowPlaintextDeletion,
                             onCheckedChange = { allowPlaintextDeletion = it },
+                            colors = AppControlDefaults.switchColors(),
                         )
                     }
                 }
@@ -272,6 +274,7 @@ class ServerConfigScreen(private val serverId: String?) : Screen() {
                 }
 
                 Button(
+                    colors = AppControlDefaults.buttonColors(),
                     onClick = {
                         val cleanName = name.trim().ifBlank { lan.substringBefore(':').ifBlank { tailscale.substringBefore(':') } }
                         if (cleanName.isBlank()) {

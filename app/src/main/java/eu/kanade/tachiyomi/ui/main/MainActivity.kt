@@ -36,6 +36,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.VolunteerActivism
 import androidx.compose.material3.Button
+import tachiyomi.presentation.core.components.material.AppControlDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -414,6 +415,7 @@ class MainActivity : BaseActivity() {
                     HorizontalDivider()
 
                     Button(
+                        colors = AppControlDefaults.buttonColors(),
                         modifier = Modifier
                             .padding(top = MaterialTheme.padding.small)
                             .padding(horizontal = MaterialTheme.padding.medium)
@@ -433,7 +435,7 @@ class MainActivity : BaseActivity() {
                             )
                             Text(
                                 text = stringResource(MR.strings.label_support_us),
-                                color = MaterialTheme.colorScheme.onPrimary,
+                                color = AppControlDefaults.buttonContentColor(),
                             )
                         }
                     }

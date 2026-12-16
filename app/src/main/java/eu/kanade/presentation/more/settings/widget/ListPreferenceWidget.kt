@@ -26,6 +26,7 @@ import androidx.compose.ui.unit.dp
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.ScrollbarLazyColumn
 import tachiyomi.presentation.core.i18n.stringResource
+import tachiyomi.presentation.core.components.material.AppControlDefaults
 
 @Composable
 fun <T> ListPreferenceWidget(
@@ -100,6 +101,7 @@ private fun DialogRow(
         RadioButton(
             selected = isSelected,
             onClick = null,
+            colors = AppControlDefaults.radioButtonColors(),
         )
         Text(
             text = label,

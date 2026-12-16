@@ -58,6 +58,7 @@ import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import tachiyomi.presentation.core.components.material.AppControlDefaults
 
 /**
  * 「更多」→ 设置 →「电脑漫画服务器设置」。
@@ -131,6 +132,7 @@ object RemoteServerSettingsScreen : Screen() {
                             onCheckedChange = {
                                 sourcePreferences.showServerMangaInNavigation.set(it)
                             },
+                            colors = AppControlDefaults.switchColors(),
                         )
                     }
                 }
@@ -260,6 +262,7 @@ object RemoteServerSettingsScreen : Screen() {
                 // ---- 添加服务器 ----
                 item(key = "add") {
                     Button(
+                        colors = AppControlDefaults.buttonColors(),
                         onClick = { navigator.push(ServerConfigScreen(null)) },
                         modifier = Modifier
                             .fillMaxWidth()

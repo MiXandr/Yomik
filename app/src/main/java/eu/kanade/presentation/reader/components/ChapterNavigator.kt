@@ -49,6 +49,7 @@ import eu.kanade.presentation.util.isTabletUi
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
 import kotlin.math.roundToInt
+import tachiyomi.presentation.core.components.material.AppControlDefaults
 
 enum class ChapterNavigatorType {
     HORIZONTAL_LTR,
@@ -209,6 +210,7 @@ fun HorizontalChapterNavigator(
                                 .weight(1f)
                                 .padding(horizontal = 8.dp),
                             interactionSource = interactionSource,
+                            colors = AppControlDefaults.sliderColors(),
                         )
 
                         Text(text = totalPages.toString())

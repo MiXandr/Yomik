@@ -210,9 +210,9 @@ private fun buildResultText(
 @Composable
 fun highlightColor(): Color = if (isDarkScheme()) Color(0xFFE5484D) else Color(0xFFC22C33)
 
-/** Blue-grey metadata: light variants on dark surfaces, a deeper blue-grey on light surfaces. */
+/** Metadata uses the theme's neutral secondary ink in dark mode; the light treatment is unchanged. */
 @Composable
-fun metadataColor(): Color = if (isDarkScheme()) Color(0xFF8FB4D8) else Color(0xFF44688C)
+fun metadataColor(): Color = if (isDarkScheme()) MaterialTheme.colorScheme.onSurfaceVariant else Color(0xFF44688C)
 
 @Composable
 fun isDarkScheme(): Boolean = MaterialTheme.colorScheme.background.luminance() < 0.5f

@@ -34,6 +34,7 @@ import mihon.feature.upcoming.components.calendar.Calendar
 import tachiyomi.core.common.Constants
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.i18n.MR
+import tachiyomi.presentation.core.components.material.AppControlDefaults
 import tachiyomi.presentation.core.components.FastScrollLazyColumn
 import tachiyomi.presentation.core.components.TwoPanelBox
 import tachiyomi.presentation.core.components.material.Scaffold
@@ -144,8 +145,8 @@ private fun DateHeading(
             style = MaterialTheme.typography.bodyMedium,
         )
         Badge(
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
+            containerColor = AppControlDefaults.buttonContainerColor(),
+            contentColor = AppControlDefaults.buttonContentColor(),
         ) {
             Text("$mangaCount")
         }

@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.tooling.preview.PreviewLightDark
 import eu.kanade.presentation.theme.TachiyomiPreviewTheme
+import tachiyomi.presentation.core.components.material.AppControlDefaults
 
 @Composable
 fun SwitchPreferenceWidget(
@@ -31,6 +32,7 @@ fun SwitchPreferenceWidget(
                 checked = checked,
                 onCheckedChange = null,
                 modifier = Modifier.padding(start = TrailingWidgetBuffer),
+                colors = AppControlDefaults.switchColors(),
             )
         },
         onPreferenceClick = { onCheckedChanged(!checked) },

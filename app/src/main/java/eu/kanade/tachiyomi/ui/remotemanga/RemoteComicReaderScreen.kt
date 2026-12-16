@@ -94,6 +94,7 @@ import tachiyomi.presentation.core.i18n.stringResource as stringRes
 import tachiyomi.presentation.core.util.collectAsState
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import tachiyomi.presentation.core.components.material.AppControlDefaults
 
 /**
  * 电脑漫画阅读器：支持「单页式」与「条漫（连续纵向）」两种阅读模式。
@@ -426,6 +427,7 @@ class RemoteComicReaderScreen(
                 color = Color.White,
             )
             Button(
+                colors = AppControlDefaults.buttonColors(),
                 onClick = onRetry,
                 modifier = Modifier.padding(top = MaterialTheme.padding.medium),
             ) {
@@ -461,6 +463,7 @@ class RemoteComicReaderScreen(
                 modifier = Modifier
                     .width(220.dp)
                     .padding(horizontal = MaterialTheme.padding.medium),
+                colors = AppControlDefaults.sliderColors(),
             )
         }
     }
@@ -653,6 +656,7 @@ class RemoteComicReaderScreen(
                 color = Color.White,
             )
             Button(
+                colors = AppControlDefaults.buttonColors(),
                 onClick = onRetry,
                 modifier = Modifier.padding(top = MaterialTheme.padding.medium),
             ) {

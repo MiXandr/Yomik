@@ -63,6 +63,7 @@ import tachiyomi.domain.novel.service.NovelTextAlign
 import tachiyomi.domain.novel.service.NovelTypography
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
+import tachiyomi.presentation.core.components.material.AppControlDefaults
 
 /**
  * 阅读设置面板的吸附档位（面板高度 = 可用高度 × [fraction]）。
@@ -413,6 +414,7 @@ private fun SettingsBody(
             value = font.toFloat(),
             onValueChange = { onFontChange(it.toInt()) },
             valueRange = 12f..32f,
+            colors = AppControlDefaults.sliderColors(),
         )
 
         // 行距：只控制**同一段落内部**相邻行的距离。拖动时正文实时跟随（见 TypographySlider）。
@@ -449,6 +451,7 @@ private fun SettingsBody(
             value = horizontalPadding.toFloat(),
             onValueChange = { onHorizontalPaddingChange(it.toInt()) },
             valueRange = 0f..64f,
+            colors = AppControlDefaults.sliderColors(),
         )
 
         // 字体
@@ -456,7 +459,8 @@ private fun SettingsBody(
         Row {
             FontFamilyOptions.forEach { (labelRes, value) ->
                 FilterChip(
-                    selected = fontFamily == value,
+                    colors = AppControlDefaults.filterChipColors(),
+selected = fontFamily == value,
                     onClick = { onFontFamilyChange(value) },
                     label = { Text(stringResource(labelRes)) },
                     modifier = Modifier.padding(end = 6.dp),
@@ -471,6 +475,7 @@ private fun SettingsBody(
                 RadioButton(
                     selected = textAlign == option,
                     onClick = { onTextAlignChange(option) },
+                    colors = AppControlDefaults.radioButtonColors(),
                 )
                 Text(stringResource(option.labelRes()))
             }
@@ -486,6 +491,7 @@ private fun SettingsBody(
             value = firstLineIndent.toFloat(),
             onValueChange = { onFirstLineIndentChange(it.toInt()) },
             valueRange = 0f..4f,
+            colors = AppControlDefaults.sliderColors(),
         )
 
         // 字间距（0～12，单位 0.01em）
@@ -498,12 +504,13 @@ private fun SettingsBody(
             value = letterSpacing.toFloat(),
             onValueChange = { onLetterSpacingChange(it.toInt()) },
             valueRange = 0f..12f,
+            colors = AppControlDefaults.sliderColors(),
         )
 
         // 自动翻页
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(MR.strings.novel_auto_page), modifier = Modifier.weight(1f))
-            Switch(checked = autoPage, onCheckedChange = onAutoPageChange)
+            Switch(checked = autoPage, onCheckedChange = onAutoPageChange, colors = AppControlDefaults.switchColors())
         }
         if (autoPage) {
             Text(
@@ -524,13 +531,14 @@ private fun SettingsBody(
                 valueRange = NovelAutoPage.MIN_SECONDS.toFloat()..NovelAutoPage.MAX_SECONDS.toFloat(),
                 // 1..120 秒、步进 1 秒 → 中间点 118 个。
                 steps = NovelAutoPage.MAX_SECONDS - NovelAutoPage.MIN_SECONDS - 1,
+                colors = AppControlDefaults.sliderColors(),
             )
         }
 
         // 自动滚动
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(MR.strings.novel_auto_scroll), modifier = Modifier.weight(1f))
-            Switch(checked = autoScroll, onCheckedChange = onAutoScrollChange)
+            Switch(checked = autoScroll, onCheckedChange = onAutoScrollChange, colors = AppControlDefaults.switchColors())
         }
         if (autoScroll) {
             Text(
@@ -547,6 +555,7 @@ private fun SettingsBody(
                 onValueChange = { onAutoScrollSpeedChange(NovelAutoScroll.storedOfSliderPosition(it)) },
                 valueRange = NovelAutoScroll.SLIDER_MIN..NovelAutoScroll.SLIDER_MAX,
                 steps = NovelAutoScroll.SLIDER_STEPS,
+                colors = AppControlDefaults.sliderColors(),
             )
         }
 
@@ -559,7 +568,7 @@ private fun SettingsBody(
                     .fillMaxWidth()
                     .clickable { onThemeChange(option) },
             ) {
-                RadioButton(selected = theme == option, onClick = { onThemeChange(option) })
+                RadioButton(selected = theme == option, onClick = { onThemeChange(option) }, colors = AppControlDefaults.radioButtonColors())
                 Text(themeLabel(option), modifier = Modifier.weight(1f))
                 // 每一种主题都给出**该主题真实配色**的缩略预览（原先只有 TEXTURE 有）。
                 // 预览直接取自与正文完全同一套主题色定义（见 NovelThemeSwatch），
@@ -570,17 +579,17 @@ private fun SettingsBody(
 
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(MR.strings.novel_keep_screen_on), modifier = Modifier.weight(1f))
-            Switch(checked = keepScreenOn, onCheckedChange = onKeepScreenOnChange)
+            Switch(checked = keepScreenOn, onCheckedChange = onKeepScreenOnChange, colors = AppControlDefaults.switchColors())
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(MR.strings.novel_fullscreen), modifier = Modifier.weight(1f))
-            Switch(checked = fullscreen, onCheckedChange = onFullscreenChange)
+            Switch(checked = fullscreen, onCheckedChange = onFullscreenChange, colors = AppControlDefaults.switchColors())
         }
 
         // 点击两侧翻页：点击正文左右两侧翻页（章节无关，仅页面级点击翻页）。
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(MR.strings.novel_tap_page_turn), modifier = Modifier.weight(1f))
-            Switch(checked = tapPageTurn, onCheckedChange = onTapPageTurnChange)
+            Switch(checked = tapPageTurn, onCheckedChange = onTapPageTurnChange, colors = AppControlDefaults.switchColors())
         }
 
         // 滑动自动隐藏工具栏（0.0.2 需求 7 的补充开关）。
@@ -597,7 +606,7 @@ private fun SettingsBody(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Switch(checked = toolbarSwipeAutoHide, onCheckedChange = onToolbarSwipeAutoHideChange)
+            Switch(checked = toolbarSwipeAutoHide, onCheckedChange = onToolbarSwipeAutoHideChange, colors = AppControlDefaults.switchColors())
         }
 
         // 背景纹理：深色主题下的细密织物颗粒（浅色/护眼主题自动不生效，见 NovelBackgroundTexture）。
@@ -610,7 +619,7 @@ private fun SettingsBody(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Switch(checked = backgroundTexture, onCheckedChange = onBackgroundTextureChange)
+            Switch(checked = backgroundTexture, onCheckedChange = onBackgroundTextureChange, colors = AppControlDefaults.switchColors())
         }
 
         // 文字编码（从顶部导航栏移入本面板）。
@@ -650,7 +659,7 @@ private fun SettingsBody(
                 .fillMaxWidth()
                 .clickable { onEncodingOverrideChange(null) },
         ) {
-            RadioButton(selected = encodingOverride == null, onClick = { onEncodingOverrideChange(null) })
+            RadioButton(selected = encodingOverride == null, onClick = { onEncodingOverrideChange(null) }, colors = AppControlDefaults.radioButtonColors())
             Text(
                 // 自动行显示检测结果，让用户能判断"检测对不对"；未检测出时给出明确文案。
                 text = stringResource(
@@ -669,7 +678,7 @@ private fun SettingsBody(
                     .fillMaxWidth()
                     .clickable { onEncodingOverrideChange(name) },
             ) {
-                RadioButton(selected = encodingOverride == name, onClick = { onEncodingOverrideChange(name) })
+                RadioButton(selected = encodingOverride == name, onClick = { onEncodingOverrideChange(name) }, colors = AppControlDefaults.radioButtonColors())
                 Text(name, modifier = Modifier.weight(1f))
             }
         }
@@ -753,6 +762,7 @@ private fun TypographySlider(
             onFinish()
         },
         valueRange = 0f..1f,
+        colors = AppControlDefaults.sliderColors(),
     )
 }
 

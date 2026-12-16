@@ -8,4 +8,13 @@
 
     <!-- Default Theme -->
     <color name="divider_default">@color/md_white_1000_12</color>
+
+    <!-- App-owned neutral text states for night platform views. These replace the Material
+         day/night text role tints only during night; alpha states stay as in Material. -->
+    <color name="yomik_dark_primary_text">#E6E6E6</color>
+    <color name="yomik_dark_secondary_text">#999999</color>
+    <color name="yomik_dark_highlight">#E6E6E6</color>
+    <color name="yomik_inverse_primary_text">#191919</color>
+    <color name="yomik_inverse_secondary_text">#606060</color>
+    <color name="yomik_inverse_highlight">#303030</color>
 </resources>

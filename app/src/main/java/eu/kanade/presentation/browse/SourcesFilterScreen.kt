@@ -18,6 +18,7 @@ import tachiyomi.presentation.core.components.FastScrollLazyColumn
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.EmptyScreen
+import tachiyomi.presentation.core.components.material.AppControlDefaults
 
 @Composable
 fun SourcesFilterScreen(
@@ -120,7 +121,7 @@ private fun SourcesFilterItem(
         showLanguageInContent = false,
         onClickItem = { onClickItem(source) },
         action = {
-            Checkbox(checked = enabled, onCheckedChange = null)
+            Checkbox(checked = enabled, onCheckedChange = null, colors = AppControlDefaults.checkboxColors())
         },
     )
 }

@@ -22,6 +22,7 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.VerifiedUser
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import tachiyomi.presentation.core.components.material.AppControlDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -172,11 +173,14 @@ private fun ExtensionContent(
                         val action: @Composable RowScope.() -> Unit =
                             if (header.textRes == MR.strings.ext_updates_pending) {
                                 {
-                                    Button(onClick = { onClickUpdateAll() }) {
+                                    Button(
+                                            onClick = { onClickUpdateAll() },
+                                            colors = AppControlDefaults.buttonColors(),
+                                        ) {
                                         Text(
                                             text = stringResource(MR.strings.ext_update_all),
                                             style = LocalTextStyle.current.copy(
-                                                color = MaterialTheme.colorScheme.onPrimary,
+                                                color = AppControlDefaults.buttonContentColor(),
                                             ),
                                         )
                                     }

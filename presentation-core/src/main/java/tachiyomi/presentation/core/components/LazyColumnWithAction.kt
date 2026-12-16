@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.material3.Button
+import tachiyomi.presentation.core.components.material.AppControlDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -37,6 +38,7 @@ fun LazyColumnWithAction(
         HorizontalDivider()
 
         Button(
+            colors = AppControlDefaults.buttonColors(),
             modifier = Modifier
                 .padding(horizontal = 16.dp, vertical = 8.dp)
                 .fillMaxWidth(),
@@ -45,7 +47,7 @@ fun LazyColumnWithAction(
         ) {
             Text(
                 text = actionLabel,
-                color = MaterialTheme.colorScheme.onPrimary,
+                color = AppControlDefaults.buttonContentColor(),
             )
         }
     }

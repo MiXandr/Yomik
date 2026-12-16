@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
+import tachiyomi.presentation.core.components.material.AppControlDefaults
 
 /**
  * 漫画页顶部的「本地 / 服务器」书架来源切换。
@@ -73,7 +74,8 @@ fun MangaSourceSwitch(
         )
         options.forEachIndexed { index, (isServer, label) ->
             SegmentedButton(
-                selected = serverSelected == isServer,
+                colors = AppControlDefaults.segmentedButtonColors(),
+selected = serverSelected == isServer,
                 onClick = { if (isServer) onSelectServer() else onSelectLocal() },
                 shape = SegmentedButtonDefaults.itemShape(index = index, count = options.size),
                 label = { Text(label) },

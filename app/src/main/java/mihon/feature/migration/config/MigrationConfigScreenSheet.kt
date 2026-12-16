@@ -44,6 +44,7 @@ import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.theme.active
 import tachiyomi.presentation.core.theme.header
 import tachiyomi.presentation.core.util.collectAsState
+import tachiyomi.presentation.core.components.material.AppControlDefaults
 
 @Composable
 fun MigrationConfigScreenSheet(
@@ -82,7 +83,8 @@ fun MigrationConfigScreenSheet(
                         .fastForEach { flag ->
                             val selected = flag in migrationFlags
                             FilterChip(
-                                selected = selected,
+                                colors = AppControlDefaults.filterChipColors(),
+selected = selected,
                                 onClick = {
                                     preferences.migrationFlags.getAndSet { currentFlags ->
                                         if (flag in currentFlags) {
@@ -189,6 +191,7 @@ private fun MigrationSheetSwitchItem(
             Switch(
                 checked = checked,
                 onCheckedChange = null,
+                colors = AppControlDefaults.switchColors(),
             )
         },
         supportingContent = subtitle?.let { { Text(text = subtitle) } },

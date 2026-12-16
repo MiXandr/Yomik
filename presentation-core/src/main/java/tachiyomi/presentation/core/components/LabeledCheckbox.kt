@@ -15,6 +15,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import tachiyomi.presentation.core.components.material.padding
+import tachiyomi.presentation.core.components.material.AppControlDefaults
 
 @Composable
 fun LabeledCheckbox(
@@ -44,6 +45,7 @@ fun LabeledCheckbox(
             checked = checked,
             onCheckedChange = null,
             enabled = enabled,
+            colors = AppControlDefaults.checkboxColors(),
         )
 
         Text(text = label)

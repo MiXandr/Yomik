@@ -1399,6 +1399,8 @@ class NovelPagedView(
      */
     private var safeLineSpacingFloor: Float = 1f
     private var safeFloorKey: Pair<Float, Typeface?>? = null
+    /** 正文自然行框高度（px，行距倍数 = 1），由 [refreshSafeLineSpacingFloor] 的真实排版探针给出。 */
+    private var naturalBodyLineBoxPx: Float = 0f
 
     /** 按 [paint] 的真实度量算出安全下限（带缓存）。 */
     private fun refreshSafeLineSpacingFloor() {
@@ -1414,6 +1416,7 @@ class NovelPagedView(
             .setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE)
             .build()
         val lineBox = probe.getLineTop(1).toFloat()
+        naturalBodyLineBoxPx = lineBox
         // 墨迹高：取一组"上下都伸得最远"的汉字（含下沉的竖钩与上伸的撇）实测边界盒。
         val bounds = Rect()
         paint.getTextBounds("国永夏簿", 0, 4, bounds)
@@ -1937,12 +1940,14 @@ class NovelPagedView(
     /**
      * 预渲染缓冲的高度（像素），见 [PRERENDER_BUFFER_LINES]。
      *
-     * 用**当前正文行高**换算，而不是写死像素：行距/字号改过之后缓冲仍等价于"约 2 行"。
-     * 行高取 `paint.textSize × 当前有效行距倍数`（与 StaticLayout 的行框同量级），
+     * 用**真实正文行框 × 当前有效行距倍数**换算，而不是写死像素，也不用字号近似：
+     * 字号/行距改过之后缓冲仍等价于"约 2 行"。自然行框来自与安全下限同一个真实
+     * StaticLayout 探针（[naturalBodyLineBoxPx]），探针尚未建立时退回 `textSize × 1.2`。
      * 下限 1px 防止除零/零缓冲。
      */
     private fun prerenderBufferPx(): Int {
-        val lineHeight = (paint.textSize * effectiveLineSpacingMult).toInt().coerceAtLeast(1)
+        val naturalLineBox = if (naturalBodyLineBoxPx > 0f) naturalBodyLineBoxPx else paint.textSize * 1.2f
+        val lineHeight = (naturalLineBox * effectiveLineSpacingMult).roundToInt().coerceAtLeast(1)
         return lineHeight * PRERENDER_BUFFER_LINES
     }
 
@@ -1966,21 +1971,24 @@ class NovelPagedView(
      * 向上滚动不需要同样的处理：排版是从文档顶部顺序推进的，视口上方的文字**必然**
      * 已经排好；这里仍留一份缓冲，只为"半行进入视口时墨迹不被裁掉"。
      *
-     * 预算：只在"确实落后"时才花时间，且上限 [LAYOUT_BUDGET_NANOS]（与预排版泵同量级）。
-     * 正常情况下缓冲早已排好，本函数一次预算判断都不花（`contentHeight` 直接满足），
-     * 因此不会给每帧增加可感知的负担，也不会让内存里多存一份文档。
+     * 预算：只在"确实落后"时才花时间。但这里**必须排到** `viewTop + vh + 缓冲` 才返回，
+     * 不能像预排版泵那样到 3ms 就提前退出：否则回退到旧行为——视口边缘或缓冲带里的行
+     * 还没排出来，这一帧自然画不出它们，等后续帧补上时就又出现"文字突然冒出来"。
+     * 正常情况下缓冲早已排好（`contentHeight` 直接满足，一次循环都不进），不会增加每帧负担；
+     * 只有手指/惯性真正追上未排区域时才在这里同步补齐，并且逐块可中断（长章不会一次整章排完）。
+     * 这与"必须真实排好、不能延迟加载"的要求一致：排版可以分批，但任何即将被绘制的帧
+     * 都不允许缺少视口及其上下缓冲行的几何。
      */
     private fun ensurePrerendered(d: ChapterDoc, viewTop: Int) {
         if (d.buildComplete) return
         val needed = viewTop + viewportHeight() + prerenderBufferPx()
         if (d.contentHeight >= needed) return
-        val deadline = System.nanoTime() + LAYOUT_BUDGET_NANOS
         while (!d.buildComplete && d.contentHeight < needed) {
-            // 单片用更细的预算，保证"排一片就能画一帧"的粒度，不会一帧吃掉整块时间。
+            // 每次只排一块左右；contentHeight 在每块结束后提交，所以循环条件检查的是
+            // "已经排到的块边界"确实覆盖了视口和缓冲。
             d.buildStep(LAYOUT_STEP_NANOS)
-            if (System.nanoTime() >= deadline) break
         }
-        // 还没排到缓冲（极长章节 / 极端预算）：让预排版泵在后续帧继续推进。
+        // 尚未整章排完（正常，长章按需求分帧）：让预排版泵在后续帧继续提前排。
         if (!d.buildComplete) kickLayoutPump()
     }
 
@@ -3144,27 +3152,24 @@ class NovelPagedView(
         //    centred StaticLayouts over the body text column, so they use the same translate-then-
         //    draw shape as the segments below (one canvas.save/restore per row, no allocation).
         d.title?.let { title ->
+            val overscanPx = prerenderBufferPx()
             for (row in title.rows) {
                 val layout = row.layout ?: continue
-                val rowBottom = row.docY + row.height
-                if (rowBottom <= viewTop || row.docY >= viewBottom) continue
+                if (row.docY + row.height <= viewTop - overscanPx || row.docY >= viewBottom + overscanPx) continue
                 val rowPaint = row.paint ?: paint
                 val first = layout.getLineForVertical((viewTop - row.docY).coerceAtLeast(0))
                 val last = layout.getLineForVertical(
                     (viewTop - row.docY + vh).coerceAtMost(layout.height - 1).coerceAtLeast(0),
                 )
+                val lines = LineGeometry.overscanLineRange(
+                    first, last, layout.lineCount, PRERENDER_BUFFER_LINES_UP, PRERENDER_BUFFER_LINES,
+                )
+                if (lines.isEmpty()) continue
                 canvas.save()
                 canvas.translate(row.columnLeft, (topPad + row.docY - viewTop).toFloat())
-                // Title rows carry the largest glyphs in the document (1.20-1.56 F), so their
-                // ascenders/serifs overhang the line box the most. Pad the clip the same way the
-                // body text is padded, otherwise a tall glyph's top/bottom is shaved off.
-                canvas.clipRect(
-                    0f,
-                    (layout.getLineTop(first) - LineGeometry.inkPadFor(1f)).toFloat(),
-                    layout.width.toFloat(),
-                    (layout.getLineBottom(last) + LineGeometry.inkPadFor(1f)).toFloat(),
-                )
-                for (line in first..last) {
+                // 不按行框裁剪：标题字号最大、超出行的墨迹最多，行框裁剪会削掉 ascender/serif。
+                // 视口上下各约 2 行也真实绘制，只由屏幕（View）边界自然裁剪。
+                for (line in lines) {
                     canvas.drawText(
                         layout.text,
                         layout.getLineStart(line),
@@ -3185,9 +3190,11 @@ class NovelPagedView(
         // 行距作为倍数在绘制时换算（见 NaturalLineGeometry）。好处是行距变化完全不需要重排，
         // 而且几何与 setLineSpacing 的语义精确一致：
         //   实际行顶 = mult × 自然行顶；行内文字偏移不变。
+        val overscanPx = prerenderBufferPx()
         for (seg in d.segments) {
             val segBottom = seg.docY + seg.height
-            if (segBottom <= viewTop || seg.docY >= viewBottom) continue
+            // 视口外但落在上下缓冲带里的段也要进入窗口：它们的边缘行会被绘制，只是被屏幕边界裁掉。
+            if (segBottom <= viewTop - overscanPx || seg.docY >= viewBottom + overscanPx) continue
             val natural = seg.natural ?: continue
             val layout = natural.layout
             val segPaint = seg.paint ?: paint
@@ -3202,21 +3209,17 @@ class NovelPagedView(
             )
             val first = layout.getLineForVertical(natTop)
             val last = layout.getLineForVertical(natBottom)
+            // 真实 overscan：视口上下各多画约 2 行（用真实行数，而不是估算像素）。
+            val lines = LineGeometry.overscanLineRange(
+                first, last, layout.lineCount, PRERENDER_BUFFER_LINES_UP, PRERENDER_BUFFER_LINES,
+            )
+            if (lines.isEmpty()) continue
             canvas.save()
             // document Y (seg.docY) -> screen Y (topPad) after scrolling by [viewTop]
             canvas.translate(leftEdge.toFloat(), (topPad + seg.docY - viewTop).toFloat())
-            // 裁剪边界必须是**实际（已乘 mult）**坐标，并且向行框外扩一圈墨迹余量：
-            // 汉字的下伸笔画、以及紧行距下相邻行的 descender 都会落到行框之外，
-            // 严格按行框裁剪就会把这些笔画削掉（= "字只显示一部分"）。
-            canvas.clipRect(
-                0f,
-                LineGeometry.scaledLineTop(layout.getLineTop(first), mult) -
-                    LineGeometry.inkPadFor(mult),
-                layout.width.toFloat(),
-                LineGeometry.scaledLineTop(layout.getLineBottom(last), mult) +
-                    LineGeometry.inkPadFor(mult),
-            )
-            for (line in first..last) {
+            // 不按行框裁剪：窗口内所有行都真实绘制。屏幕外的部分由 View 按屏幕边界自然裁剪，
+            // 屏幕内边缘处的下伸笔画/ascender 也因此不会被行框或旧的行窗口削掉。
+            for (line in lines) {
                 val ls = layout.getLineStart(line)
                 val le = layout.getLineEnd(line)
                 // 行顶按 mult 换算；行内 baseline 相对行顶的偏移不随 mult 变化。

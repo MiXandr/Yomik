@@ -126,32 +126,33 @@ android {
         // ============================================================
         // 版本号（**唯一需要手动维护的地方就是下面一行**）
         //
-        //   0.0.2
-        //   └─┬─┘
-        //     └── 正式版本号：本轮要求的最新构建版本号为 0.0.2
+        //   0.0.3-1
+        //   └── 正式版本名；末尾 "-1" 是构建号，也计入下面 versionCode 的最后两位。
         //
         // 以后**只改 `appVersionName` 这一行**即可；`versionCode` 由它自动推导。
         //
-        // versionCode 推导规则：把三段压成一个严格递增的整数，
+        // versionCode 推导规则：前导 x.y.z 与可选的 "-构建号" 压成一个整数，
         //   code = major * 1_000_000 + minor * 10_000 + patch * 100 + build
-        //   0.0.1  →  0*1e6 + 0*1e4 + 1*100 + 0  =  100
-        //   0.0.2  →  0*1e6 + 0*1e4 + 2*100 + 0  =  200
-        //   0.1.0  →  10_000
-        // 这样任何一次升级都必然让 versionCode 变大，且不会回退。
+        //   0.0.1      →  100       0.0.2       →  200
+        //   0.0.3-1    →  301       0.1.0       →  10_000
+        // 没有 "-构建号" 时 build 为 0；带后缀时 build 作为最后两位，故
+        // 0.0.3-1（301）严格大于上一正式版 0.0.2（200）。
+        // 这样升级时 versionCode 会递增，不会回退。
         //
         // 注意：从 1.0.0 (1_000_000) 下调到 0.0.1 (100) 的那一轮，versionCode 会变小。
         // 这**不影响**覆盖安装（同签名同包名即可覆盖，Android 只拒绝 versionCode
         // 更低的**降级安装**，那是 `adb install -d` 的场景，与覆盖安装无关）。
-        // 本轮 0.0.1 → 0.0.2 是正常递增（100 → 200），覆盖安装与降级都不涉及。
+        // 本次 0.0.2 → 0.0.3-1 正常递增（200 → 301）。
         // ============================================================
-        val appVersionName = "0.0.2"
+        val appVersionName = "0.0.3-1"
 
         versionName = appVersionName
         versionCode = appVersionName
-            .split('.')
+            .split('-', limit = 2)
             .let { parts ->
-                val nums = parts.map { it.toIntOrNull() ?: 0 } + List(4) { 0 }
-                nums[0] * 1_000_000 + nums[1] * 10_000 + nums[2] * 100 + nums[3]
+                val nums = parts[0].split('.').map { it.toIntOrNull() ?: 0 } + List(3) { 0 }
+                val build = parts.getOrNull(1)?.toIntOrNull() ?: 0
+                nums[0] * 1_000_000 + nums[1] * 10_000 + nums[2] * 100 + build
             }
 
         buildConfigField("String", "COMMIT_COUNT", "\"${getLatestCommitCount()}\"")
@@ -535,4 +536,3 @@ androidComponents {
         it.packaging.resources.excludes.add("META-INF/*.version")
     }
 }
-

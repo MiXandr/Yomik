@@ -39,6 +39,7 @@ import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import tachiyomi.presentation.core.components.material.AppControlDefaults
 
 /**
  * 服务器漫画书架（漫画页「服务器」一侧的**数据内容**）。
@@ -152,6 +153,7 @@ private fun ServerPicker(
             }
             item {
                 Button(
+                    colors = AppControlDefaults.buttonColors(),
                     onClick = onGoSettings,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -196,6 +198,7 @@ private fun ServerEmptyState(onGoSettings: () -> Unit) {
             modifier = Modifier.padding(top = MaterialTheme.padding.small),
         )
         Button(
+            colors = AppControlDefaults.buttonColors(),
             onClick = onGoSettings,
             modifier = Modifier.padding(top = MaterialTheme.padding.medium),
         ) {

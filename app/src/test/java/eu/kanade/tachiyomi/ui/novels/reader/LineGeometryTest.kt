@@ -230,6 +230,35 @@ class LineGeometryTest {
         assertEquals(LineGeometry.inkPadFor(1f), LineGeometry.inkPadFor(Float.NaN))
     }
 
+    // ---- 真实 overscan 行窗口（上下各约 2 行先绘制，再由屏幕边界自然裁剪） ------------
+
+    @Test
+    fun `overscan window draws two extra lines above and below the viewport`() {
+        val range = LineGeometry.overscanLineRange(first = 10, last = 20, lineCount = 40, linesAbove = 2, linesBelow = 2)
+        assertEquals(8..22, range)
+    }
+
+    @Test
+    fun `overscan window clamps at the first and last line of a layout`() {
+        assertEquals(0..4, LineGeometry.overscanLineRange(0, 2, 10, 2, 2))
+        assertEquals(6..9, LineGeometry.overscanLineRange(8, 9, 10, 2, 2))
+        assertEquals(0..0, LineGeometry.overscanLineRange(0, 0, 1, 2, 2))
+    }
+
+    @Test
+    fun `overscan window is empty for an empty layout or when disabled`() {
+        assertEquals(IntRange.EMPTY, LineGeometry.overscanLineRange(0, 0, 0, 2, 2))
+        assertEquals(5..8, LineGeometry.overscanLineRange(5, 8, 20, 0, 0))
+    }
+
+    @Test
+    fun `overscan window never shrinks the visible lines it is given`() {
+        // 视口本身可能跨很多行；窗口必须完整包含 first..last（夹在 layout 内）。
+        val range = LineGeometry.overscanLineRange(first = 3, last = 12, lineCount = 15, linesAbove = 2, linesBelow = 2)
+        assertTrue(range.first <= 3 && range.last >= 12)
+        assertTrue(range.first >= 0 && range.last <= 14)
+    }
+
     @Test
     fun `clip bounds enclose the whole line box plus padding`() {
         val top = 0

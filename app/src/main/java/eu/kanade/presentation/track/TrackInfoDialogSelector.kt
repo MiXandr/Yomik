@@ -40,6 +40,7 @@ import tachiyomi.presentation.core.components.WheelTextPicker
 import tachiyomi.presentation.core.components.material.AlertDialogContent
 import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
+import tachiyomi.presentation.core.components.material.AppControlDefaults
 
 @Composable
 fun TrackStatusSelector(
@@ -71,6 +72,7 @@ fun TrackStatusSelector(
                             RadioButton(
                                 selected = isSelected,
                                 onClick = null,
+                                colors = AppControlDefaults.radioButtonColors(),
                             )
                             Text(
                                 text = value?.let { stringResource(it) } ?: "",

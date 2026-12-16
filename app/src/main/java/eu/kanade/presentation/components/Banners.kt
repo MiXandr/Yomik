@@ -21,10 +21,11 @@ import androidx.compose.ui.util.fastMap
 import androidx.compose.ui.util.fastMaxBy
 import dev.icerock.moko.resources.StringResource
 import tachiyomi.i18n.MR
+import tachiyomi.presentation.core.components.material.AppControlDefaults
 import tachiyomi.presentation.core.i18n.stringResource
 
 val IncognitoModeBannerBackgroundColor
-    @Composable get() = MaterialTheme.colorScheme.primary
+    @Composable get() = AppControlDefaults.buttonContainerColor()
 
 @Composable
 fun WarningBanner(
@@ -80,7 +81,7 @@ private fun IncognitoModeBanner(modifier: Modifier = Modifier) {
             .fillMaxWidth()
             .padding(4.dp)
             .then(modifier),
-        color = MaterialTheme.colorScheme.onPrimary,
+        color = AppControlDefaults.buttonContentColor(),
         textAlign = TextAlign.Center,
         style = MaterialTheme.typography.labelMedium,
     )

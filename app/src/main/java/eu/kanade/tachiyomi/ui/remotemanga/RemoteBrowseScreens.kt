@@ -92,6 +92,7 @@ import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource as stringRes
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import tachiyomi.presentation.core.components.material.AppControlDefaults
 
 /** YACReader 库的根文件夹 id（folder/0 为空占位，实际根为 1）。 */
 internal const val ROOT_FOLDER_ID = 1
@@ -264,7 +265,10 @@ private fun androidx.compose.foundation.layout.ColumnScope.retryRow(onRetry: () 
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.padding(top = MaterialTheme.padding.medium),
     ) {
-        Button(onClick = onRetry) {
+        Button(
+            onClick = onRetry,
+            colors = AppControlDefaults.buttonColors(),
+        ) {
             Icon(Icons.Outlined.Refresh, contentDescription = null)
             Text(stringRes(MR.strings.action_retry), modifier = Modifier.padding(start = MaterialTheme.padding.extraSmall))
         }

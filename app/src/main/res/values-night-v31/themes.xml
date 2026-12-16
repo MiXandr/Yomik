@@ -1,44 +1,46 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- From ThemeOverlay.Material3.DynamicColors.Dark -->
+    <!-- Night palette is neutral (no wallpaper accents); light dynamic colours are in
+         values-v31/themes.xml and stay unchanged. -->
     <style name="Theme.Tachiyomi.Monet">
-        <!-- Color palettes -->
-        <item name="colorPrimary">@color/m3_sys_color_dynamic_dark_primary</item>
-        <item name="colorOnPrimary">@color/m3_sys_color_dynamic_dark_on_primary</item>
-        <item name="colorPrimaryInverse">@color/m3_sys_color_dynamic_dark_inverse_primary</item>
-        <item name="colorPrimaryContainer">@color/m3_sys_color_dynamic_dark_primary_container</item>
-        <item name="colorOnPrimaryContainer">@color/m3_sys_color_dynamic_dark_on_primary_container</item>
-        <item name="colorSecondary">@color/m3_sys_color_dynamic_dark_secondary</item>
-        <item name="colorOnSecondary">@color/m3_sys_color_dynamic_dark_on_secondary</item>
-        <item name="colorSecondaryContainer">@color/m3_sys_color_dynamic_dark_secondary_container</item>
-        <item name="colorOnSecondaryContainer">@color/m3_sys_color_dynamic_dark_on_secondary_container</item>
-        <item name="colorTertiary">@color/m3_sys_color_dynamic_dark_tertiary</item>
-        <item name="colorOnTertiary">@color/m3_sys_color_dynamic_dark_on_tertiary</item>
-        <item name="colorTertiaryContainer">@color/m3_sys_color_dynamic_dark_tertiary_container</item>
-        <item name="colorOnTertiaryContainer">@color/m3_sys_color_dynamic_dark_on_tertiary_container</item>
-        <item name="android:colorBackground">@color/m3_sys_color_dynamic_dark_background</item>
-        <item name="colorOnBackground">@color/m3_sys_color_dynamic_dark_on_background</item>
-        <item name="colorSurface">@color/m3_sys_color_dynamic_dark_surface</item>
-        <item name="colorOnSurface">@color/m3_sys_color_dynamic_dark_on_surface</item>
-        <item name="colorSurfaceVariant">@color/m3_sys_color_dynamic_dark_surface_variant</item>
-        <item name="colorOnSurfaceVariant">@color/m3_sys_color_dynamic_dark_on_surface_variant</item>
-        <item name="colorSurfaceInverse">@color/m3_sys_color_dynamic_dark_inverse_surface</item>
-        <item name="colorOnSurfaceInverse">@color/m3_sys_color_dynamic_dark_inverse_on_surface</item>
-        <item name="colorOutline">@color/m3_sys_color_dynamic_dark_outline</item>
+        <!-- Night palette: same neutral roles as Compose; neither wallpaper accents nor blue/green
+         Material defaults should leak into native night views or platform dialogs. -->
+        <item name="colorPrimary">@color/tachiyomi_primary</item>
+        <item name="colorOnPrimary">@color/tachiyomi_onPrimary</item>
+        <item name="colorPrimaryInverse">@color/tachiyomi_inversePrimary</item>
+        <item name="colorPrimaryContainer">@color/tachiyomi_primaryContainer</item>
+        <item name="colorOnPrimaryContainer">@color/tachiyomi_onPrimaryContainer</item>
+        <item name="colorSecondary">@color/tachiyomi_secondary</item>
+        <item name="colorOnSecondary">@color/tachiyomi_onSecondary</item>
+        <item name="colorSecondaryContainer">@color/tachiyomi_secondaryContainer</item>
+        <item name="colorOnSecondaryContainer">@color/tachiyomi_onSecondaryContainer</item>
+        <item name="colorTertiary">@color/tachiyomi_tertiary</item>
+        <item name="colorOnTertiary">@color/tachiyomi_onTertiary</item>
+        <item name="colorTertiaryContainer">@color/tachiyomi_tertiaryContainer</item>
+        <item name="colorOnTertiaryContainer">@color/tachiyomi_onTertiaryContainer</item>
+        <item name="android:colorBackground">@color/tachiyomi_background</item>
+        <item name="colorOnBackground">@color/tachiyomi_onBackground</item>
+        <item name="colorSurface">@color/tachiyomi_surface</item>
+        <item name="colorOnSurface">@color/tachiyomi_onSurface</item>
+        <item name="colorSurfaceVariant">@color/tachiyomi_surfaceVariant</item>
+        <item name="colorOnSurfaceVariant">@color/tachiyomi_onSurfaceVariant</item>
+        <item name="colorSurfaceInverse">@color/tachiyomi_inverseSurface</item>
+        <item name="colorOnSurfaceInverse">@color/tachiyomi_inverseOnSurface</item>
+        <item name="colorOutline">@color/tachiyomi_outline</item>
 
-        <!-- Default Framework Text Colors. -->
-        <item name="android:textColorPrimary">@color/m3_dynamic_dark_default_color_primary_text</item>
-        <item name="android:textColorPrimaryInverse">@color/m3_dynamic_default_color_primary_text</item>
-        <item name="android:textColorSecondary">@color/m3_dynamic_dark_default_color_secondary_text</item>
-        <item name="android:textColorSecondaryInverse">@color/m3_dynamic_default_color_secondary_text</item>
-        <item name="android:textColorTertiary">@color/m3_dynamic_dark_default_color_secondary_text</item>
-        <item name="android:textColorTertiaryInverse">@color/m3_dynamic_default_color_secondary_text</item>
-        <item name="android:textColorPrimaryDisableOnly">@color/m3_dynamic_dark_primary_text_disable_only</item>
-        <item name="android:textColorPrimaryInverseDisableOnly">@color/m3_dynamic_primary_text_disable_only</item>
-        <item name="android:textColorHint">@color/m3_dynamic_dark_hint_foreground</item>
-        <item name="android:textColorHintInverse">@color/m3_dynamic_hint_foreground</item>
-        <item name="android:textColorHighlight">@color/m3_dynamic_dark_highlighted_text</item>
-        <item name="android:textColorHighlightInverse">@color/m3_dynamic_highlighted_text</item>
-        <item name="android:textColorAlertDialogListItem">@color/m3_dynamic_dark_default_color_primary_text</item>
+        <!-- Framework text states: neutral app night colours, original pressed/disabled alphas. -->
+        <item name="android:textColorPrimary">@color/m3_dark_default_color_primary_text</item>
+        <item name="android:textColorPrimaryInverse">@color/m3_default_color_primary_text</item>
+        <item name="android:textColorSecondary">@color/m3_dark_default_color_secondary_text</item>
+        <item name="android:textColorSecondaryInverse">@color/m3_default_color_secondary_text</item>
+        <item name="android:textColorTertiary">@color/m3_dark_default_color_secondary_text</item>
+        <item name="android:textColorTertiaryInverse">@color/m3_default_color_secondary_text</item>
+        <item name="android:textColorPrimaryDisableOnly">@color/m3_dark_primary_text_disable_only</item>
+        <item name="android:textColorPrimaryInverseDisableOnly">@color/m3_primary_text_disable_only</item>
+        <item name="android:textColorHint">@color/m3_dark_hint_foreground</item>
+        <item name="android:textColorHintInverse">@color/m3_hint_foreground</item>
+        <item name="android:textColorHighlight">@color/m3_dark_highlighted_text</item>
+        <item name="android:textColorHighlightInverse">@color/m3_highlighted_text</item>
+        <item name="android:textColorAlertDialogListItem">@color/m3_dark_default_color_primary_text</item>
     </style>
 </resources>

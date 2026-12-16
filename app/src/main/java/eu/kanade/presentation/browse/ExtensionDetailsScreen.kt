@@ -19,6 +19,7 @@ import androidx.compose.material.icons.automirrored.outlined.Launch
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import tachiyomi.presentation.core.components.material.AppControlDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -337,12 +338,13 @@ private fun DetailsHeader(
 
             if (onClickAppInfo != null) {
                 Button(
+                    colors = AppControlDefaults.buttonColors(),
                     modifier = Modifier.weight(1f),
                     onClick = onClickAppInfo,
                 ) {
                     Text(
                         text = stringResource(MR.strings.ext_app_info),
-                        color = MaterialTheme.colorScheme.onPrimary,
+                        color = AppControlDefaults.buttonContentColor(),
                     )
                 }
             }
@@ -361,7 +363,7 @@ private fun DetailsHeader(
                         checked = extIncognitoMode,
                         onCheckedChange = onExtIncognitoChange,
                         modifier = Modifier.padding(start = TrailingWidgetBuffer),
-                    )
+                        colors = AppControlDefaults.switchColors(),)
                 }
             },
         )
@@ -445,6 +447,7 @@ private fun SourceSwitchPreference(
                     checked = source.enabled,
                     onCheckedChange = null,
                     modifier = Modifier.padding(start = TrailingWidgetBuffer),
+                    colors = AppControlDefaults.switchColors(),
                 )
             }
         },
