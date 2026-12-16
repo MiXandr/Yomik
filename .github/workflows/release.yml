@@ -4,28 +4,36 @@ on:
     tags:
       - v*
 
-env:
-  MIHON_GITHUB_RELEASE: true
+permissions:
+  contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   get_tag:
-    if: github.repository == 'mihonapp/mihon'
     name: Extract tag name
     runs-on: 'ubuntu-24.04'
     outputs:
       tag: ${{ steps.extract.outputs.tag }}
+      prerelease: ${{ steps.extract.outputs.prerelease }}
 
     steps:
       - name: Get tag name
         id: extract
-        run: echo "tag=${GITHUB_REF/refs\/tags\//}" >> $GITHUB_OUTPUT
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF#refs/tags/}"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          # Beta/RC/alpha (or any other suffixed) tags publish as prereleases; plain vX.Y.Z tags
+          # publish as stable releases.
+          case "$tag" in
+            *-*) echo "prerelease=true" >> "$GITHUB_OUTPUT" ;;
+            *) echo "prerelease=false" >> "$GITHUB_OUTPUT" ;;
+          esac
 
   build:
-    if: github.repository == 'mihonapp/mihon'
     name: Build
     runs-on: 'ubuntu-24.04'
     needs: get_tag
@@ -44,36 +52,37 @@ jobs:
         uses: gradle/actions/setup-gradle@9c971963bec38e04b3d30dcc455b5382be2fdbfb # v6.3.0
 
       - name: Build
-        run: ./gradlew assembleRelease -Pinclude-telemetry
+        run: ./gradlew assembleRelease
         env:
-          storeFileBase64: ${{ secrets.SIGNING_KEY }}
-          storePassword: ${{ secrets.KEY_STORE_PASSWORD }}
-          keyAlias: ${{ secrets.ALIAS }}
-          keyPassword: ${{ secrets.KEY_PASSWORD }}
+          ANDROID_RELEASE_KEYSTORE_BASE64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_BASE64 }}
+          ANDROID_RELEASE_STORE_PASSWORD: ${{ secrets.ANDROID_RELEASE_STORE_PASSWORD }}
+          ANDROID_RELEASE_KEY_ALIAS: ${{ secrets.ANDROID_RELEASE_KEY_ALIAS }}
+          ANDROID_RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEY_PASSWORD }}
 
       - name: Rename APK
         run: |
-          set -e
-
-          mv app/build/outputs/apk/release/app-universal-release.apk mihon-${{ needs.get_tag.outputs.tag }}.apk
-          mv app/build/outputs/apk/release/app-arm64-v8a-release.apk mihon-arm64-v8a-${{ needs.get_tag.outputs.tag }}.apk
-          mv app/build/outputs/apk/release/app-armeabi-v7a-release.apk mihon-armeabi-v7a-${{ needs.get_tag.outputs.tag }}.apk
-          mv app/build/outputs/apk/release/app-x86-release.apk mihon-x86-${{ needs.get_tag.outputs.tag }}.apk
-          mv app/build/outputs/apk/release/app-x86_64-release.apk mihon-x86_64-${{ needs.get_tag.outputs.tag }}.apk
+          set -euo pipefail
+          tag="${{ needs.get_tag.outputs.tag }}"
+          out=app/build/outputs/apk/release
+          mv "$out/app-universal-release.apk" "yomik-$tag.apk"
+          mv "$out/app-arm64-v8a-release.apk" "yomik-arm64-v8a-$tag.apk"
+          mv "$out/app-armeabi-v7a-release.apk" "yomik-armeabi-v7a-$tag.apk"
+          mv "$out/app-x86-release.apk" "yomik-x86-$tag.apk"
+          mv "$out/app-x86_64-release.apk" "yomik-x86_64-$tag.apk"
 
       - name: Upload APK
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: mihon
+          name: yomik
+          if-no-files-found: error
           path: |
-            mihon-${{ needs.get_tag.outputs.tag }}.apk
-            mihon-arm64-v8a-${{ needs.get_tag.outputs.tag }}.apk
-            mihon-armeabi-v7a-${{ needs.get_tag.outputs.tag }}.apk
-            mihon-x86-${{ needs.get_tag.outputs.tag }}.apk
-            mihon-x86_64-${{ needs.get_tag.outputs.tag }}.apk
+            yomik-${{ needs.get_tag.outputs.tag }}.apk
+            yomik-arm64-v8a-${{ needs.get_tag.outputs.tag }}.apk
+            yomik-armeabi-v7a-${{ needs.get_tag.outputs.tag }}.apk
+            yomik-x86-${{ needs.get_tag.outputs.tag }}.apk
+            yomik-x86_64-${{ needs.get_tag.outputs.tag }}.apk
 
   build_foss:
-    if: github.repository == 'mihonapp/mihon'
     name: Build (FOSS)
     runs-on: ubuntu-24.04
     needs: get_tag
@@ -96,28 +105,31 @@ jobs:
       - name: Build
         run: ./gradlew assembleFoss
         env:
-          storeFileBase64: ${{ secrets.SIGNING_KEY }}
-          storePassword: ${{ secrets.KEY_STORE_PASSWORD }}
-          keyAlias: ${{ secrets.ALIAS }}
-          keyPassword: ${{ secrets.KEY_PASSWORD }}
+          ANDROID_RELEASE_KEYSTORE_BASE64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_BASE64 }}
+          ANDROID_RELEASE_STORE_PASSWORD: ${{ secrets.ANDROID_RELEASE_STORE_PASSWORD }}
+          ANDROID_RELEASE_KEY_ALIAS: ${{ secrets.ANDROID_RELEASE_KEY_ALIAS }}
+          ANDROID_RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEY_PASSWORD }}
 
       - name: Rename APK
         run: |
-          set -e
-
-          mv app/build/outputs/apk/foss/app-universal-foss.apk mihon-${{ needs.get_tag.outputs.tag }}-foss.apk
+          set -euo pipefail
+          tag="${{ needs.get_tag.outputs.tag }}"
+          mv app/build/outputs/apk/foss/app-universal-foss.apk "yomik-$tag-foss.apk"
 
       - name: Upload APK
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: mihon-foss
-          path: mihon-${{ needs.get_tag.outputs.tag }}-foss.apk
+          name: yomik-foss
+          if-no-files-found: error
+          path: yomik-${{ needs.get_tag.outputs.tag }}-foss.apk
 
   release:
-    if: github.repository == 'mihonapp/mihon'
     name: Create GitHub Release
     runs-on: ubuntu-24.04
     needs: [get_tag, build, build_foss]
+    # Only runs when both builds succeeded; a failed build never produces a release.
+    permissions:
+      contents: write
 
     steps:
       - name: Download all artifacts
@@ -125,40 +137,32 @@ jobs:
         with:
           merge-multiple: true
 
-      - name: Delete all artifacts
-        uses: geekyeggo/delete-artifact@176a747ab7e287e3ff4787bf8a148716375ca118 # v6.0.0
-        with:
-          failOnError: false
-          name: |
-            mihon
-            mihon-foss
-
       - name: Create GitHub Release
         uses: softprops/action-gh-release@3d0d9888cb7fd7b750713d6e236d1fcb99157228 # v3.0.2
         with:
           tag_name: ${{ needs.get_tag.outputs.tag }}
-          name: Mihon ${{ needs.get_tag.outputs.tag }}
+          name: Yomik ${{ needs.get_tag.outputs.tag }}
           body: |
-            Consider supporting the development on [Patreon](https://www.patreon.com/mihon/membership) or [OpenCollective](https://opencollective.com/mihon/contribute) to keep Mihon improving!
+            Yomik ${{ needs.get_tag.outputs.tag }}
 
-            Check out the [past release notes](https://github.com/mihonapp/mihon/releases) if you're upgrading from an earlier version.
+            ## Downloads
 
-            <!-->
+            - `yomik-${{ needs.get_tag.outputs.tag }}.apk` — universal build for all supported ABIs. Choose this if you are unsure.
+            - `yomik-arm64-v8a-${{ needs.get_tag.outputs.tag }}.apk` — 64-bit ARM devices.
+            - `yomik-armeabi-v7a-${{ needs.get_tag.outputs.tag }}.apk` — 32-bit ARM devices.
+            - `yomik-x86-${{ needs.get_tag.outputs.tag }}.apk`, `yomik-x86_64-${{ needs.get_tag.outputs.tag }}.apk` — x86 devices and emulators.
+            - `yomik-${{ needs.get_tag.outputs.tag }}-foss.apk` — FOSS build without Google Play services (separate package, installs alongside).
 
-
-
-            <!-->
-
-            > [!TIP]
-            >
-            > ### If you are unsure which version to download then go with `mihon-${{ needs.get_tag.outputs.tag }}.apk`
+            These are release builds signed with the Yomik release key. Existing installs must be updated with an APK signed by the same key; debug builds cannot replace them.
           files: |
-            mihon-${{ needs.get_tag.outputs.tag }}.apk
-            mihon-${{ needs.get_tag.outputs.tag }}-foss.apk
-            mihon-arm64-v8a-${{ needs.get_tag.outputs.tag }}.apk
-            mihon-armeabi-v7a-${{ needs.get_tag.outputs.tag }}.apk
-            mihon-x86-${{ needs.get_tag.outputs.tag }}.apk
-            mihon-x86_64-${{ needs.get_tag.outputs.tag }}.apk
-          draft: true
-          prerelease: false
-          token: ${{ secrets.MIHON_BOT_TOKEN }}
+            yomik-${{ needs.get_tag.outputs.tag }}.apk
+            yomik-arm64-v8a-${{ needs.get_tag.outputs.tag }}.apk
+            yomik-armeabi-v7a-${{ needs.get_tag.outputs.tag }}.apk
+            yomik-x86-${{ needs.get_tag.outputs.tag }}.apk
+            yomik-x86_64-${{ needs.get_tag.outputs.tag }}.apk
+            yomik-${{ needs.get_tag.outputs.tag }}-foss.apk
+          fail_on_unmatched_files: true
+          overwrite_files: false
+          draft: false
+          prerelease: ${{ needs.get_tag.outputs.prerelease == 'true' }}
+          token: ${{ secrets.GITHUB_TOKEN }}

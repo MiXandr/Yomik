@@ -65,7 +65,7 @@ import uy.kohesive.injekt.api.get
 
 object SettingsDataScreen : SearchableSettings {
 
-    const val HELP_URL = "https://mihon.app/docs/faq/storage"
+    const val HELP_URL = "https://github.com/MiXandr/Yomik/blob/main/docs/HELP.md#storage-and-library-folder"
 
     @ReadOnlyComposable
     @Composable

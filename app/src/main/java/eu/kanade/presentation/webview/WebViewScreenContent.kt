@@ -318,7 +318,7 @@ fun WebViewScreenContent(
                                     .clip(MaterialTheme.shapes.small)
                                     .clickable {
                                         uriHandler.openUri(
-                                            "https://mihon.app/docs/guides/troubleshooting/#cloudflare",
+                                            "https://github.com/MiXandr/Yomik/blob/main/docs/HELP.md#cloudflare-and-webview-problems",
                                         )
                                     },
                             )

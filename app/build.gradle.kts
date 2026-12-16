@@ -48,16 +48,14 @@ fun org.gradle.api.Project.requireReleaseSigning(storeFile: java.io.File?) {
         if (name.contains("Release") && name.startsWith("validateSigning")) {
             doFirst {
                 throw GradleException(
-                    "正式发布签名未配置。请在仓库根目录创建 `keystore.properties`（已 gitignore），" +
-                        "指向 yomik.jks：\n" +
-                        "  storeFile=yomik.jks\n" +
-                        "  storePassword=<你的口令>\n" +
-                        "  keyAlias=yomik\n" +
-                        "  keyPassword=<你的口令>\n" +
-                        "生成密钥：\n" +
-                        "  keytool -genkeypair -v -keystore yomik.jks -alias yomik " +
-                        "-keyalg RSA -keysize 2048 -validity 10950 -dname \"CN=Yomik, O=Yomik, C=CN\"\n" +
-                        "拒绝用 debug 证书产出 release 包（P0-6）。",
+                    "Release signing is not configured. Use the EXISTING Yomik release keystore " +
+                        "(never generate a new one; its certificate is what existing installs trust).\n" +
+                        "Either provide environment variables:\n" +
+                        "  ANDROID_RELEASE_KEYSTORE_BASE64, ANDROID_RELEASE_STORE_PASSWORD, " +
+                        "ANDROID_RELEASE_KEY_ALIAS, ANDROID_RELEASE_KEY_PASSWORD\n" +
+                        "or create `keystore.properties` in the repository root (gitignored) with " +
+                        "storeFile/storePassword/keyAlias/keyPassword.\n" +
+                        "Refusing to ship a release signed with the debug key.",
                 )
             }
         }
@@ -66,10 +64,10 @@ fun org.gradle.api.Project.requireReleaseSigning(storeFile: java.io.File?) {
         if (name.contains("Release") && (name.startsWith("assemble") || name.startsWith("bundle"))) {
             doFirst {
                 throw GradleException(
-                    "Release signing is not configured. Create `keystore.properties` at the repo " +
-                        "root (gitignored) with storeFile/storePassword/keyAlias/keyPassword, or " +
-                        "build the debug variant. Refusing to ship a release signed with the debug " +
-                        "key (P0-6).",
+                    "Release signing is not configured. Use the existing Yomik release keystore " +
+                        "through the ANDROID_RELEASE_* environment variables or a gitignored " +
+                        "`keystore.properties`; or build the debug variant. Refusing to ship a " +
+                        "release signed with the debug key.",
                 )
             }
         }
@@ -80,23 +78,36 @@ fun org.gradle.api.Project.requireReleaseSigning(storeFile: java.io.File?) {
  * Reads the release keystore configuration, or `null` when it is not configured.
  *
  * 取值优先级（高 → 低）：
- * 1. 环境变量 `YOMIK_KEYSTORE` / `YOMIK_STORE_PASSWORD` / `YOMIK_KEY_ALIAS` / `YOMIK_KEY_PASSWORD`
- *    —— 用于本机一次性出包：口令只存在于进程环境里，**不落任何文件**；
+ * 1. CI/本机环境变量：`ANDROID_RELEASE_KEYSTORE_BASE64`（base64 的 yomik.jks）+
+ *    `ANDROID_RELEASE_STORE_PASSWORD` / `ANDROID_RELEASE_KEY_ALIAS` /
+ *    `ANDROID_RELEASE_KEY_PASSWORD`；或者 `ANDROID_RELEASE_KEYSTORE_PATH`
+ *    指向磁盘上已有的 yomik.jks；
  * 2. `keystore.properties`（仓库根目录，已 gitignore）。
  *
  * 两种方式都**不会**把口令写进仓库：本文件里没有任何字面量密钥或口令。
+ * base64 只解码到临时目录里的一次性文件，口令只存在于进程环境中。
  */
 fun readReleaseKeystore(): ReleaseKeystore? {
-    val envStore = System.getenv("YOMIK_KEYSTORE")
-    val envStorePassword = System.getenv("YOMIK_STORE_PASSWORD")
-    if (!envStore.isNullOrBlank() && !envStorePassword.isNullOrBlank()) {
-        val file = rootProject.file(envStore)
+    val envStorePassword = System.getenv("ANDROID_RELEASE_STORE_PASSWORD")?.takeIf { it.isNotEmpty() }
+    val envStoreBase64 = System.getenv("ANDROID_RELEASE_KEYSTORE_BASE64")?.takeIf { it.isNotBlank() }
+    val envStorePath = System.getenv("ANDROID_RELEASE_KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
+    if ((envStoreBase64 != null || envStorePath != null) && envStorePassword != null) {
+        val file = if (envStoreBase64 != null) {
+            val decoded = Base64.decode(envStoreBase64)
+            val tempDir = System.getenv("RUNNER_TEMP")?.takeIf { it.isNotBlank() }
+                ?.let { rootProject.file(it) }
+                ?: layout.buildDirectory.dir("release-keystore").get().asFile.apply { mkdirs() }
+            tempDir.resolve("yomik-release.jks").apply { writeBytes(decoded) }
+        } else {
+            rootProject.file(envStorePath!!)
+        }
         if (!file.exists()) return null
         return ReleaseKeystore(
             storeFile = file,
             storePassword = envStorePassword,
-            keyAlias = System.getenv("YOMIK_KEY_ALIAS") ?: "yomik",
-            keyPassword = System.getenv("YOMIK_KEY_PASSWORD") ?: envStorePassword,
+            keyAlias = System.getenv("ANDROID_RELEASE_KEY_ALIAS")?.takeIf { it.isNotBlank() } ?: "yomik",
+            keyPassword = System.getenv("ANDROID_RELEASE_KEY_PASSWORD")?.takeIf { it.isNotEmpty() }
+                ?: envStorePassword,
         )
     }
 
@@ -169,40 +180,17 @@ android {
     // 背景：调整前 debug/release 读的是**同一个** keystore，而它实质上是 Android SDK
     // 的标准 debug 证书，不能用作正式发布签名。
     //
-    //   debug   -> Android 插件默认 debug 签名（日常开发/模拟器）
-    //   release -> 只认 keystore.properties 声明的正式 keystore：yomik.jks / alias yomik
+    //   debug   -> Android 插件默认 debug 签名（日常开发/模拟器），任何环境变量都不改动它
+    //   release -> 只认正式 keystore：yomik.jks / alias yomik
     //
     // 密码只来自 keystore.properties（gitignore）或 CI 环境变量，本文件无任何字面量密钥。
     // ============================================================
-    if (System.getenv("MIHON_GITHUB_RELEASE").toBoolean()) {
-        val tempStoreFile = file(System.getenv("RUNNER_TEMP")).resolve("antsy.keystore")
-
-        val storeFileBytes = System.getenv("storeFileBase64").let(Base64::decode)
-        tempStoreFile.outputStream().use { it.write(storeFileBytes) }
-
-        signingConfigs {
-            named("debug") {
-                storeFile = tempStoreFile
-                storePassword = System.getenv("storePassword")
-                keyAlias = System.getenv("keyAlias")
-                keyPassword = System.getenv("keyPassword")
-            }
-        }
-    }
-
     signingConfigs {
-        // P0-6: an explicit, separate release config. The CI path reuses the environment-provided
-        // key (a real key, not the AOSP debug key); a local build reads `keystore.properties`.
+        // An explicit, separate release config. CI and local builds both resolve the existing
+        // Yomik release keystore through `readReleaseKeystore()`.
         create("release") {
             val configured = readReleaseKeystore()
-            val ciStore = System.getenv("RUNNER_TEMP")
-                ?.let { rootProject.file("$it/antsy.keystore") }
-            if (System.getenv("MIHON_GITHUB_RELEASE").toBoolean() && ciStore?.exists() == true) {
-                storeFile = ciStore
-                storePassword = System.getenv("storePassword")
-                keyAlias = System.getenv("keyAlias")
-                keyPassword = System.getenv("keyPassword")
-            } else if (configured != null && configured.storeFile.exists()) {
+            if (configured != null && configured.storeFile.exists()) {
                 storeFile = configured.storeFile
                 storePassword = configured.storePassword
                 keyAlias = configured.keyAlias

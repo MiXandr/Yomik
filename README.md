@@ -75,8 +75,10 @@ Yomik is distributed as an APK. It is not on any app store.
 2. Allow installs from your browser or file manager when prompted.
 3. Install and open.
 
-Builds are signed with a consistent key, so a newer version installs over an older one.
-**About → Version** shows the installed build and can check GitHub Releases for a newer APK.
+Release APKs are signed with the Yomik release key, so a newer version installs over an older
+one. **About → Version** only shows the installed build (and copies debug information when
+tapped); the app has no built-in update checker. To update, download a newer APK from
+[GitHub Releases](https://github.com/MiXandr/Yomik/releases) yourself.
 
 ### First run
 
@@ -117,10 +119,22 @@ Worth knowing before installing:
 ./gradlew assembleRelease
 ```
 
-Output goes to `app/build/outputs/apk/release/`. Release builds require a signing configuration:
-create `keystore.properties` in the repository root (git-ignored) with `storeFile`,
-`storePassword`, `keyAlias` and `keyPassword`. Without it the release build fails on purpose
-rather than silently producing a debug-signed APK.
+Output goes to `app/build/outputs/apk/release/`. Release builds need signing with the existing
+Yomik release key. Either provide `ANDROID_RELEASE_KEYSTORE_BASE64`,
+`ANDROID_RELEASE_STORE_PASSWORD`, `ANDROID_RELEASE_KEY_ALIAS` and
+`ANDROID_RELEASE_KEY_PASSWORD` (or `ANDROID_RELEASE_KEYSTORE_PATH` instead of the base64) as
+environment variables, or create `keystore.properties` in the repository root (git-ignored) with
+`storeFile`, `storePassword`, `keyAlias` and `keyPassword`. Without a key the release build fails
+on purpose rather than silently producing a debug-signed APK. Never create a new release key for
+an existing install: updates must be signed with the same key.
+
+For CI or a quick check without a key, build the debug variant instead:
+
+```bash
+./gradlew assembleDebug
+```
+
+See the [help guide](./docs/HELP.md) for storage, local files, tracking and updates.
 
 | Flag | Effect |
 | --- | --- |

@@ -789,7 +789,7 @@ class LocalSource(
 
     companion object {
         const val ID = 0L
-        const val HELP_URL = "https://mihon.app/docs/guides/local-source/"
+        const val HELP_URL = "https://github.com/MiXandr/Yomik/blob/main/docs/HELP.md#local-files"
 
         /** 多目录 ZIP 根图片单元的章节展示名（url 用尾斜杠 `${manga.url}/` 表达根，见 getChapterList）。 */
         internal const val ROOT_UNIT_NAME = "Root"
