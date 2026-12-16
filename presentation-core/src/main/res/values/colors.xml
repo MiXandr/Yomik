@@ -3,7 +3,21 @@
     <color name="cover_placeholder">#1F888888</color>
 
     <!-- Default Theme -->
-    <color name="divider_default">@color/md_black_1000_12</color>
+    <color name="divider_default">@color/yomik_day_divider</color>
+
+    <!-- App-owned warm neutral day ink for platform views and native dialogs. The selector
+         files in app/src/main/res/color keep Material's original enabled/pressed/disabled
+         alphas. Night variants live in values-night. -->
+    <color name="yomik_day_primary_text">#242424</color>
+    <color name="yomik_day_secondary_text">#64635E</color>
+    <color name="yomik_day_highlight">#242424</color>
+    <color name="yomik_day_divider">#E2E0DB</color>
+    <!-- True light-on-dark text for platform widgets in the day bucket. Do not use the
+         near-white ink above for standard M3 names: the app's relative day/night families
+         reverse on a dark inverse surface. -->
+    <color name="yomik_day_inverse_primary_text">#E6E6E6</color>
+    <color name="yomik_day_inverse_secondary_text">#999999</color>
+    <color name="yomik_day_inverse_highlight">#E6E6E6</color>
 
     <!-- AMOLED Mode -->
     <color name="amoled_background">#000000</color>

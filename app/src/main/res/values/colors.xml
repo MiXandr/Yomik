@@ -16,5 +16,5 @@
     <color name="ic_launcher_background">#000000</color>
 
     <!-- Launch window / brand surface for the light theme. -->
-    <color name="brand_surface">#FAFAFA</color>
+    <color name="brand_surface">#F5F4F0</color>
 </resources>

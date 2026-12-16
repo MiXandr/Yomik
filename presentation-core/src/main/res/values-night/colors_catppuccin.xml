@@ -37,7 +37,7 @@
     <color name="catppuccin_onSurfaceVariant">#999999</color>
     <color name="catppuccin_outline">#707070</color>
     <color name="catppuccin_outlineVariant">#292929</color>
-    <color name="catppuccin_scrim">#FF11111B</color>
+    <color name="catppuccin_scrim">#FF000000</color>
     <color name="catppuccin_inverseSurface">#E6E6E6</color>
     <color name="catppuccin_inverseOnSurface">#191919</color>
     <color name="catppuccin_inversePrimary">#8839EF</color>

@@ -22,7 +22,9 @@ internal abstract class BaseColorScheme {
         transformLightScheme: (ColorScheme) -> ColorScheme = { it },
         transformDarkScheme: (ColorScheme) -> ColorScheme = { it },
     ): ColorScheme {
-        if (!isDark) return lightScheme.transformLightScheme().withLightContrastFloor()
+        // Legacy presets first receive their authored contrast floor. A supplied neutral
+        // palette replaces those surfaces last, with its own explicit, tested day steps.
+        if (!isDark) return transformLightScheme(lightScheme.withLightContrastFloor())
 
         val darkScheme = darkScheme.withNeutralSurfaces(transformDarkScheme)
         if (!isAmoled) return darkScheme

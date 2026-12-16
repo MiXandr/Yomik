@@ -10,6 +10,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import eu.kanade.domain.ui.model.ThemeMode
 import tachiyomi.i18n.MR
+import tachiyomi.presentation.core.components.material.AppControlDefaults
 import tachiyomi.presentation.core.i18n.stringResource
 
 private val options = mapOf(
@@ -38,6 +39,7 @@ internal fun AppThemeModePreferenceWidget(
                             index,
                             options.size,
                         ),
+                        colors = AppControlDefaults.segmentedButtonColors(),
                     ) {
                         Text(stringResource(labelRes))
                     }

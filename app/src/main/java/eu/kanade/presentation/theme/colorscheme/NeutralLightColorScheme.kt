@@ -32,8 +32,8 @@ internal object NeutralLightColorScheme {
     val SurfaceDim: Color get() = palette.dim
     val InverseSurface: Color get() = palette.inverseSurface
     val InverseOnSurface: Color get() = palette.inverseOnSurface
-    val NeutralSecondary: Color = Color(0xFF666560)
-    val NeutralTertiary: Color = Color(0xFF666560)
+    val NeutralSecondary: Color = Color(0xFF64635E)
+    val NeutralTertiary: Color = Color(0xFF64635E)
     val InversePrimary: Color = Color(0xFFC4C1BA)
 
     private val palette = NeutralPalette(
@@ -45,7 +45,7 @@ internal object NeutralLightColorScheme {
         control = Color(0xFFE9E8E3),
         selected = Color(0xFFE2E0DA),
         primaryText = Color(0xFF242424),
-        secondaryText = Color(0xFF666560),
+        secondaryText = Color(0xFF64635E),
         outline = Color(0xFF8B8881),
         divider = Color(0xFFE2E0DB),
         surfaceTint = Color(0xFF242424),

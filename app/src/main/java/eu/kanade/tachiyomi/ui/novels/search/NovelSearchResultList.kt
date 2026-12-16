@@ -210,9 +210,9 @@ private fun buildResultText(
 @Composable
 fun highlightColor(): Color = if (isDarkScheme()) Color(0xFFE5484D) else Color(0xFFC22C33)
 
-/** Metadata uses the theme's neutral secondary ink in dark mode; the light treatment is unchanged. */
+/** Search metadata uses the same neutral secondary ink in both modes. */
 @Composable
-fun metadataColor(): Color = if (isDarkScheme()) MaterialTheme.colorScheme.onSurfaceVariant else Color(0xFF44688C)
+fun metadataColor(): Color = MaterialTheme.colorScheme.onSurfaceVariant
 
 @Composable
 fun isDarkScheme(): Boolean = MaterialTheme.colorScheme.background.luminance() < 0.5f

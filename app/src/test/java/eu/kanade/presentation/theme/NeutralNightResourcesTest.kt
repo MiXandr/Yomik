@@ -224,9 +224,11 @@ class NeutralNightResourcesTest {
         assertTrue(nightTheme.contains("@color/m3_dark_default_color_primary_text"))
         assertTrue(nightTheme.contains("@color/m3_dark_hint_foreground"))
         assertTrue(
-            lightTheme.contains("@color/m3_sys_color_dynamic_light_primary"),
-            "the light Monet palette must not be rewritten",
+            lightTheme.contains("@color/tachiyomi_primary"),
+            "the day Monet palette uses the neutral app palette",
         )
+        assertTrue(!lightTheme.contains("m3_sys_color_dynamic_light_"), "dynamic day roles leaked")
+        assertTrue(!lightTheme.contains("m3_dynamic_"), "dynamic day text leaked")
         val widgets = File(project, "presentation-widget/src/main/res/values-night-v31/colors_appwidget.xml").readText()
         assertTrue(!widgets.contains("m3_sys_color_dynamic_dark_"))
         listOf(
