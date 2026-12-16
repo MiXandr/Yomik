@@ -41,6 +41,9 @@ class NovelReaderControlsBehaviorTest {
         return screenSource.substring(start)
     }
 
+    /** Whitespace-insensitive view, so ktlint wrapping call sites never breaks these structure checks. */
+    private fun compact(source: String): String = source.replace(Regex("\\s+"), " ")
+
     @Test
     fun `next chapter opens the target chapter at its start`() {
         val next = blockAfter("fun next() {").substringBefore("\n    }")
@@ -73,12 +76,14 @@ class NovelReaderControlsBehaviorTest {
         note shouldContain "lastScrollFraction = null"
 
         // 顶部 4 个 IconButton 与底部「上一章 / 下一章」都要经由该回调。
-        val toolbar = screenSource.substringAfter("IconButton(onClick = { noteToolbarInteraction(); onBack() })")
-        toolbar shouldContain "noteToolbarInteraction(); showToc = true"
-        toolbar shouldContain "noteToolbarInteraction(); onOpenSearch()"
-        toolbar shouldContain "noteToolbarInteraction(); showSettings = true"
-        toolbar shouldContain "noteToolbarInteraction(); onPrevious()"
-        toolbar shouldContain "noteToolbarInteraction(); onNext()"
+        // 调用点可以是单行内联，也可以被 ktlint 折成多行；比较前统一压缩空白。
+        val toolbar = compact(screenSource)
+        toolbar shouldContain "IconButton(onClick = { noteToolbarInteraction() onBack() })"
+        toolbar shouldContain "noteToolbarInteraction() showToc = true"
+        toolbar shouldContain "noteToolbarInteraction() onOpenSearch()"
+        toolbar shouldContain "noteToolbarInteraction() showSettings = true"
+        toolbar shouldContain "noteToolbarInteraction() onPrevious()"
+        toolbar shouldContain "noteToolbarInteraction() onNext()"
         Regex("noteToolbarInteraction\\(\\)").findAll(screenSource).count() shouldBeGreaterThanOrEqual 6
     }
 }

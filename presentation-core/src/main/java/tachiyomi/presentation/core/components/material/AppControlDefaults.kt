@@ -94,9 +94,6 @@ object AppControlDefaults {
             disabledLeadingIconColor = scheme.onSurface.copy(alpha = DISABLED_ALPHA),
             disabledTrailingIconColor = scheme.onSurface.copy(alpha = DISABLED_ALPHA),
             disabledSelectedContainerColor = scheme.onSurface.copy(alpha = DISABLED_CONTAINER_ALPHA),
-            disabledSelectedLabelColor = scheme.onSurface.copy(alpha = DISABLED_ALPHA),
-            disabledSelectedLeadingIconColor = scheme.onSurface.copy(alpha = DISABLED_ALPHA),
-            disabledSelectedTrailingIconColor = scheme.onSurface.copy(alpha = DISABLED_ALPHA),
         )
     }
 
@@ -129,9 +126,7 @@ object AppControlDefaults {
             checkedCheckmarkColor = scheme.onPrimaryContainer,
             checkedBoxColor = scheme.primaryContainer,
             checkedBorderColor = scheme.primaryContainer,
-            uncheckedColor = scheme.outline,
-            disabledCheckedColor = scheme.onSurface.copy(alpha = DISABLED_ALPHA),
-            disabledUncheckedColor = scheme.onSurface.copy(alpha = DISABLED_ALPHA),
+            uncheckedBorderColor = scheme.outline,
         )
     }
 

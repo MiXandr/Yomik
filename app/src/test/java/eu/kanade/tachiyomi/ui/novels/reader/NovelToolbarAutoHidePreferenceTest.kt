@@ -42,6 +42,9 @@ class NovelToolbarAutoHidePreferenceTest {
         repoFile("app/src/main/java/eu/kanade/tachiyomi/ui/novels/reader/NovelReaderSettingsPanel.kt").readText()
     }
 
+    /** Whitespace-insensitive view, so ktlint wrapping the Switch call never breaks these structure checks. */
+    private fun compact(source: String): String = source.replace(Regex("\\s+"), " ")
+
     @Test
     fun `the preference key exists and defaults to enabled`() {
         preferencesSource shouldContain "pref_novel_toolbar_swipe_auto_hide"
@@ -76,7 +79,7 @@ class NovelToolbarAutoHidePreferenceTest {
     fun `the settings panel exposes the switch through string resources`() {
         panelSource shouldContain "MR.strings.novel_toolbar_swipe_auto_hide"
         panelSource shouldContain "MR.strings.novel_toolbar_swipe_auto_hide_summary"
-        panelSource shouldContain "Switch(checked = toolbarSwipeAutoHide"
+        compact(panelSource) shouldContain "Switch( checked = toolbarSwipeAutoHide"
         panelSource shouldContain "onToolbarSwipeAutoHideChange"
     }
 
