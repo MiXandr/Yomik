@@ -1,13 +1,16 @@
 pluginManagement {
     includeBuild("gradle/build-logic")
     repositories {
+        // Official repositories first: the Aliyun mirrors answer some plugin markers with
+        // HTTP 502, and a 5xx response aborts resolution instead of falling through to the
+        // next repository. The mirrors are kept below as a fallback.
+        google()
+        mavenCentral()
+        gradlePluginPortal()
         maven(url = "https://maven.aliyun.com/repository/google")
         maven(url = "https://maven.aliyun.com/repository/central")
         maven(url = "https://maven.aliyun.com/repository/gradle-plugin")
         maven(url = "https://maven.aliyun.com/repository/public")
-        google()
-        mavenCentral()
-        gradlePluginPortal()
         maven(url = "https://www.jitpack.io")
     }
 }
