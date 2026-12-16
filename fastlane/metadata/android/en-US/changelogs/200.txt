@@ -1,0 +1,7 @@
+Yomik 0.0.2
+
+* Novel reader: select text and copy it.
+* Novel reader: the toolbar hides itself while reading (can be turned off).
+* Continue reading opens the reading screen directly.
+* Fixed text clipped at the top and bottom edges while scrolling.
+* Fixed the reading position after a chapter change or screen rotation.
