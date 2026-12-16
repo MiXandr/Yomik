@@ -1,25 +1,27 @@
 pluginManagement {
     repositories {
+        // Official repositories first: the Aliyun mirrors can answer with HTTP 502, which
+        // aborts resolution instead of falling through to the next repository.
+        google()
+        mavenCentral()
+        gradlePluginPortal()
         maven(url = "https://maven.aliyun.com/repository/google")
         maven(url = "https://maven.aliyun.com/repository/central")
         maven(url = "https://maven.aliyun.com/repository/gradle-plugin")
         maven(url = "https://maven.aliyun.com/repository/public")
-        gradlePluginPortal()
-        google()
-        mavenCentral()
     }
 }
 
 dependencyResolutionManagement {
     @Suppress("UnstableApiUsage")
     repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
         maven(url = "https://maven.aliyun.com/repository/google")
         maven(url = "https://maven.aliyun.com/repository/central")
         maven(url = "https://maven.aliyun.com/repository/gradle-plugin")
         maven(url = "https://maven.aliyun.com/repository/public")
-        google()
-        mavenCentral()
-        gradlePluginPortal()
     }
     versionCatalogs {
         create("libs") {

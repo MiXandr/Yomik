@@ -27,12 +27,15 @@ dependencyResolutionManagement {
 
     @Suppress("UnstableApiUsage")
     repositories {
+        // Resolve from the official repositories first. The Aliyun mirrors sometimes answer
+        // with HTTP 502, and Gradle aborts instead of trying the next repository on a 5xx.
+        google()
+        mavenCentral()
+        gradlePluginPortal()
         maven(url = "https://maven.aliyun.com/repository/google")
         maven(url = "https://maven.aliyun.com/repository/central")
         maven(url = "https://maven.aliyun.com/repository/gradle-plugin")
         maven(url = "https://maven.aliyun.com/repository/public")
-        google()
-        mavenCentral()
         maven(url = "https://www.jitpack.io")
     }
 }
