@@ -11,15 +11,11 @@ import com.eygraber.sqldelight.androidx.driver.AndroidxSqliteDatabaseType
 import com.eygraber.sqldelight.androidx.driver.AndroidxSqliteDriver
 import com.eygraber.sqldelight.androidx.driver.FileProvider
 import com.eygraber.sqldelight.androidx.driver.SqliteJournalMode
-import eu.kanade.domain.track.store.DelayedTrackingStore
 import eu.kanade.tachiyomi.data.cache.ChapterCache
 import eu.kanade.tachiyomi.data.cache.CoverCache
 import eu.kanade.tachiyomi.data.novel.NovelLibraryScanner
 import eu.kanade.tachiyomi.data.novel.NovelLibraryStore
 import eu.kanade.tachiyomi.data.saver.ImageSaver
-import eu.kanade.tachiyomi.data.track.TrackerManager
-import eu.kanade.tachiyomi.extension.ExtensionManager
-import eu.kanade.tachiyomi.network.JavaScriptEngine
 import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.source.AndroidSourceManager
 import kotlinx.serialization.json.Json
@@ -188,7 +184,6 @@ class AppModule(val app: Application) : InjektModule {
         addSingletonFactory { CoverCache(app) }
 
         addSingletonFactory { NetworkHelper(app, get()) }
-        addSingletonFactory { JavaScriptEngine(app) }
 
         // P0-1: the hidden-space unlock state is a process-wide singleton. It was previously only
         // resolved through `Injekt.get()` at call sites whose defaults happened to work, but the
@@ -198,6 +193,15 @@ class AppModule(val app: Application) : InjektModule {
         // which is also the correct semantics: unlocking one shelf must not touch the other.
         addSingletonFactory { eu.kanade.tachiyomi.data.library.HiddenSpaceSession() }
 
+        // Global search -> shelf "locate file" hand-off (one process-wide channel for both shelves).
+        addSingletonFactory { eu.kanade.tachiyomi.data.library.LibraryLocate() }
+
+        // Global smart search index builder (stateless; resolves its repositories from Injekt).
+        // Its novel chapter plan provider is resolved through Injekt as well, so it has to be
+        // registered explicitly (the search screen normally constructs its own instance).
+        addSingletonFactory { eu.kanade.tachiyomi.ui.novels.search.NovelSearchEngine() }
+        addSingletonFactory { eu.kanade.tachiyomi.ui.search.GlobalSearchIndexer() }
+
         // P0-1: also resolved by `NovelLibraryViewModel`'s constructor. Like `HiddenSpaceSession`
         // above, it was resolved through `Injekt.get()` without ever being registered, so opening
         // the Novels tab on a fresh install threw
@@ -206,11 +210,7 @@ class AppModule(val app: Application) : InjektModule {
             eu.kanade.tachiyomi.data.library.LocalFileRemover(get())
         }
 
-        addSingletonFactory<SourceManager> { AndroidSourceManager(app, get(), get()) }
-        addSingletonFactory { ExtensionManager(app) }
-
-        addSingletonFactory { TrackerManager() }
-        addSingletonFactory { DelayedTrackingStore(app) }
+        addSingletonFactory<SourceManager> { AndroidSourceManager(app, get()) }
 
         addSingletonFactory { ImageSaver(app) }
 
@@ -289,8 +289,8 @@ class AppModule(val app: Application) : InjektModule {
 
         // 后台预热昂贵组件（DB 打开、扩展扫描、小说库快照收集），加快冷启动。
         // 原实现误用 ContextCompat.getMainExecutor（主线程执行器），把这些初始化全部压到
-        // 主线程上串行执行，拖慢首帧后的交互；这些组件均不依赖主线程（ExtensionManager /
-        // AndroidSourceManager 内部已建 IO scope，SQLDelight 线程安全），换后台执行器无副作用。
+        // 主线程上串行执行，拖慢首帧后的交互；这些组件均不依赖主线程（AndroidSourceManager
+        // 内部已建 IO scope，SQLDelight 线程安全），换后台执行器无副作用。
         Executors.newSingleThreadExecutor().execute {
             // 审计 R2-P1（稳定性）：**每一步都必须容错**。
             // 这里原本是一串裸 `get<...>()`：其中任何一步抛异常（DB 打不开、磁盘满、

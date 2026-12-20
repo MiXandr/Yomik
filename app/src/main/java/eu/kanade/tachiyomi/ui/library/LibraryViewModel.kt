@@ -15,7 +15,6 @@ import eu.kanade.tachiyomi.data.library.BookshelfTarget
 import eu.kanade.tachiyomi.data.library.HiddenSpaceSession
 import eu.kanade.tachiyomi.data.library.LocalFileRemover
 import eu.kanade.tachiyomi.data.library.UnifiedBookActionHandler
-import eu.kanade.tachiyomi.data.track.TrackerManager
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.util.chapter.getNextUnread
@@ -29,6 +28,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.dropWhile
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.launchIn
@@ -64,8 +64,6 @@ import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.MangaUpdate
 import tachiyomi.domain.manga.model.applyFilter
 import tachiyomi.domain.source.service.SourceManager
-import tachiyomi.domain.track.interactor.GetTracksPerManga
-import tachiyomi.domain.track.model.Track
 import tachiyomi.source.local.isLocal
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
@@ -75,7 +73,6 @@ import kotlin.time.Duration.Companion.seconds
 class LibraryViewModel(
     private val getLibraryManga: GetLibraryManga = Injekt.get(),
     private val getCategories: GetCategories = Injekt.get(),
-    private val getTracksPerManga: GetTracksPerManga = Injekt.get(),
     private val getChaptersByMangaId: GetChaptersByMangaId = Injekt.get(),
     private val setReadStatus: SetReadStatus = Injekt.get(),
     private val updateManga: UpdateManga = Injekt.get(),
@@ -83,7 +80,6 @@ class LibraryViewModel(
     private val libraryPreferences: LibraryPreferences = Injekt.get(),
     private val coverCache: CoverCache = Injekt.get(),
     private val sourceManager: SourceManager = Injekt.get(),
-    private val trackerManager: TrackerManager = Injekt.get(),
     private val localFileRemover: LocalFileRemover = Injekt.get(),
     /** 统一的移除/删除业务入口（与小说端共用同一份规则）。 */
     private val bookActions: UnifiedBookActionHandler = Injekt.get(),
@@ -131,20 +127,17 @@ class LibraryViewModel(
             }
             .launchIn(viewModelScope)
 
-        combine(
-            getLibraryItemPreferencesFlow(),
-            getTrackingFiltersFlow(),
-        ) { prefs, trackFilters ->
-            listOf(
-                prefs.filterUnread,
-                prefs.filterStarted,
-                prefs.filterBookmarked,
-                prefs.filterCompleted,
-                prefs.filterIntervalCustom,
-                *trackFilters.values.toTypedArray(),
-            )
-                .any { it != TriState.DISABLED }
-        }
+        getLibraryItemPreferencesFlow()
+            .map { prefs ->
+                listOf(
+                    prefs.filterUnread,
+                    prefs.filterStarted,
+                    prefs.filterBookmarked,
+                    prefs.filterCompleted,
+                    prefs.filterIntervalCustom,
+                )
+                    .any { it != TriState.DISABLED }
+            }
             .distinctUntilChanged()
             .onEach {
                 mutableState.update { state ->
@@ -179,12 +172,11 @@ class LibraryViewModel(
                 // 若这里订阅全部，小说分类会错误地出现在漫画书架页签里。
                 getCategories.subscribe(CategoryKind.COMIC),
                 getFavoritesFlow(),
-                combine(getTracksPerManga.subscribe(), getTrackingFiltersFlow(), ::Pair),
                 getLibraryItemPreferencesFlow(),
-            ) { searchQuery, categories, favorites, (tracksMap, trackingFilters), itemPreferences ->
+            ) { searchQuery, categories, favorites, itemPreferences ->
                 val showSystemCategory = favorites.any { it.libraryManga.categories.contains(0) }
                 val filteredFavorites = favorites
-                    .applyFilters(tracksMap, trackingFilters, itemPreferences)
+                    .applyFilters(itemPreferences)
                     .let { libraryItems ->
                         if (searchQuery.isNullOrEmpty()) {
                             libraryItems
@@ -199,8 +191,6 @@ class LibraryViewModel(
                     showSystemCategory = showSystemCategory,
                     categories = categories,
                     favorites = filteredFavorites,
-                    tracksMap = tracksMap,
-                    loggedInTrackerIds = trackingFilters.keys,
                 )
             }
                 // 隐藏空间书架的数据：**必须**单独取（见 getHiddenFavoritesFlow 的说明）。
@@ -276,14 +266,14 @@ class LibraryViewModel(
                         }
                         mapOf(hiddenCategory to hiddenItems.map { it.id })
                             // 排序/取数都用 `favoritesById`（它已包含隐藏书，见 LibraryData 的说明）。
-                            .applySort(data.favoritesById, data.tracksMap, data.loggedInTrackerIds)
+                            .applySort(data.favoritesById)
                     } else {
                         data.favorites
                             .applyGrouping(
                                 categories = data.categories,
                                 showSystemCategory = data.showSystemCategory,
                             )
-                            .applySort(data.favoritesById, data.tracksMap, data.loggedInTrackerIds)
+                            .applySort(data.favoritesById)
                     }
                 }
                 .catch { e ->
@@ -337,8 +327,6 @@ class LibraryViewModel(
         )
 
     private fun List<LibraryItem>.applyFilters(
-        trackMap: Map<Long, List<Track>>,
-        trackingFilter: Map<Long, TriState>,
         preferences: ItemPreferences,
     ): List<LibraryItem> {
         val skipOutsideReleasePeriod = preferences.skipOutsideReleasePeriod
@@ -347,12 +335,6 @@ class LibraryViewModel(
         val filterBookmarked = preferences.filterBookmarked
         val filterCompleted = preferences.filterCompleted
         val filterIntervalCustom = preferences.filterIntervalCustom
-
-        val isNotLoggedInAnyTrack = trackingFilter.isEmpty()
-
-        val excludedTracks = trackingFilter.mapNotNull { if (it.value == TriState.ENABLED_NOT) it.key else null }
-        val includedTracks = trackingFilter.mapNotNull { if (it.value == TriState.ENABLED_IS) it.key else null }
-        val trackFiltersIsIgnored = includedTracks.isEmpty() && excludedTracks.isEmpty()
 
         val filterFnUnread: (LibraryItem) -> Boolean = {
             applyFilter(filterUnread) { it.libraryManga.unreadCount > 0 }
@@ -378,24 +360,12 @@ class LibraryViewModel(
             }
         }
 
-        val filterFnTracking: (LibraryItem) -> Boolean = tracking@{ item ->
-            if (isNotLoggedInAnyTrack || trackFiltersIsIgnored) return@tracking true
-
-            val mangaTracks = trackMap[item.id].orEmpty().map { it.trackerId }
-
-            val isExcluded = excludedTracks.isNotEmpty() && mangaTracks.fastAny { it in excludedTracks }
-            val isIncluded = includedTracks.isEmpty() || mangaTracks.fastAny { it in includedTracks }
-
-            !isExcluded && isIncluded
-        }
-
         return fastFilter {
             filterFnUnread(it) &&
                 filterFnStarted(it) &&
                 filterFnBookmarked(it) &&
                 filterFnCompleted(it) &&
-                filterFnIntervalCustom(it) &&
-                filterFnTracking(it)
+                filterFnIntervalCustom(it)
         }
     }
 
@@ -431,27 +401,11 @@ class LibraryViewModel(
 
     private fun Map<Category, List</* LibraryItem */ Long>>.applySort(
         favoritesById: Map<Long, LibraryItem>,
-        trackMap: Map<Long, List<Track>>,
-        loggedInTrackerIds: Set<Long>,
     ): Map<Category, List</* LibraryItem */ Long>> {
         val sortAlphabetically: (LibraryItem, LibraryItem) -> Int = { manga1, manga2 ->
             val title1 = manga1.libraryManga.manga.title.lowercase()
             val title2 = manga2.libraryManga.manga.title.lowercase()
             title1.compareToWithCollator(title2)
-        }
-
-        val defaultTrackerScoreSortValue = -1.0
-        val trackerScores by lazy {
-            val trackerMap = trackerManager.getAll(loggedInTrackerIds).associateBy { e -> e.id }
-            trackMap.mapValues { entry ->
-                when {
-                    entry.value.isEmpty() -> null
-                    else ->
-                        entry.value
-                            .mapNotNull { trackerMap[it.trackerId]?.get10PointScore(it) }
-                            .average()
-                }
-            }
         }
 
         fun LibrarySort.comparator(): Comparator<LibraryItem> = Comparator { manga1, manga2 ->
@@ -483,11 +437,6 @@ class LibraryViewModel(
                 }
                 LibrarySort.Type.DateAdded -> {
                     manga1.libraryManga.manga.dateAdded.compareTo(manga2.libraryManga.manga.dateAdded)
-                }
-                LibrarySort.Type.TrackerMean -> {
-                    val item1Score = trackerScores[manga1.id] ?: defaultTrackerScoreSortValue
-                    val item2Score = trackerScores[manga2.id] ?: defaultTrackerScoreSortValue
-                    item1Score.compareTo(item2Score)
                 }
                 LibrarySort.Type.Random -> {
                     error("Why Are We Still Here? Just To Suffer?")
@@ -584,24 +533,6 @@ class LibraryViewModel(
                 sourceLanguage = if (preferences.languageBadge) source.lang else "",
             ),
         )
-    }
-
-    /**
-     * Flow of tracking filter preferences
-     *
-     * @return map of track id with the filter value
-     */
-    private fun getTrackingFiltersFlow(): Flow<Map<Long, TriState>> {
-        return trackerManager.loggedInTrackersFlow().flatMapLatest { loggedInTrackers ->
-            if (loggedInTrackers.isEmpty()) {
-                flowOf(emptyMap())
-            } else {
-                val filterFlows = loggedInTrackers.map { tracker ->
-                    libraryPreferences.filterTracking(tracker.id.toInt()).changes().map { tracker.id to it }
-                }
-                combine(filterFlows) { it.toMap() }
-            }
-        }
     }
 
     /**
@@ -834,6 +765,26 @@ class LibraryViewModel(
         mutableState.update { it.copy(searchQuery = query) }
     }
 
+    /**
+     * Prepare the local comic shelf for a "locate file" request coming from the global search.
+     *
+     * Clears the shelf search text, selection, open dialog, hidden-space view and the
+     * library item filters (unread / started / bookmarked / completed / custom interval and the
+     * per-tracker filters) so the target comic cannot be hidden by a stale filter. The target's
+     * page is chosen by the UI once the refreshed data contains it; the highlight is UI state.
+     */
+    fun prepareForLocate() {
+        clearSelection()
+        closeDialog()
+        if (hiddenSpaceSession.comicUnlocked.value) hiddenSpaceSession.lockComic()
+        search(null)
+        libraryPreferences.filterUnread.set(TriState.DISABLED)
+        libraryPreferences.filterStarted.set(TriState.DISABLED)
+        libraryPreferences.filterBookmarked.set(TriState.DISABLED)
+        libraryPreferences.filterCompleted.set(TriState.DISABLED)
+        libraryPreferences.filterIntervalCustom.set(TriState.DISABLED)
+    }
+
     fun updateActiveCategoryIndex(index: Int) {
         val newIndex = mutableState.updateAndGet { state ->
             state.copy(activeCategoryIndex = index)
@@ -1002,8 +953,6 @@ class LibraryViewModel(
          * 绝不会出现在 [favorites] 里；这里由专用查询单独填充（见 `getHiddenFavoritesFlow`）。
          */
         val hiddenFavorites: List<LibraryItem> = emptyList(),
-        val tracksMap: Map</* Manga */ Long, List<Track>> = emptyMap(),
-        val loggedInTrackerIds: Set<Long> = emptySet(),
     ) {
         /**
          * 全部书架条目的 id 索引：**可见书 + 隐藏书**。

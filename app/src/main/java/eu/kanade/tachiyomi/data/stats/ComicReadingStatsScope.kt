@@ -9,10 +9,8 @@ import eu.kanade.tachiyomi.source.remote.RemoteMangaSource
  * 电脑漫画（YACReader 远程）的稳定标识是 [RemoteMangaSource.ID]，它写在 `mangas.source` 列上，
  * 因此这里只按**来源 id** 判定，绝不按 title / url 之类猜测。
  *
- * 这份口径只排除电脑漫画这一个来源：
- *  - 本地漫画（`LocalSource.ID = 0`）正常统计；
- *  - 其余在线扩展源（HttpSource）**保持原有口径不变**——本任务只要求隔离电脑端数据，
- *    顺带收窄其它来源属于超范围行为，未做。
+ * 这份口径只排除电脑漫画这一个来源：本地漫画（`LocalSource.ID = 0`）正常统计；在线扩展源
+ * 与第三方追踪已全部退役。
  *
  * 生产代码里两个消费点必须共用同一份口径，避免两处判定漂移：
  *  1. `ReadingTimeTracker`（写入侧：电脑漫画不产生统计会话行）；

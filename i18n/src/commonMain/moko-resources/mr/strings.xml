@@ -25,17 +25,13 @@
     <string name="channel_common">सामान्य</string>
     <string name="action_menu">मेनू</string>
     <string name="action_filter_bookmarked">बुकमार्क आहे</string>
-    <string name="track">ट्रॅकिंग</string>
-    <string name="manga">लायब्ररी इंत्रिज</string>
+        <string name="manga">लायब्ररी इंत्रिज</string>
     <string name="categories">श्रेण्या</string>
     <string name="information_empty_category">तुम्ही श्रेण्या बनविल्या नाही आहेत, प्लस वर दाबून तुम्ही श्रेणी बनवू शकता.</string>
     <string name="information_empty_library">तुमची संग्रहालय खाली आहे</string>
     <string name="information_no_recent_manga">अलीकडे काहीही वाचले नाही</string>
     <string name="information_no_recent">कोणतेही अलीकडील अद्यतने नाही</string>
-    <string name="label_extension_info">एक्स्टेन्शन माहिती</string>
-    <string name="label_extensions">एक्स्टेन्शन</string>
-    <string name="label_migration">स्त्रोत स्तालांतर</string>
-    <string name="label_sources">स्त्रोत</string>
+                <string name="label_sources">स्त्रोत</string>
     <string name="label_recent_updates">अपडेट्स</string>
     <string name="label_library">संग्रहालय</string>
     <string name="action_restore">पुनर्संचयित करा</string>
@@ -94,39 +90,19 @@
     <string name="theme_light">लाइट</string>
     <string name="pref_category_about">ॲप बद्दल</string>
     <string name="pref_category_advanced">प्रगत</string>
-    <string name="pref_category_tracking">ट्रॅकिंग</string>
-    <string name="pref_category_reader">वाचक</string>
+        <string name="pref_category_reader">वाचक</string>
     <string name="pref_category_library">संग्रहालय</string>
     <string name="pref_category_general">जनरल</string>
     <string name="app_not_available">ऐप उपलब्ध नाही</string>
     <string name="loading">लोड होत आहे …</string>
     <string name="action_webview_refresh">रीफ्रेश</string>
-    <string name="action_webview_forward">पुढे</string>
-    <string name="action_webview_back">मागे जा</string>
+        <string name="action_webview_back">मागे जा</string>
     <string name="pref_crop_borders">सीमानां कापा</string>
     <string name="pref_show_page_number">पृष्ठ क्रमांक दर्शवा</string>
     <string name="pref_double_tap_anim_speed">दोनदा टॅप साठी अ‍ॅनिमेशन गती</string>
     <string name="pref_page_transitions">पृष्ठ संक्रमण संजीवित करा</string>
     <string name="pref_cutout_short">कटआउट क्षेत्रात सामग्री दर्शवा</string>
-    <string name="obsolete_extension_message">हे एक्सटेन्शन उपलब्ध नाही.</string>
-    <string name="untrusted_extension_message">हे एक्सटेन्शन एका अविश्वासू प्रमानपत्रासहित आले आहे म्हणून हे स्थापित होऊ शकले नाही.
-\n
-\nअसे अविश्वासू एक्सटेन्शन आपले लॉगिन बाबत माहिती चोरू शकते.
-\n
-\nव अश्या एक्सटेन्शन वर विश्वास करून तुम्ही ह्या सगद्या जोखीम घेत आहेत.</string>
-    <string name="untrusted_extension">अविश्वासू एक्सटेन्शन</string>
-    <string name="ext_uninstall">विस्थापित करा</string>
-    <string name="ext_untrusted">अविश्वासू</string>
-    <string name="ext_trust">विश्वास</string>
-    <string name="ext_installed">स्थापित झाले</string>
-    <string name="ext_installing">स्थापित होत आहे</string>
-    <string name="ext_downloading">डाउनलोड होत आहेत</string>
-    <string name="ext_pending">प्रलंबित</string>
-    <string name="ext_install">स्थापित करा</string>
-    <string name="ext_obsolete">कालबाह्य</string>
-    <string name="ext_update">अध्यातणीत करा</string>
-    <string name="ext_updates_pending">प्रलंबित अध्यातणे</string>
-    <string name="all">सगडे</string>
+                                                            <string name="all">सगडे</string>
     <string name="default_category_summary">नेहमी विचारायचे</string>
     <string name="default_category">मूलभूत श्रेणी</string>
     <string name="pref_update_only_non_completed">फक्त चालू असलेल्याच मांगा आधीतणीत करायचे</string>
@@ -204,6 +180,5 @@
     <string name="label_warning">चेतावणी</string>
     <string name="off">बंद</string>
     <string name="action_set_interval">मध्यांतर</string>
-    <string name="action_filter_tracked">ट्रॅक केले</string>
-    <string name="action_filter_interval_custom">कस्टमाईज्ड फेच इंटरवल</string>
+        <string name="action_filter_interval_custom">कस्टमाईज्ड फेच इंटरवल</string>
 </resources>

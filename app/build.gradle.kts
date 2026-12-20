@@ -16,13 +16,6 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
 }
 
-if (Config.includeTelemetry) {
-    pluginManager.apply {
-        apply(libs.plugins.google.services.get().pluginId)
-        apply(libs.plugins.firebase.crashlytics.get().pluginId)
-    }
-}
-
 val keystorePropertiesFile = rootProject.file("keystore.properties")
 
 /** Resolved release keystore values, or `null` when release signing is not configured. */
@@ -155,7 +148,7 @@ android {
         // 更低的**降级安装**，那是 `adb install -d` 的场景，与覆盖安装无关）。
         // 本次 0.0.2 → 0.0.3-1 正常递增（200 → 301）。
         // ============================================================
-        val appVersionName = "0.0.3-1"
+        val appVersionName = "0.0.3"
 
         versionName = appVersionName
         versionCode = appVersionName
@@ -169,7 +162,6 @@ android {
         buildConfigField("String", "COMMIT_COUNT", "\"${getLatestCommitCount()}\"")
         buildConfigField("String", "COMMIT_SHA", "\"${getLatestCommitSha()}\"")
         buildConfigField("String", "BUILD_TIME", "\"${getBuildTime(useLatestCommitTime = false)}\"")
-        buildConfigField("boolean", "TELEMETRY_INCLUDED", "${Config.includeTelemetry}")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -278,7 +270,6 @@ android {
                 "libarchive-jni",
                 "libconscrypt_jni",
                 "libimagedecoder",
-                "libquickjs",
                 "libsqlite3x",
             )
                 .map { "**/$it.so" }
@@ -361,7 +352,6 @@ dependencies {
     implementation(projects.domain)
     implementation(projects.presentationCore)
     implementation(projects.presentationWidget)
-    implementation(projects.telemetry)
 
     // Compose
     implementation(libs.androidx.activity.compose)
@@ -473,11 +463,11 @@ dependencies {
     // Logging
     implementation(libs.logcat)
 
-    // Shizuku
-    implementation(libs.bundles.shizuku)
-
     // String similarity
     implementation(libs.stringSimilarity)
+
+    // Chinese pinyin readings for the global search matcher (pure Java, BSD, no transitive deps).
+    implementation(libs.pinyin4j)
 
     // Tests
     testImplementation(libs.bundles.test)

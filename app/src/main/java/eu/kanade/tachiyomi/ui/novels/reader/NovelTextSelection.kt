@@ -56,6 +56,59 @@ data class NovelSelection(
     }
 }
 
+/** 被拖动的那一端。与 [NovelSelection] 的字典序方向无关（归一化后仍保持指向手指下的手柄）。 */
+enum class NovelSelectionHandle {
+    START,
+    END,
+    ;
+
+    fun opposite(): NovelSelectionHandle = if (this == START) END else START
+}
+
+/** 一次手柄拖动后的归一化选区 + 仍需跟手的端点。 */
+data class NovelSelectionDragResult(
+    val selection: NovelSelection,
+    val handle: NovelSelectionHandle,
+)
+
+/**
+ * 手柄拖动状态机（纯函数，可单测）。
+ *
+ * [NovelSelection] 始终以 start ≤ end 储存；但用户把起点拖过终点后，手指下的其实已经
+ * 是归一化后的 END 手柄。若这里不把 [NovelSelectionHandle] 一起翻转，下一次 MOVE 会继续
+ * 改已经跑到另一端的旧端点，表现为「手柄拖过另一端后选区黏住/跳动」。
+ */
+object NovelSelectionDragMath {
+    fun update(
+        selection: NovelSelection,
+        draggingHandle: NovelSelectionHandle,
+        segmentIndex: Int,
+        offset: Int,
+    ): NovelSelectionDragResult {
+        val current = selection.normalized()
+        val raw = when (draggingHandle) {
+            NovelSelectionHandle.START -> current.copy(
+                startSegment = segmentIndex,
+                startOffset = offset,
+            )
+            NovelSelectionHandle.END -> current.copy(
+                endSegment = segmentIndex,
+                endOffset = offset,
+            )
+        }
+        val crossed = NovelSelectionMath.compare(
+            raw.startSegment,
+            raw.startOffset,
+            raw.endSegment,
+            raw.endOffset,
+        ) > 0
+        return NovelSelectionDragResult(
+            selection = raw.normalized(),
+            handle = if (crossed) draggingHandle.opposite() else draggingHandle,
+        )
+    }
+}
+
 /**
  * 文本选择相关的**纯函数**：分词边界、整句范围、坐标归一化、复制文本。
  *
@@ -72,13 +125,16 @@ data class NovelSelection(
 object NovelSelectionMath {
 
     /**
-     * 句末标点：中英文都覆盖。换行也视为句子边界（段落结尾）。
+     * 句末标点：中英文都覆盖。
      *
      * **必须包含 ASCII 的 `.`**：中英混排段落（"Hello world. 你好世界！"）里英文句子
      * 用半角句点结尾，漏掉它会让整句一直吞到下一个中文标点 —— 单测
      * `sentence with english punctuation and mixed text` 就是抓这个的。
+     *
+     * **不包含** `;` / `；` / `，` / `、` / `：`：它们是句内标点，不能截断句子。
+     * `…` 是常见的中文句末省略号，与六种句末标点一并识别为结束边界。
      */
-    private const val SENTENCE_ENDINGS = "。！？!?；;.…\n"
+    private const val SENTENCE_ENDINGS = "。！？!?.…"
 
     /**
      * 句末标点**之后**仍属于本句的收尾符号（引号 / 括号 / 省略号）。
@@ -89,7 +145,7 @@ object NovelSelectionMath {
      * 开引号/开括号不需要单独处理：句子起点本来就取在**上一个句末标点之后**，
      * 因此 `他说：「走吧。」` 里的 `「` 天然落在句内。
      */
-    private const val TRAILING_MARKS = "”’」』）)》〉】〕｝\"'…"
+    private const val TRAILING_MARKS = "”’」』）)》〉】〕｝\"')]}»"
 
     /** 字典序比较 (段, 偏移)。 */
     fun compare(aSegment: Int, aOffset: Int, bSegment: Int, bOffset: Int): Int = when {
@@ -110,12 +166,40 @@ object NovelSelectionMath {
     }
 
     /**
+     * 把 `Layout.getOffsetForHorizontal` 返回的**光标边界**换算成手指实际压住的**字符下标**。
+     *
+     * `getOffsetForHorizontal` 返回离触摸 x 最近的字符边界，长按一个字形的**正中间**时
+     * 会稳定地返回它右侧的边界。以前直接把这个边界当「被点字符」去组词，于是长按「我」
+     * 可能命中「决」并选中「决定」；这不是分词错，而是触摸点 → 字符坐标少一步换算。
+     *
+     * 边界 `b` 的横坐标是 [boundaryX]：`touchX >= boundaryX` 属于 `b` 这个字符，
+     * 否则属于 `b - 1`。行尾/行首做夹取，调用方传入的 `lineEndExclusive` 已去掉换行符。
+     */
+    fun characterIndexAtPosition(
+        boundaryOffset: Int,
+        boundaryX: Float,
+        touchX: Float,
+        lineStart: Int,
+        lineEndExclusive: Int,
+    ): Int {
+        if (lineEndExclusive <= lineStart) return lineStart
+        val b = boundaryOffset.coerceIn(lineStart, lineEndExclusive)
+        if (b >= lineEndExclusive) return lineEndExclusive - 1
+        return if (touchX >= boundaryX) {
+            b.coerceAtMost(lineEndExclusive - 1)
+        } else {
+            (b - 1).coerceAtLeast(lineStart)
+        }
+    }
+
+    /**
      * 从 ICU 分词边界里取出**包含第 [offset] 个字符**的那个词。
      *
      * ## 坐标语义
      *
-     * [offset] 是**字符下标**（"用户点中的是哪一个字"），与 `Layout.getOffsetForHorizontal`
-     * 的返回值同一口径。词 = 覆盖该字符的边界区间 `[b_i, b_{i+1})`。
+     * [offset] 是**字符下标**（"用户点中的是哪一个字"）。它不是 `Layout.getOffsetForHorizontal`
+     * 的原始光标边界返回值；先用 [characterIndexAtPosition] 把「手指压住的字形」换算成
+     * 字符下标，再传到这里。词 = 覆盖该字符的边界区间 `[b_i, b_{i+1})`。
      *
      * 例：`我爱北京天安门`，边界 `[0,1,2,4,7]`
      *  - offset 2（'北'）→ `2 until 4`（北京）
@@ -161,6 +245,24 @@ object NovelSelectionMath {
     }
 
     /**
+     * 长按初始选词用的实际字符范围（**闭开区间**，`last + 1` 为独占结束下标）。
+     *
+     * 必须经过这一层转换：旧版在 `wordRangeAt` 里对 [wordRangeFromBoundaries] 的
+     * `IntRange.last` 又减了一次 1，把 ICU 的 `决定` (1 until 3) 截成了 `决` (1 until 2)。
+     * 那正是「能组词却只选中单个字」的根因，而不是 ICU 的分词能力不足。
+     *
+     * @return 词有意义时返回完整词边界；纯标点/空白或无可用边界时回退到单字符。
+     */
+    fun wordSelectionRange(text: CharSequence, offset: Int, boundaries: IntArray): IntRange {
+        val length = text.length
+        if (length <= 0) return 0 until 0
+        val candidate = wordRangeFromBoundaries(length, offset, boundaries)
+        if (isMeaningfulWord(text, candidate)) return candidate
+        val c = offset.coerceIn(0, length - 1)
+        return c until (c + 1)
+    }
+
+    /**
      * 这个词是否"有意义"（不是纯空白、不是纯标点）。
      *
      * 中文标点会被 ICU 切成独立的"词"。用户长按一个"。"时，选中整个句号毫无价值 ——
@@ -192,48 +294,123 @@ object NovelSelectionMath {
     }
 
     /**
-     * [offset] 所在的**整句**范围（闭开区间）。
+     * [offset] 所在的**整句**范围（闭开区间，`last + 1` 为独占结束下标）。
      *
-     * 规则（需求 5「再次点击选中区域，提供复制当前句子的操作」）：
-     *  - 句子 = 上一个句末标点之后 … 下一个句末标点（含标点本身）；
-     *  - 句末标点后面紧跟的收尾引号/括号并入本句；
-     *  - 句子起点前的开引号/开括号并入本句；
-     *  - 两端都是空白时向内收，避免复制出前后空行；
-     *  - 全文没有句末标点时，整段就是一句。
+     * 等价于把 `[offset, offset + 1)` 作为选区调用 [sentenceRangeForSelection]。
      */
     fun sentenceRange(text: CharSequence, offset: Int): IntRange {
         val length = text.length
         if (length == 0) return 0 until 0
         val at = offset.coerceIn(0, length - 1)
+        return sentenceRangeForSelection(text, at, at + 1)
+    }
 
-        // 向前找句子起点：跳过当前位置之前的句末标点（如果光标正好在标点上，这句应包含它）。
-        var start = 0
-        var i = at
-        while (i > 0) {
-            val prev = text[i - 1]
-            if (prev in SENTENCE_ENDINGS) {
-                start = i
-                break
-            }
-            i--
+    /**
+     * 覆盖当前选区 `[selectionStart, selectionEndExclusive)` 的完整句子范围。
+     *
+     * 实现方式是把文本按真正的句末边界切成句子 span，再取与选区相交的第一句到最后一
+     * 句。与旧的「从某个偏移向前/向后找标点」相比，这一实现天然处理：
+     *  - 连续句末标点（`？！`、`……`、`...`）作为一个整体，不会被拆到下一句；
+     *  - 句末引号/括号（`。”」`）归前一句；
+     *  - 相邻句子无空格时仍能精确区分；
+     *  - 分号/逗号/顿号/冒号不是边界；
+     *  - 小数点（`3.14`）不当作句号（ASCII `.` 两侧都是数字时忽略）；
+     *  - 选区跨越多句时覆盖首句句首到末句句尾，不并入前后相邻句。
+     *
+     * 没有任何句子与选区相交（例如只选中句子之间的空白）时回退到当前选区，绝不
+     * 擅自扩展到相邻句子。全文没有句末标点时整段（去掉首尾空白）视为一句。
+     */
+    fun sentenceRangeForSelection(
+        text: CharSequence,
+        selectionStart: Int,
+        selectionEndExclusive: Int,
+    ): IntRange {
+        val length = text.length
+        if (length == 0) return 0 until 0
+        val start = selectionStart.coerceIn(0, length)
+        var end = selectionEndExclusive.coerceIn(0, length)
+        if (end <= start) {
+            if (start >= length) return 0 until 0
+            end = start + 1
         }
-        // 向内收掉句首空白。
-        while (start < length && text[start].isWhitespace()) start++
+        val spans = sentenceSpans(text)
+        var first: IntRange? = null
+        var last: IntRange? = null
+        for (span in spans) {
+            if (span.last >= start && span.first < end) {
+                if (first == null) first = span
+                last = span
+            }
+        }
+        if (first != null && last != null) {
+            // IntRange 的 last 是包含的；转成与旧 API 一致的 `until` 形式。
+            return first.first until (last.last + 1)
+        }
+        // 选区只落在句子之间的空白/换行上：原样回退，不吞相邻句子。
+        var fallbackStart = start
+        var fallbackEnd = end
+        while (fallbackStart < fallbackEnd && text[fallbackStart].isWhitespace()) fallbackStart++
+        while (fallbackEnd > fallbackStart && text[fallbackEnd - 1].isWhitespace()) fallbackEnd--
+        return if (fallbackEnd > fallbackStart) {
+            fallbackStart until fallbackEnd
+        } else {
+            start until end
+        }
+    }
 
-        // 向后找句子终点：包含第一个句末标点及其后的收尾符号。
-        var end = length
-        var j = at
-        while (j < length) {
-            if (text[j] in SENTENCE_ENDINGS) {
-                end = j + 1
-                // 收尾引号/括号并入本句（最多连吞若干个，例如 "。”」"）。
-                while (end < length && text[end] in TRAILING_MARKS) end++
-                break
-            }
-            j++
+    /** 判断 [index] 处的字符是否结束一句话；小数点不结束句子。 */
+    private fun isSentenceTerminatorAt(text: CharSequence, index: Int): Boolean {
+        val ch = text[index]
+        if (ch !in SENTENCE_ENDINGS) return false
+        if (ch == '.') {
+            val prev = text.getOrNull(index - 1)
+            val next = text.getOrNull(index + 1)
+            if (prev != null && next != null && prev.isDigit() && next.isDigit()) return false
         }
-        if (end < start) end = length
-        return clampRange(start, end, length)
+        return true
+    }
+
+    /**
+     * 按句子边界把文本切开（每个 span 的 first/last 均含）。换行是段落/硬换行边界，
+     * 不写入返回的 span，因此复制时不会带出换行。
+     */
+    private fun sentenceSpans(text: CharSequence): List<IntRange> {
+        val length = text.length
+        val out = ArrayList<IntRange>()
+        fun append(rawStart: Int, rawEnd: Int) {
+            var s = rawStart.coerceIn(0, length)
+            var e = rawEnd.coerceIn(s, length)
+            while (s < e && text[s].isWhitespace()) s++
+            while (e > s && text[e - 1].isWhitespace()) e--
+            if (e > s) out.add(s until e)
+        }
+
+        var sentenceStart = 0
+        var i = 0
+        while (i < length) {
+            val ch = text[i]
+            if (ch == '\n' || ch == '\r') {
+                append(sentenceStart, i)
+                i++
+                while (i < length && (text[i] == '\n' || text[i] == '\r')) i++
+                sentenceStart = i
+                continue
+            }
+            if (isSentenceTerminatorAt(text, i)) {
+                // 连续句末标点（？！、……、...）全部属于同一句。
+                var j = i + 1
+                while (j < length && isSentenceTerminatorAt(text, j)) j++
+                // 句末收尾引号/右括号并入本句。
+                while (j < length && text[j] in TRAILING_MARKS) j++
+                append(sentenceStart, j)
+                i = j
+                sentenceStart = j
+                continue
+            }
+            i++
+        }
+        append(sentenceStart, length)
+        return out
     }
 
     /**

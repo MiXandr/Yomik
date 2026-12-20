@@ -87,13 +87,19 @@ internal fun BasePreferenceWidget(
 
 @Composable
 internal fun Modifier.highlightBackground(highlighted: Boolean): Modifier {
+    // Settings lists contain hundreds of rows; only the one row being located needs animatable
+    // state and an effect. Inactive rows previously created both for every composition.
+    if (!highlighted) return this
+    return highlightBackgroundActive()
+}
+
+@Composable
+private fun Modifier.highlightBackgroundActive(): Modifier {
     var highlightFlag by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
-        if (highlighted) {
-            highlightFlag = true
-            delay(3.seconds)
-            highlightFlag = false
-        }
+        highlightFlag = true
+        delay(3.seconds)
+        highlightFlag = false
     }
     val highlight by animateColorAsState(
         targetValue = if (highlightFlag) {

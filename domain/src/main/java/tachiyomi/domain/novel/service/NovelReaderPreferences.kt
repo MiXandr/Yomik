@@ -76,8 +76,16 @@ class NovelReaderPreferences(
 
     val fullscreen: Preference<Boolean> = preferenceStore.getBoolean("pref_novel_fullscreen", true)
 
-    /** 段落对齐方式。 */
-    val textAlign: Preference<NovelTextAlign> = preferenceStore.getEnum("pref_novel_text_align", NovelTextAlign.LEFT)
+    /**
+     * 段落对齐方式。
+     *
+     * Defaults to JUSTIFY: the page column already has symmetric padding on both sides, but
+     * LEFT leaves a ragged right edge whose shortfall varies from line to line (and looks like
+     * a larger right margin, especially with a two-character first-line indent). Full lines are
+     * stretched to the same right edge; paragraph-final lines stay naturally short. An explicit
+     * saved LEFT/CENTER choice is still respected.
+     */
+    val textAlign: Preference<NovelTextAlign> = preferenceStore.getEnum("pref_novel_text_align", NovelTextAlign.JUSTIFY)
 
     /**
      * 段落首行缩进的全角空格数（0 = 不缩进）。

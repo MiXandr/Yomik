@@ -107,7 +107,6 @@ fun MangaScreen(
     onAddToLibraryClicked: (() -> Unit)?,
     onWebViewClicked: (() -> Unit)?,
     onWebViewLongClicked: (() -> Unit)?,
-    onTrackingClicked: (() -> Unit)?,
 
     onFilterButtonClicked: () -> Unit,
     // 章节选择器「共 X 章」点击：本地漫画直接切换排序方向（正序↔倒序），不弹对话框
@@ -123,7 +122,6 @@ fun MangaScreen(
     onShareClicked: (() -> Unit)?,
     onEditCategoryClicked: (() -> Unit)?,
     onEditFetchIntervalClicked: (() -> Unit)?,
-    onMigrateClicked: (() -> Unit)?,
 
     // For bottom action menu
     onMultiBookmarkClicked: (List<Chapter>, bookmarked: Boolean) -> Unit,
@@ -160,7 +158,6 @@ fun MangaScreen(
             onAddToLibraryClicked = onAddToLibraryClicked,
             onWebViewClicked = onWebViewClicked,
             onWebViewLongClicked = onWebViewLongClicked,
-            onTrackingClicked = onTrackingClicked,
             onFilterClicked = onFilterButtonClicked,
             onFlipChapterSortDirection = onFlipChapterSortDirection,
             onRefresh = onRefresh,
@@ -170,7 +167,6 @@ fun MangaScreen(
             onShareClicked = onShareClicked,
             onEditCategoryClicked = onEditCategoryClicked,
             onEditIntervalClicked = onEditFetchIntervalClicked,
-            onMigrateClicked = onMigrateClicked,
             onMultiBookmarkClicked = onMultiBookmarkClicked,
             onMultiMarkAsReadClicked = onMultiMarkAsReadClicked,
             onMarkPreviousAsReadClicked = onMarkPreviousAsReadClicked,
@@ -195,7 +191,6 @@ fun MangaScreen(
             onAddToLibraryClicked = onAddToLibraryClicked,
             onWebViewClicked = onWebViewClicked,
             onWebViewLongClicked = onWebViewLongClicked,
-            onTrackingClicked = onTrackingClicked,
             onFilterButtonClicked = onFilterButtonClicked,
             onFlipChapterSortDirection = onFlipChapterSortDirection,
             onRefresh = onRefresh,
@@ -205,7 +200,6 @@ fun MangaScreen(
             onShareClicked = onShareClicked,
             onEditCategoryClicked = onEditCategoryClicked,
             onEditIntervalClicked = onEditFetchIntervalClicked,
-            onMigrateClicked = onMigrateClicked,
             onMultiBookmarkClicked = onMultiBookmarkClicked,
             onMultiMarkAsReadClicked = onMultiMarkAsReadClicked,
             onMarkPreviousAsReadClicked = onMarkPreviousAsReadClicked,
@@ -230,7 +224,6 @@ private fun MangaScreenSmallImpl(
     onAddToLibraryClicked: (() -> Unit)?,
     onWebViewClicked: (() -> Unit)?,
     onWebViewLongClicked: (() -> Unit)?,
-    onTrackingClicked: (() -> Unit)?,
 
     onFilterClicked: () -> Unit,
     onFlipChapterSortDirection: () -> Unit,
@@ -245,7 +238,6 @@ private fun MangaScreenSmallImpl(
     onShareClicked: (() -> Unit)?,
     onEditCategoryClicked: (() -> Unit)?,
     onEditIntervalClicked: (() -> Unit)?,
-    onMigrateClicked: (() -> Unit)?,
 
     // For bottom action menu
     onMultiBookmarkClicked: (List<Chapter>, bookmarked: Boolean) -> Unit,
@@ -372,7 +364,6 @@ private fun MangaScreenSmallImpl(
                                     onShareClicked = onShareClicked,
                                     onEditCategoryClicked = onEditCategoryClicked,
                                     onRefresh = onRefresh,
-                                    onMigrateClicked = onMigrateClicked,
                                     onAllChapterSelected = onAllChapterSelected,
                                     onInvertSelection = onInvertSelection,
                                     chapterViewMode = chapterViewMode,
@@ -447,7 +438,6 @@ private fun MangaScreenSmallImpl(
                                         onShareClicked = onShareClicked,
                                         onEditCategoryClicked = onEditCategoryClicked,
                                         onRefresh = onRefresh,
-                                        onMigrateClicked = onMigrateClicked,
                                         onAllChapterSelected = onAllChapterSelected,
                                         onInvertSelection = onInvertSelection,
                                         chapterViewMode = chapterViewMode,
@@ -477,13 +467,11 @@ private fun MangaScreenSmallImpl(
                         ) {
                             MangaActionRow(
                                 favorite = state.manga.favorite,
-                                trackingCount = state.trackingCount,
                                 nextUpdate = nextUpdate,
                                 isUserIntervalMode = state.manga.fetchInterval < 0,
                                 onAddToLibraryClicked = onAddToLibraryClicked,
                                 onWebViewClicked = onWebViewClicked,
                                 onWebViewLongClicked = onWebViewLongClicked,
-                                onTrackingClicked = onTrackingClicked,
                                 onEditIntervalClicked = onEditIntervalClicked,
                                 onEditCategory = onEditCategoryClicked,
                             )
@@ -541,7 +529,6 @@ private fun MangaScreenSmallToolbar(
     onShareClicked: (() -> Unit)?,
     onEditCategoryClicked: (() -> Unit)?,
     onRefresh: () -> Unit,
-    onMigrateClicked: (() -> Unit)?,
     onAllChapterSelected: (Boolean) -> Unit,
     onInvertSelection: () -> Unit,
     chapterViewMode: ChapterViewMode,
@@ -562,7 +549,6 @@ private fun MangaScreenSmallToolbar(
         // 本地漫画详情页不提供刷新/编辑分类/迁移（网络漫画功能）。
         onClickEditCategory = if (state.manga.isLocal()) null else onEditCategoryClicked,
         onClickRefresh = if (state.manga.isLocal()) null else onRefresh,
-        onClickMigrate = if (state.manga.isLocal()) null else onMigrateClicked,
         actionModeCounter = selectedChapterCount,
         onCancelActionMode = { onAllChapterSelected(false) },
         onSelectAll = { onAllChapterSelected(true) },
@@ -588,7 +574,6 @@ fun MangaScreenLargeImpl(
     onAddToLibraryClicked: (() -> Unit)?,
     onWebViewClicked: (() -> Unit)?,
     onWebViewLongClicked: (() -> Unit)?,
-    onTrackingClicked: (() -> Unit)?,
 
     onFilterButtonClicked: () -> Unit,
     onFlipChapterSortDirection: () -> Unit,
@@ -603,7 +588,6 @@ fun MangaScreenLargeImpl(
     onShareClicked: (() -> Unit)?,
     onEditCategoryClicked: (() -> Unit)?,
     onEditIntervalClicked: (() -> Unit)?,
-    onMigrateClicked: (() -> Unit)?,
 
     // For bottom action menu
     onMultiBookmarkClicked: (List<Chapter>, bookmarked: Boolean) -> Unit,
@@ -655,7 +639,6 @@ fun MangaScreenLargeImpl(
                 // 本地漫画详情页不提供刷新/编辑分类/迁移（网络漫画功能）。
                 onClickEditCategory = if (state.manga.isLocal()) null else onEditCategoryClicked,
                 onClickRefresh = if (state.manga.isLocal()) null else onRefresh,
-                onClickMigrate = if (state.manga.isLocal()) null else onMigrateClicked,
                 onCancelActionMode = { onAllChapterSelected(false) },
                 actionModeCounter = selectedChapterCount,
                 onSelectAll = { onAllChapterSelected(true) },
@@ -740,13 +723,11 @@ fun MangaScreenLargeImpl(
                         )
                         MangaActionRow(
                             favorite = state.manga.favorite,
-                            trackingCount = state.trackingCount,
                             nextUpdate = nextUpdate,
                             isUserIntervalMode = state.manga.fetchInterval < 0,
                             onAddToLibraryClicked = onAddToLibraryClicked,
                             onWebViewClicked = onWebViewClicked,
                             onWebViewLongClicked = onWebViewLongClicked,
-                            onTrackingClicked = onTrackingClicked,
                             onEditIntervalClicked = onEditIntervalClicked,
                             onEditCategory = onEditCategoryClicked,
                         )

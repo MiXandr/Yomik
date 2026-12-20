@@ -6,14 +6,17 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.node.DelegatableNode
 import androidx.compose.ui.unit.Velocity
 import io.kotest.matchers.shouldBe
+import kotlinx.coroutines.runBlocking
 import org.junit.jupiter.api.Test
 
 /**
  * Locks the behaviour of [ReverseFirstOverscrollEffect].
  *
- * These are the contract tests for the "touch the top, then reverse swipe and the list does not
- * follow" fix: when the platform edge effect is active, a delta that runs **against** the current
- * stretch must reach the scroll callback instead of being consumed by the effect.
+ * Contract: while a platform edge effect is active (stretched, decaying or still absorbing a
+ * fling), a delta the list can scroll must reach the scroll callback first. Only the part the list
+ * cannot consume is offered to the edge effect. This must not depend on remembering a "stretch
+ * direction": a fling-created stretch has no preceding scroll delta, and the platform returns
+ * Offset.Zero for pull-only deltas.
  *
  * No Compose runtime is involved: the wrapper is pure logic over the [OverscrollEffect] interface.
  */
@@ -67,12 +70,9 @@ class ReverseFirstOverscrollEffectTest {
     }
 
     @Test
-    fun `a reverse delta while stretched reaches the scroll instead of the edge effect`() {
+    fun `a delta the list can scroll reaches the scroll callback and not the active edge effect`() {
         val fake = FakeOverscroll(inProgress = true)
         val sut = ReverseFirstOverscrollEffect(fake)
-
-        // First delta establishes the stretch direction (+1: the effect consumes it).
-        sut.applyToScroll(Offset(0f, 50f), NestedScrollSource.UserInput, scrollAll)
 
         var scrolledBy = Offset.Zero
         val scrolling: (Offset) -> Offset = { d ->
@@ -80,29 +80,76 @@ class ReverseFirstOverscrollEffectTest {
             d
         }
 
-        // Opposite direction must go to the scroll, not be eaten by the stretch.
         val result = sut.applyToScroll(Offset(0f, -120f), NestedScrollSource.UserInput, scrolling)
 
         scrolledBy shouldBe Offset(0f, -120f)
         result shouldBe Offset(0f, -120f)
+        // The edge effect never saw the delta, so it cannot spend it on un-stretching.
+        fake.calls shouldBe 0
     }
 
     @Test
-    fun `a same-direction delta is still handled by the edge effect while stretched`() {
+    fun `a fling-created stretch does not delay the first reverse drag`() {
+        // No previous applyToScroll call: exactly the state after a fling hit the edge and the
+        // platform absorbed the leftover velocity. The old sign-tracking wrapper had no direction
+        // to work with here and let the effect eat the first reverse delta.
         val fake = FakeOverscroll(inProgress = true)
         val sut = ReverseFirstOverscrollEffect(fake)
 
-        sut.applyToScroll(Offset(0f, 50f), NestedScrollSource.UserInput, scrollAll)
-
-        var scrolled = false
-        val result = sut.applyToScroll(Offset(0f, 30f), NestedScrollSource.UserInput) {
-            scrolled = true
+        var scrolledBy = Offset.Zero
+        val result = sut.applyToScroll(Offset(0f, -90f), NestedScrollSource.UserInput) {
+            scrolledBy = it
             it
         }
 
-        // Deepening the stretch must NOT scroll the list.
-        scrolled shouldBe false
+        scrolledBy shouldBe Offset(0f, -90f)
+        result shouldBe Offset(0f, -90f)
+        fake.calls shouldBe 0
+    }
+
+    @Test
+    fun `a delta the list cannot consume is offered to the edge effect`() {
+        val fake = FakeOverscroll(inProgress = true)
+        val sut = ReverseFirstOverscrollEffect(fake)
+
+        var scrollTried = false
+        val result = sut.applyToScroll(Offset(0f, 30f), NestedScrollSource.UserInput) {
+            scrollTried = true
+            Offset.Zero
+        }
+
+        // Deepening the stretch must not move the list, but the effect still gets the delta.
+        scrollTried shouldBe true
+        fake.lastConsumed shouldBe Offset(0f, 30f)
         result shouldBe Offset(0f, 30f)
+    }
+
+    @Test
+    fun `repeated pull-only deltas do not poison a later reverse drag`() {
+        // The platform returns Offset.Zero for pull-only deltas (nothing was scrolled). The old
+        // wrapper used that zero to reset its remembered direction, so the next reverse delta was
+        // eaten and the one after that was misread as "same direction".
+        val fake = FakeOverscroll(inProgress = true)
+        val sut = ReverseFirstOverscrollEffect(fake)
+
+        val bottomEdgeScroll: (Offset) -> Offset = { d ->
+            if (d.y < 0f) d else Offset.Zero
+        }
+
+        repeat(3) {
+            sut.applyToScroll(Offset(0f, 40f), NestedScrollSource.UserInput, bottomEdgeScroll)
+        }
+        fake.calls shouldBe 3
+
+        var scrolledBy = Offset.Zero
+        val result = sut.applyToScroll(Offset(0f, -150f), NestedScrollSource.UserInput) {
+            scrolledBy = it
+            it
+        }
+
+        scrolledBy shouldBe Offset(0f, -150f)
+        result shouldBe Offset(0f, -150f)
+        fake.calls shouldBe 3
     }
 
     @Test
@@ -110,14 +157,13 @@ class ReverseFirstOverscrollEffectTest {
         val fake = FakeOverscroll(inProgress = true)
         val sut = ReverseFirstOverscrollEffect(fake)
 
-        sut.applyToScroll(Offset(0f, 50f), NestedScrollSource.UserInput, scrollAll)
-
         // The list is already at its end and can only consume 20 of the 120 requested.
         val result = sut.applyToScroll(Offset(0f, -120f), NestedScrollSource.UserInput) {
             Offset(0f, -20f)
         }
 
-        result shouldBe Offset(0f, -20f)
+        // The scroll plus what the effect consumed make up the reported total.
+        result shouldBe Offset(0f, -120f)
         // The leftover must be offered to the effect so the stretch can decay instead of sticking.
         fake.lastConsumed.y shouldBe -100f
     }
@@ -126,8 +172,6 @@ class ReverseFirstOverscrollEffectTest {
     fun `horizontal deltas are forwarded untouched`() {
         val fake = FakeOverscroll(inProgress = true)
         val sut = ReverseFirstOverscrollEffect(fake)
-
-        sut.applyToScroll(Offset(0f, 50f), NestedScrollSource.UserInput, scrollAll)
         var scrolled: Offset? = null
 
         sut.applyToScroll(Offset(-40f, 0f), NestedScrollSource.UserInput) {
@@ -137,6 +181,22 @@ class ReverseFirstOverscrollEffectTest {
 
         // Vertical-only wrapper: horizontal must not be re-routed through the scroll fast path.
         scrolled shouldBe null
+    }
+
+    @Test
+    fun `fling handling is forwarded unchanged`() {
+        val fake = FakeOverscroll(inProgress = true)
+        val sut = ReverseFirstOverscrollEffect(fake)
+
+        var received: Velocity? = null
+        runBlocking {
+            sut.applyToFling(Velocity(0f, -500f)) { velocity ->
+                received = velocity
+                velocity
+            }
+        }
+
+        received shouldBe Velocity(0f, -500f)
     }
 
     @Test

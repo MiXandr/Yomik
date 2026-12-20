@@ -110,10 +110,30 @@ class BackupRestorePreferenceAllowlistTest {
             "library_show_updates_count",
             "backup_interval",
             "webtoon_side_padding",
-            "anilist_score_type",
         )
         for (key in legit) {
             RestorablePreferences.isRestorable(key) shouldBe true
+        }
+    }
+
+    @Test
+    fun `retired online source tracking and extension preferences are refused`() {
+        val retired = listOf(
+            "anilist_score_type",
+            "mangabaka_score_type",
+            "show_nsfw_source",
+            "browse_hide_in_library_items",
+            "hidden_catalogues",
+            "pinned_catalogues",
+            "incognito_extensions",
+            "doh_provider",
+            "default_user_agent",
+            "pref_filter_library_tracked_1_v2",
+            "pref_filter_library_tracked_42_v2",
+            "migration_deep_search",
+        )
+        for (key in retired) {
+            RestorablePreferences.isRestorable(key) shouldBe false
         }
     }
 

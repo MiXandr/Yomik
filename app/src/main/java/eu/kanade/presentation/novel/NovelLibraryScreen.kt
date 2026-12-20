@@ -33,12 +33,15 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.category.visualName
+import eu.kanade.presentation.library.components.LibraryLocateUi
 import eu.kanade.presentation.library.components.LibraryToolbar
 import eu.kanade.presentation.library.components.LibraryToolbarTitle
 import eu.kanade.tachiyomi.data.novel.NovelLibraryState
 import eu.kanade.tachiyomi.ui.novels.NovelLibraryCategory
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import tachiyomi.domain.category.model.Category
 import tachiyomi.domain.novel.model.Novel
 import tachiyomi.domain.novel.model.NovelDisplayMode
@@ -141,6 +144,8 @@ fun NovelLibraryScreen(
     onClickUnselectAll: () -> Unit = {},
     onClickSelectAll: () -> Unit = {},
     onClickInvertSelection: () -> Unit = {},
+    /** Global-search "locate file" request (scroll + accent highlight). */
+    locate: LibraryLocateUi? = null,
     bottomBar: @Composable () -> Unit = {},
 ) {
     var searchActive by rememberSaveable { mutableStateOf(false) }
@@ -158,7 +163,9 @@ fun NovelLibraryScreen(
     // RecyclerView 的 notifyDataSetChanged。
     val context = LocalContext.current
     LaunchedEffect(novels, rootUri) {
-        val sig = novelCoverSignature(rootUri, novels)
+        // Sorting/allocating a signature for a large shelf is O(n log n); keep it off the frame
+        // thread. Cover IO already switches to Dispatchers.IO inside prefetchNovelCovers.
+        val sig = withContext(Dispatchers.Default) { novelCoverSignature(rootUri, novels) }
         if (rootUri != lastWarmedRoot || sig != lastWarmedSig) {
             prefetchNovelCovers(context, rootUri, novels)
             lastWarmedRoot = rootUri
@@ -396,6 +403,7 @@ fun NovelLibraryScreen(
                                         onOpenNovel = onOpenNovel,
                                         onToggleSelection = onToggleSelection,
                                         onToggleRangeSelection = onToggleRangeSelection,
+                                        locate = locate,
                                     )
                                 }
                             }

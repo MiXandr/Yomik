@@ -1,5 +1,6 @@
 package eu.kanade.presentation.dashboard
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -22,12 +23,13 @@ import eu.kanade.presentation.dashboard.components.DashboardHeader
 import eu.kanade.presentation.dashboard.components.LibraryStatusSection
 import eu.kanade.presentation.dashboard.components.MyComicLibraryCard
 import eu.kanade.presentation.dashboard.components.MyNovelLibraryCard
-import eu.kanade.presentation.dashboard.components.QuickActionsSection
 import eu.kanade.presentation.dashboard.components.ReadingStatsCard
 import eu.kanade.presentation.dashboard.components.StatChartsSection
+import eu.kanade.presentation.theme.LocalReadingCenterColors
+import eu.kanade.presentation.theme.ReadingCenterTheme
 import eu.kanade.tachiyomi.ui.dashboard.DashboardState
 import tachiyomi.presentation.core.components.material.LocalBottomNavContentPadding
-import tachiyomi.presentation.core.components.material.PullRefresh
+import tachiyomi.presentation.core.components.material.ResponsivePullRefresh
 import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.components.material.rememberReverseFirstOverscrollEffect
 import tachiyomi.presentation.core.screens.LoadingScreen
@@ -42,7 +44,6 @@ import tachiyomi.presentation.core.screens.LoadingScreen
  *  4. 继续阅读：漫画、小说各一组
  *  5. 我的漫画书库 / 我的小说书库（分开统计）
  *  6. 书库状态（漫画/小说扫描各自状态、上次扫描时间、异常/缺失项）
- *  7. 快捷功能
  *
  * 每一块数据都独立可空：某块为 null 时只渲染该块的空态，其余块照常显示。
  */
@@ -51,9 +52,36 @@ fun DashboardScreenContent(
     state: DashboardState,
     onRefresh: () -> Unit,
     onOpenLocalComics: () -> Unit,
-    onOpenComputerComics: () -> Unit,
     onOpenNovels: () -> Unit,
-    onOpenHistory: () -> Unit,
+    onOpenSearch: () -> Unit,
+    onOpenMore: () -> Unit,
+    onResumeNovel: (Long) -> Unit,
+    onResumeComic: (Long, Long) -> Unit,
+    onRescan: () -> Unit,
+    snackbarHostState: SnackbarHostState,
+) {
+    ReadingCenterTheme {
+        DashboardScreenOnPalette(
+            state = state,
+            onRefresh = onRefresh,
+            onOpenLocalComics = onOpenLocalComics,
+            onOpenNovels = onOpenNovels,
+            onOpenSearch = onOpenSearch,
+            onOpenMore = onOpenMore,
+            onResumeNovel = onResumeNovel,
+            onResumeComic = onResumeComic,
+            onRescan = onRescan,
+            snackbarHostState = snackbarHostState,
+        )
+    }
+}
+
+@Composable
+private fun DashboardScreenOnPalette(
+    state: DashboardState,
+    onRefresh: () -> Unit,
+    onOpenLocalComics: () -> Unit,
+    onOpenNovels: () -> Unit,
     onOpenSearch: () -> Unit,
     onOpenMore: () -> Unit,
     onResumeNovel: (Long) -> Unit,
@@ -62,6 +90,7 @@ fun DashboardScreenContent(
     snackbarHostState: SnackbarHostState,
 ) {
     val refreshing = (state as? DashboardState.Success)?.refreshing == true
+    val readingCenterColors = LocalReadingCenterColors.current
 
     // 滚动性能（2026-11-29）：这里**不再**套一层 Scaffold。
     //
@@ -82,9 +111,10 @@ fun DashboardScreenContent(
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .background(readingCenterColors.page)
             .windowInsetsPadding(WindowInsets.statusBars),
     ) {
-        PullRefresh(
+        ResponsivePullRefresh(
             refreshing = refreshing,
             enabled = true,
             onRefresh = onRefresh,
@@ -97,9 +127,7 @@ fun DashboardScreenContent(
                 is DashboardState.Success -> DashboardContent(
                     state = state,
                     onOpenLocalComics = onOpenLocalComics,
-                    onOpenComputerComics = onOpenComputerComics,
                     onOpenNovels = onOpenNovels,
-                    onOpenHistory = onOpenHistory,
                     onOpenSearch = onOpenSearch,
                     onOpenMore = onOpenMore,
                     onResumeNovel = onResumeNovel,
@@ -120,9 +148,7 @@ fun DashboardScreenContent(
 private fun DashboardContent(
     state: DashboardState.Success,
     onOpenLocalComics: () -> Unit,
-    onOpenComputerComics: () -> Unit,
     onOpenNovels: () -> Unit,
-    onOpenHistory: () -> Unit,
     onOpenSearch: () -> Unit,
     onOpenMore: () -> Unit,
     onResumeNovel: (Long) -> Unit,
@@ -137,6 +163,17 @@ private fun DashboardContent(
     // 所以这里必须自己加上 `LocalBottomNavContentPadding`，否则滚到底时
     // 最后一块卡片会被胶囊压住（平板无胶囊时为 0，天然安全）。
     val bottomNavPadding = LocalBottomNavContentPadding.current
+    // Read each block once before building the item lambdas. The item lambdas then capture only
+    // the value they render, so an update to one block (scan status, library counts, a new reading
+    // session...) no longer invalidates every item of the list.
+    val readingStats = state.readingStats
+    val continueComics = state.continueComics
+    val continueNovels = state.continueNovels
+    val novelRootUri = state.novelRootUri
+    val comicLibrary = state.comicLibrary
+    val novelLibrary = state.novelLibrary
+    val comicScan = state.comicScan
+    val novelScan = state.novelScan
     LazyColumn(
         overscrollEffect = overscrollEffect,
         verticalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small),
@@ -147,47 +184,37 @@ private fun DashboardContent(
         }
 
         item(key = "stats") {
-            ReadingStatsCard(stats = state.readingStats)
+            ReadingStatsCard(stats = readingStats)
         }
 
         item(key = "charts") {
-            StatChartsSection(stats = state.readingStats)
+            StatChartsSection(stats = readingStats)
         }
 
         item(key = "continue") {
             ContinueReadingSection(
-                comics = state.continueComics,
-                novels = state.continueNovels,
-                novelRootUri = state.novelRootUri,
+                comics = continueComics,
+                novels = continueNovels,
+                novelRootUri = novelRootUri,
                 onOpenComic = onResumeComic,
                 onOpenNovel = onResumeNovel,
             )
         }
 
         item(key = "comic_library") {
-            MyComicLibraryCard(summary = state.comicLibrary, onOpen = onOpenLocalComics)
+            MyComicLibraryCard(summary = comicLibrary, onOpen = onOpenLocalComics)
         }
 
         item(key = "novel_library") {
-            MyNovelLibraryCard(summary = state.novelLibrary, onOpen = onOpenNovels)
+            MyNovelLibraryCard(summary = novelLibrary, onOpen = onOpenNovels)
         }
 
         item(key = "status") {
             LibraryStatusSection(
-                comicScan = state.comicScan,
-                novelScan = state.novelScan,
-                comicSummary = state.comicLibrary,
-                novelSummary = state.novelLibrary,
-                onRescan = onRescan,
-            )
-        }
-
-        item(key = "quick") {
-            QuickActionsSection(
-                onOpenLocalComics = onOpenLocalComics,
-                onOpenComputerComics = onOpenComputerComics,
-                onOpenNovels = onOpenNovels,
-                onOpenHistory = onOpenHistory,
+                comicScan = comicScan,
+                novelScan = novelScan,
+                comicSummary = comicLibrary,
+                novelSummary = novelLibrary,
                 onRescan = onRescan,
             )
         }

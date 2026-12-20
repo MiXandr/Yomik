@@ -23,14 +23,14 @@ import java.io.File
  * 于是 `ACTION_UP` 里那个分支**永远不成立**：长按选好词后点一下选区，只会收起选择、
  * 弹出工具栏（设备实测：点选区后截图与"点空白"完全一致，剪贴板没有任何内容）。
  *
- * 修法是把"是否收起选择"推迟到抬手：按下落在选区内时只记 `pendingSelectionClear = false`，
+ * 修法是把"是否触发整句复制"登记为待定：按下落在选区内时只记 `pendingSentenceCopy = true`，
  * 由 ACTION_UP 决定复制还是收起。
  *
  * ## 为什么用源码断言
  *
  * 这条约束是**语句顺序**问题（"清空"必须在"判断"之后），Compose/视图单测都需要
  * Robolectric + 真实 MotionEvent 序列，成本远高于收益；而顺序本身可以在源码层面
- * 精确断言：ACTION_DOWN 分支里，`clearSelection()` 不得无条件先于 `pendingSelectionClear`。
+ * 精确断言：ACTION_DOWN 分支里，`clearSelection()` 不得无条件先于 `pendingSentenceCopy`。
  */
 class NovelSelectionTapCopyTest {
 
@@ -49,14 +49,15 @@ class NovelSelectionTapCopyTest {
     fun `tapping inside the selection arms the copy path instead of clearing it`() {
         val src = viewSource()
 
-        // 按下时必须先判"是否在选区内"，并把它登记为待复制（不清空）。
-        src shouldContain "pendingSelectionClear = false"
+        // 按下时必须先判"是否在选区内"，并把它登记为待整句复制（不清空）。
+        src shouldContain "pendingSentenceCopy = true"
 
         // 抬手时必须读取这个标记来决定复制（而不是重新判一次可能已失效的 tapInsideSelection）。
-        src shouldContain "!pendingSelectionClear"
+        src shouldContain "pendingSentenceCopy"
 
-        // 复制入口存在。
-        src shouldContain "copySentenceAt("
+        // 整句复制以当前选区（不是事件坐标）为基准。
+        src shouldContain "copySentenceFromSelection()"
+        src shouldContain "sentenceRangeForSelection("
     }
 
     @Test
@@ -87,8 +88,47 @@ class NovelSelectionTapCopyTest {
     fun `pending flag is reset at the start of every touch`() {
         val src = viewSource()
         // 每次 ACTION_DOWN 都要把标记复位，否则上一次"点选区"的状态会泄漏到下一次触摸。
-        src shouldContain "pendingSelectionClear = true"
-        val resetCount = Regex("pendingSelectionClear = true").findAll(src).count()
+        src shouldContain "pendingSentenceCopy = false"
+        val resetCount = Regex("pendingSentenceCopy = false").findAll(src).count()
         (resetCount >= 1) shouldBe true
+    }
+
+    @Test
+    fun `toolbar copy only copies current selection and does not expand to sentence`() {
+        val src = viewSource()
+        // 工具栏「复制」入口只走 copyCurrentSelection；整句复制是另一条独立路径。
+        val copyBlock = src.substringAfter("fun copySelectionToClipboard() {").substringBefore("\n    }")
+        copyBlock shouldContain "copyCurrentSelection()"
+        // 复制成功后必须退出选择态，否则宿主收到的 selectionUi 一直非空、工具栏永不消失。
+        copyBlock shouldContain "if (copyCurrentSelection()) {"
+        copyBlock shouldContain "clearSelection(notify = false)"
+        // 拖手柄必须用抓取偏移回到行底锚点，左右手柄共用同一探针，不能直接拿手指 y 命中。
+        src shouldContain "val anchorY = fingerY - dragGrabOffsetY"
+        src shouldContain "hitTestTextForDrag(anchorX, anchorY - 0.5f)"
+        // 短词/单字选区的中心点击不能被放大后的手柄热区截走：先认视觉握点，
+        // 落在高亮内且不在握点上的触摸必须返回 null 交给“再次点击选区复制整句”。
+        src shouldContain "val visualRadius = handleRadiusPx * 1.25f"
+        src shouldContain "if (tapInsideSelection(x, y)) return null"
+    }
+
+    @Test
+    fun `successful copy clears highlight handles and toolbar while keeping the copied hint`() {
+        val src = viewSource()
+        // 两条成功复制路径（工具栏按钮、再次点击高亮整句）都以布尔结果确认复制完成，
+        // 并且只在成功时收起选择；用 notify = false 避免 onCleared 清掉 Copied 提示。
+        src shouldContain "private fun copyCurrentSelection(): Boolean {"
+        src shouldContain "private fun copySentenceFromSelection(): Boolean {"
+        src shouldContain "if (copySentenceFromSelection()) {"
+        src shouldContain "clearSelection(notify = false)"
+        (Regex("clearSelection\\(notify = false\\)").findAll(src).count() >= 2) shouldBe true
+        // 失败时不得伪装成成功（例如空白选区/宿主回调未安装时，不能悄悄清掉用户的选择）。
+        src shouldContain "val copy = onCopySelection ?: return false"
+        src shouldContain "return copyCurrentSelection()"
+        // clearSelection 自身负责清 selection、隐藏 UI 并 invalidate；notify 只影响 onCleared。
+        val clearBlock = src.substringAfter("private fun clearSelection(notify: Boolean = true) {")
+            .substringBefore("\n    }")
+        clearBlock shouldContain "selection = null"
+        clearBlock shouldContain "onSelectionUiChanged?.invoke(null)"
+        clearBlock shouldContain "if (notify) onSelectionCleared?.invoke()"
     }
 }

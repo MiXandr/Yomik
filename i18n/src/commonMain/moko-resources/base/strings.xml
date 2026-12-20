@@ -15,8 +15,7 @@
     <string name="categories">Categories</string>
     <string name="manga">Library entries</string>
     <string name="chapters">Chapters</string>
-    <string name="track">Tracking</string>
-    <string name="history">History</string>
+        <string name="history">History</string>
     <string name="scanlator">Scanlator</string>
 
     <!-- Screen titles -->
@@ -263,6 +262,8 @@
     <string name="novel_search_capped">Showing the first %1$d results</string>
     <string name="novel_progress_percent">%1$s%%</string>
     <string name="novel_copied">Copied</string>
+    <string name="novel_selection_copy">Copy</string>
+    <string name="novel_selection_select_all">Select all</string>
     <string name="novel_chapter_progress">Chapter: %1$s%%</string>
     <string name="novel_overall_progress">Overall: %1$s%%</string>
     <string name="novel_progress_jump">Jump to position</string>
@@ -288,10 +289,7 @@
     <string name="label_backup">Backup and restore</string>
     <string name="label_data_storage">Data and storage</string>
     <string name="label_stats">Statistics</string>
-    <string name="label_migration">Migrate</string>
-    <string name="label_extensions">Extensions</string>
-    <string name="label_extension_info">Extension info</string>
-    <string name="label_help">Help</string>
+                <string name="label_help">Help</string>
     <string name="label_support_us">Support Us</string>
     <string name="label_default">Default</string>
     <string name="label_warning">Warning</string>
@@ -310,8 +308,7 @@
     <string name="action_filter">Filter</string>
     <string name="action_set_interval">Set interval</string>
     <string name="action_filter_bookmarked">Bookmarked</string>
-    <string name="action_filter_tracked">Tracked</string>
-    <string name="action_filter_unread">Unread</string>
+        <string name="action_filter_unread">Unread</string>
     <string name="action_filter_interval_custom">Customized update frequency</string>
     <!-- reserved for #4048 -->
     <string name="action_filter_empty">Remove filter</string>
@@ -326,8 +323,7 @@
     <string name="action_sort_latest_chapter">Latest chapter</string>
     <string name="action_sort_chapter_fetch_date">Chapter fetch date</string>
     <string name="action_sort_date_added">Date added</string>
-    <string name="action_sort_tracker_score">Tracker score</string>
-    <string name="action_sort_random">Random</string>
+        <string name="action_sort_random">Random</string>
     <string name="action_search">Search</string>
     <string name="action_search_hint">Search…</string>
     <string name="action_search_settings">Search settings</string>
@@ -370,8 +366,7 @@
     <!-- Do not translate "WebView" -->
     <string name="action_open_in_web_view">Open in WebView</string>
     <string name="action_web_view" translatable="false">WebView</string>
-    <string name="action_migrate">Migrate</string>
-    <string name="action_display_mode">Display mode</string>
+        <string name="action_display_mode">Display mode</string>
     <string name="action_display">Display</string>
     <string name="action_display_grid">Compact grid</string>
     <string name="action_display_comfortable_grid">Comfortable grid</string>
@@ -426,10 +421,8 @@
     <string name="action_show_errors">Tap to see details</string>
     <string name="action_restore">Restore</string>
     <string name="action_webview_back">Back</string>
-    <string name="action_webview_forward">Forward</string>
-    <string name="action_webview_refresh">Refresh</string>
-    <string name="action_webview_close_tab">Close tab</string>
-    <string name="action_not_now">Not now</string>
+        <string name="action_webview_refresh">Refresh</string>
+        <string name="action_not_now">Not now</string>
     <string name="action_add_anyway">Add anyway</string>
 
     <!-- Operations -->
@@ -470,11 +463,7 @@
     <string name="onboarding_permission_notifications_description">Get notified for library updates and more.</string>
     <string name="onboarding_permission_ignore_battery_opts">Background battery usage</string>
     <string name="onboarding_permission_ignore_battery_opts_description">Avoid interruptions to long-running library updates and backup restores.</string>
-    <string name="onboarding_permission_crashlytics">Send crash logs</string>
-    <string name="onboarding_permission_crashlytics_description">Send anonymized crash logs to the developers.</string>
-    <string name="onboarding_permission_analytics">Allow analytics</string>
-    <string name="onboarding_permission_analytics_description">Send anonymized usage data to improve app features.</string>
-    <string name="onboarding_permission_action_grant">Grant</string>
+                    <string name="onboarding_permission_action_grant">Grant</string>
     <string name="onboarding_notifications_denied">Notifications are off. You can enable them later in system settings.</string>
     <string name="onboarding_notifications_denied_hint">Notifications are disabled. Library updates and backup results will not be shown until you enable them.</string>
     <string name="onboarding_notifications_open_settings">Open notification settings</string>
@@ -489,16 +478,13 @@
     <string name="pref_category_reader">Manga reader</string>
     <string name="pref_category_novel_reader">Novel reader</string>
     <string name="pref_novel_reader_summary">Font, layout, theme</string>
-    <string name="pref_category_tracking">Tracking</string>
-    <string name="pref_category_advanced">Advanced</string>
+        <string name="pref_category_advanced">Advanced</string>
     <string name="pref_category_about">About</string>
 
     <string name="pref_appearance_summary">Theme, date &amp; time format</string>
     <string name="pref_library_summary">Categories, chapter swipe</string>
     <string name="pref_reader_summary">Reading mode, display, navigation</string>
-    <string name="pref_tracking_summary">One-way progress sync, enhanced sync</string>
-    <string name="pref_browse_summary">Sources, extensions, global search</string>
-    <string name="pref_backup_summary">Storage location, cache, export</string>
+            <string name="pref_backup_summary">Storage location, cache, export</string>
     <string name="pref_security_summary">App lock, secure screen</string>
     <string name="pref_advanced_summary">Dump crash logs, battery optimizations</string>
 
@@ -534,7 +520,6 @@
 
     <string name="pref_category_security">Security and privacy</string>
     <string name="pref_security">Security</string>
-    <string name="pref_firebase">Analytics and Crash logs</string>
 
     <string name="lock_with_biometrics">Require unlock</string>
     <string name="lock_when_idle">Lock when idle</string>
@@ -543,11 +528,8 @@
     <string name="hide_notification_content">Hide notification content</string>
     <string name="secure_screen">Secure screen</string>
     <string name="secure_screen_summary">Secure screen hides app contents when switching apps and block screenshots</string>
-    <string name="firebase_summary">Sending crash logs and analytics will allow us to identify and fix issues, improve performance, and make future updates more relevant to your needs</string>
 
-    <string name="pref_category_nsfw_content">NSFW (18+) sources</string>
-    <string name="pref_show_nsfw_source">Show in sources and extensions lists</string>
-    <string name="parental_controls_info">This does not prevent unofficial or potentially incorrectly flagged extensions from surfacing NSFW (18+) content within the app.</string>
+            <string name="parental_controls_info">This does not prevent unofficial or potentially incorrectly flagged extensions from surfacing NSFW (18+) content within the app.</string>
 
     <string name="relative_time_today">Today</string>
 
@@ -606,57 +588,12 @@
 
       <!-- Extension section -->
     <string name="multi_lang">Multi</string>
-    <string name="ext_updates_pending">Updates pending</string>
-    <string name="ext_update">Update</string>
-    <string name="ext_update_all">Update all</string>
-    <string name="ext_obsolete">Orphaned</string>
-    <string name="ext_install">Install</string>
-    <string name="ext_pending">Pending</string>
-    <string name="ext_downloading">Downloading</string>
-    <string name="ext_installing">Installing</string>
-    <string name="ext_installed">Installed</string>
-    <string name="ext_trust">Trust</string>
-    <string name="ext_untrusted">Untrusted</string>
-    <string name="ext_uninstall">Uninstall</string>
-    <string name="ext_remove">Remove</string>
-    <string name="ext_confirm_remove">Remove Extension?</string>
-    <string name="ext_app_info">App info</string>
-    <string name="untrusted_extension">Untrusted extension</string>
-    <string name="untrusted_extension_message">Malicious extensions can read any stored login credentials or execute arbitrary code.\n\nBy trusting this extension, you accept these risks.</string>
-    <string name="obsolete_extension_message">This extension is not associated with any store. It will not receive updates, may not function properly, and can cause issues with the app. Uninstalling it is recommended.</string>
-    <string name="remove_private_extension_message">Do you really want to remove \"%s\" extension?</string>
-    <string name="extension_api_error">Failed to fetch available extensions</string>
-    <string name="ext_info_version">Version</string>
-    <string name="ext_info_language">Language</string>
-    <string name="ext_info_age_rating">Age rating</string>
-    <string name="ext_nsfw_short">18+</string>
-    <string name="ext_nsfw_warning">Sources from this extension may contain NSFW (18+) content</string>
-    <string name="ext_permission_install_apps_warning">Permissions are needed to install extensions. Tap here to grant.</string>
-    <string name="ext_install_service_notif">Installing extension…</string>
-    <string name="ext_installer_pref">Installer</string>
-    <string name="ext_installer_legacy">Legacy</string>
-    <string name="ext_installer_packageinstaller" translatable="false">PackageInstaller</string>
-    <string name="ext_installer_shizuku" translatable="false">Shizuku</string>
-    <string name="ext_installer_private" translatable="false">Private</string>
-    <string name="ext_installer_shizuku_stopped">Shizuku is not running</string>
-    <string name="ext_installer_shizuku_unavailable_dialog">Install and start Shizuku to use Shizuku as extension installer.</string>
-    <string name="ext_revoke_trust">Revoke trusted unknown extensions</string>
-    <string name="downloading_with_progress">Downloading… (%d%%)</string>
+                                                                                                                                                <string name="downloading_with_progress">Downloading… (%d%%)</string>
 
     <!-- Extension repos -->
     <string name="action_open_repo">Open source repo</string>
 
     <!-- Extension store -->
-    <string name="extensionStores">Extension stores</string>
-    <string name="action.addExtensionStore">Add extension store</string>
-    <string name="extensionStoresScreen.emptyLabel">You haven\'t added an extension store yet</string>
-    <string name="extensionStoresScreen.addStore.title">Add extension store</string>
-    <string name="extensionStoresScreen.addStore.alreadyExists">This extension store already exists</string>
-    <string name="extensionStoresScreen.addStore.processing">Processing…</string>
-    <string name="extensionStoresScreen.addStoreInput.inputLabel">Store index URL</string>
-    <string name="extensionStoresScreen.addStoreDeeplink.bodyText">Do you wish to add the extension store below?</string>
-    <string name="extensionStoresScreen.deleteStore.title">Remove extension store</string>
-    <string name="extensionStoresScreen.deleteStore.body">Do you wish to remove the extension store \"%1$s\" (%2$s)?</string>
 
       <!-- Reader section -->
     <string name="pref_fullscreen">Fullscreen</string>
@@ -801,15 +738,11 @@
     <string name="split_tall_images_summary">Improves reader performance</string>
 
     <!-- Tracking section -->
-    <string name="tracking_guide">Tracking guide</string>
-    <string name="pref_auto_update_manga_sync">Update progress after reading</string>
+        <string name="pref_auto_update_manga_sync">Update progress after reading</string>
     <string name="pref_auto_update_manga_on_mark_read">Update progress when marked as read</string>
     <string name="services">Trackers</string>
-    <string name="tracking_info">One-way sync to update the chapter progress in external tracker services. Set up tracking for individual entries from their tracking button.</string>
-    <string name="enhanced_services">Enhanced trackers</string>
+        <string name="enhanced_services">Enhanced trackers</string>
     <string name="enhanced_services_not_installed">Available but source not installed: %s</string>
-    <string name="enhanced_tracking_info">Provides enhanced features for specific sources. Entries are automatically tracked when added to your library.</string>
-    <string name="track_activity_name">Tracker login</string>
 
       <!-- Browse section -->
     <string name="pref_hide_in_library_items">Hide entries already in library</string>
@@ -830,8 +763,7 @@
     <string name="invalid_backup_file_json">JSON backup not supported</string>
     <string name="invalid_backup_file_unknown">Backup file is corrupted</string>
     <string name="backup_restore_missing_sources">Missing sources:</string>
-    <string name="backup_restore_missing_trackers">Trackers not logged into:</string>
-    <string name="backup_restore_content_full">You may need to install any missing extensions and log in to tracking services afterwards to use them.</string>
+        <string name="backup_restore_content_full">You may need to install any missing extensions and log in to tracking services afterwards to use them.</string>
     <string name="restore_completed">Restore completed</string>
     <string name="restore_duration">%1$02d min, %2$02d sec</string>
     <string name="backup_in_progress">Backup is already in progress</string>
@@ -872,11 +804,7 @@
     <string name="label_network">Networking</string>
     <string name="pref_clear_cookies">Clear cookies</string>
     <string name="pref_dns_over_https">DNS over HTTPS (DoH)</string>
-    <string name="pref_user_agent_string">Default user agent string</string>
-    <string name="error_user_agent_string_blank">User agent string can not be blank</string>
-    <string name="error_user_agent_string_invalid">Invalid user agent string</string>
-    <string name="pref_reset_user_agent_string">Reset default user agent string</string>
-    <string name="requires_app_restart">Requires app restart to take effect</string>
+                    <string name="requires_app_restart">Requires app restart to take effect</string>
     <string name="cookies_cleared">Cookies cleared</string>
     <string name="pref_clear_database">Clear database</string>
     <string name="pref_clear_database_summary">Delete history for entries that are not saved in your library</string>
@@ -886,9 +814,7 @@
     <string name="clear_db_exclude_read">Keep entries with read chapters</string>
     <string name="clear_database_completed">Entries deleted</string>
     <string name="database_clean">Nothing to clear</string>
-    <string name="pref_clear_webview_data">Clear WebView data</string>
-    <string name="webview_data_deleted">WebView data cleared</string>
-    <string name="pref_refresh_library_covers">Refresh library covers</string>
+            <string name="pref_refresh_library_covers">Refresh library covers</string>
     <string name="pref_reset_viewer_flags">Reset per-series reader settings</string>
     <string name="pref_reset_viewer_flags_summary">Resets reading mode and orientation of all series</string>
     <string name="pref_reset_viewer_flags_success">All reader settings reset</string>
@@ -978,8 +904,7 @@
     <string name="fdroid_warning">F-Droid builds are not officially supported.\nTap to learn more.</string>
     <string name="pref_incognito_mode">Incognito mode</string>
     <string name="pref_incognito_mode_summary">Pauses reading history</string>
-    <string name="pref_incognito_mode_extension_summary">Pause reading history for extension</string>
-    <string name="notification_incognito_text">Disable incognito mode</string>
+        <string name="notification_incognito_text">Disable incognito mode</string>
 
 
     <!-- Login dialog -->
@@ -1084,14 +1009,9 @@
     <string name="are_you_sure">Are you sure?</string>
     <string name="exclude_scanlators">Exclude scanlators</string>
     <string name="no_scanlators_found">No scanlators found</string>
-    <string name="confirm_tracker_update">Update trackers to chapter %d?</string>
-    <string name="trackers_updated_summary">Trackers updated to chapter %d</string>
 
     <!-- Tracking Screen -->
-    <string name="manga_tracking_tab">Tracking</string>
-    <string name="add_tracking">Add tracking</string>
-    <string name="action_track">Track</string>
-    <string name="unread">Unread</string>
+                <string name="unread">Unread</string>
     <string name="reading">Reading</string>
     <string name="completed">Completed</string>
     <string name="dropped">Dropped</string>
@@ -1108,23 +1028,11 @@
     <string name="score">Score</string>
     <string name="title">Title</string>
     <string name="status">Status</string>
-    <string name="track_status">Status</string>
-    <string name="track_started_reading_date">Start date</string>
-    <string name="track_finished_reading_date">Finish date</string>
-    <string name="tracked_privately">Tracked privately</string>
-    <string name="action_toggle_private_on">Track privately</string>
+                    <string name="action_toggle_private_on">Track privately</string>
     <string name="action_toggle_private_off">Track publicly</string>
-    <string name="track_type">Type</string>
-    <string name="myanimelist_relogin">Please login to MAL again</string>
+        <string name="myanimelist_relogin">Please login to MAL again</string>
     <string name="source_unsupported">Source is not supported</string>
     <string name="error_no_match">No match found</string>
-    <string name="track_error">%1$s error: %2$s</string>
-    <string name="track_remove_date_conf_title">Remove date?</string>
-    <string name="track_remove_start_date_conf_text">This will remove your previously selected start date from %s</string>
-    <string name="track_remove_finish_date_conf_text">This will remove your previously selected finish date from %s</string>
-    <string name="track_delete_title">Remove %s tracking?</string>
-    <string name="track_delete_text">This will remove the tracking locally.</string>
-    <string name="track_delete_remote_text">Also remove from %s</string>
 
     <!-- Category activity -->
     <string name="error_category_exists">A category with this name already exists!</string>
@@ -1170,8 +1078,7 @@
     <string name="updates_last_update_info">Library last updated: %s</string>
     <string name="updates_last_update_info_just_now">Just now</string>
     <string name="relative_time_span_never">Never</string>
-    <string name="action_view_upcoming">View Upcoming Updates</string>
-    <string name="action_filter_excluded_scanlators">Filter excluded scanlators</string>
+        <string name="action_filter_excluded_scanlators">Filter excluded scanlators</string>
     <string name="pref_filter_update_categories_details">Updates in excluded categories will not be shown even if they are also in any included categories.</string>
 
     <!-- Upcoming -->
@@ -1193,10 +1100,8 @@
     <string name="source_filter_empty_screen">No installed source found</string>
 
     <!-- Source migration screen -->
-    <string name="migration_help_guide">Source migration guide</string>
-    <string name="migration_dialog_what_to_include">Select data to include</string>
-    <string name="migration_selection_prompt">Select a source to migrate from</string>
-    <string name="migrate">Migrate</string>
+        <string name="migration_dialog_what_to_include">Select data to include</string>
+        <string name="migrate">Migrate</string>
     <!-- Make a copy (noun) when migrating. Don't use for copying to clipboard. -->
     <string name="copy">Copy</string>
     <string name="empty_screen">Well, this is awkward</string>
@@ -1215,9 +1120,7 @@
     <string name="label_titles_in_global_update">In global update</string>
     <string name="label_total_chapters">Total</string>
     <string name="label_read_chapters">Read</string>
-    <string name="label_tracker_section">Trackers</string>
-    <string name="label_tracked_titles">Tracked entries</string>
-    <string name="label_mean_score">Mean score</string>
+            <string name="label_mean_score">Mean score</string>
     <string name="label_used">Used</string>
     <string name="not_applicable">N/A</string>
     <string name="day_short">%dd</string>
@@ -1276,11 +1179,8 @@
     <string name="information_cloudflare_help">Tap here for help with Cloudflare</string>
     <string name="information_required_plain">*required</string>
     <!-- Do not translate "WebView" -->
-    <string name="information_webview_required">WebView is required for the app to function</string>
-    <!-- Do not translate "WebView" -->
-    <string name="information_webview_outdated">Please update the WebView app for better compatibility</string>
-    <string name="information_webview_crashed">WebView stopped working and the page was closed</string>
-    <string name="chapter_settings_updated">Updated default chapter settings</string>
+        <!-- Do not translate "WebView" -->
+            <string name="chapter_settings_updated">Updated default chapter settings</string>
 
     <!-- Download Notification -->
     <string name="download_notifier_title_error">Error</string>
@@ -1312,43 +1212,6 @@
     <!-- Notes screen -->
     <string name="notes_placeholder">Enjoyed the part where…</string>
 
-    <string name="migrationConfigScreen.selectedHeader">Selected</string>
-    <string name="migrationConfigScreen.availableHeader">Available</string>
-    <string name="migrationConfigScreen.selectAllLabel">Select all</string>
-    <string name="migrationConfigScreen.selectNoneLabel">Select none</string>
-    <string name="migrationConfigScreen.selectEnabledLabel">Select enabled sources</string>
-    <string name="migrationConfigScreen.selectPinnedLabel">Select pinned sources</string>
-    <string name="migrationConfigScreen.continueButtonText">Continue</string>
-    <string name="migrationConfigScreen.dataToMigrateHeader">Data to migrate</string>
-    <string name="migrationConfigScreen.additionalSearchQueryLabel">Additional keywords (optional)</string>
-    <string name="migrationConfigScreen.additionalSearchQuerySupportingText">Helps narrow down search results by adding additional keywords</string>
-    <string name="migrationConfigScreen.hideUnmatchedTitle">Hide entries without a match</string>
-    <string name="migrationConfigScreen.hideWithoutUpdatesTitle">Hide entries without newer chapters</string>
-    <string name="migrationConfigScreen.hideWithoutUpdatesSubtitle">Only show entry if the match has additional chapters</string>
-    <string name="migrationConfigScreen.enhancedOptionsWarning">These options are slow and dangerous and may lead to restrictions from sources</string>
-    <string name="migrationConfigScreen.deepSearchModeTitle">Advanced search mode</string>
-    <string name="migrationConfigScreen.deepSearchModeSubtitle">Breaks down the title into keywords for a wider search</string>
-    <string name="migrationConfigScreen.prioritizeByChaptersTitle">Match based on chapter number</string>
-    <string name="migrationConfigScreen.prioritizeByChaptersSubtitle">If enabled, chooses the match furthest ahead. Otherwise, picks the first match by source priority.</string>
-    <string name="migrationListScreenTitle">Migration</string>
-    <string name="migrationListScreenTitleWithProgress">Migration (%1$d/%2$d)</string>
-    <string name="migrationListScreen.copyActionLabel">Copy</string>
-    <string name="migrationListScreen.migrateActionLabel">Migrate</string>
-    <string name="migrationListScreen.noMatchFoundText">No alternatives found</string>
-    <string name="migrationListScreen.latestChapterLabel">Latest: %1$s</string>
-    <string name="migrationListScreen.unknownLatestChapter">Unknown</string>
-    <string name="migrationListScreen.searchManuallyActionLabel">Search manually</string>
-    <string name="migrationListScreen.skipActionLabel">Don\'t migrate</string>
-    <string name="migrationListScreen.migrateNowActionLabel">Migrate now</string>
-    <string name="migrationListScreen.copyNowActionLabel">Copy now</string>
-    <string name="migrationListScreen.exitDialogTitle">Stop migrating?</string>
-    <string name="migrationListScreen.exitDialog.stopLabel">Stop</string>
-    <string name="migrationListScreen.exitDialog.cancelLabel">Cancel</string>
-    <string name="migrationListScreen.migrateDialog.copyLabel">Copy</string>
-    <string name="migrationListScreen.migrateDialog.migrateLabel">Migrate</string>
-    <string name="migrationListScreen.migrateDialog.cancelLabel">Cancel</string>
-    <string name="migrationListScreen.progressDialog.cancelLabel">Cancel</string>
-    <string name="migrationListScreen.matchWithoutChapterToast">No chapters found, this entry cannot be used for migration</string>
 
     <string name="supportUsScreen.perks">Patrons get access to exclusive channels, with more perks to come.</string>
     <string name="supportUsScreen.donationPlatform.patreon">Patreon (preferred)</string>
@@ -1387,7 +1250,6 @@
     <string name="dashboard_comic_library">My comic library</string>
     <string name="dashboard_novel_library">My novel library</string>
     <string name="dashboard_library_status">Library status</string>
-    <string name="dashboard_quick_actions">Shortcuts</string>
     <string name="dashboard_empty_stats">No reading data yet</string>
     <string name="dashboard_empty_stats_message">Read a comic or a novel and your activity will show up here.</string>
     <string name="dashboard_empty_continue">Nothing to continue yet</string>
@@ -1409,9 +1271,6 @@
     <string name="dashboard_missing_chapters">%1$d without chapters</string>
     <string name="dashboard_percent">%1$d%%</string>
     <string name="dashboard_percent_str">%1$s%%</string>
-    <string name="dashboard_quick_local_manga">Local comics</string>
-    <string name="dashboard_quick_computer_manga">Server comics</string>
-    <string name="dashboard_quick_history">Reading history</string>
     <string name="dashboard_quick_search">Search</string>
     <string name="dashboard_quick_scan">Rescan</string>
     <string name="dashboard_resume">Resume</string>
@@ -1444,4 +1303,28 @@
     <string name="library_load_failed_storage">Could not access the library folder. Check that storage access is still granted, then retry.</string>
     <string name="stats_load_failed">Could not load statistics. Your reading data is not lost — this is a read failure. Tap retry.</string>
     <string name="stats_empty">Nothing to show yet — there are no entries in your library.</string>
+    <!-- Global smart search (local novels, comics, chapters and settings) -->
+    <string name="global_search_hint">Search books, chapters or settings</string>
+    <string name="global_search_history">Recent searches</string>
+    <string name="global_search_clear_history">Clear history</string>
+    <string name="global_search_clear">Clear</string>
+    <string name="global_search_empty_title">Search your library</string>
+    <string name="global_search_empty_hint">Type a book, chapter or setting name. Full pinyin, initials and limited fuzzy matching are supported.</string>
+    <string name="global_search_searching">Searching…</string>
+    <string name="global_search_indexing">Indexing chapters…</string>
+    <string name="global_search_no_results_hint">Try a shorter keyword or check the spelling.</string>
+    <string name="global_search_section_novel_chapters">Novel chapters</string>
+    <string name="global_search_section_manga_chapters">Manga chapters</string>
+    <string name="global_search_section_settings">App settings</string>
+    <string name="global_search_chapter_subtitle">%1$s · chapter %2$d of %3$d</string>
+    <string name="global_search_chapter_subtitle_short">%1$s · chapter %2$d</string>
+    <string name="global_search_more_chapters">%1$d more matching chapters</string>
+    <string name="global_search_match_full_pinyin">Pinyin</string>
+    <string name="global_search_match_initials">Initials</string>
+    <string name="global_search_match_fuzzy">Fuzzy</string>
+    <string name="global_search_match_keyword">Keyword</string>
+    <string name="global_search_keyword_prefix">Matched: </string>
+    <string name="global_search_error">Search index is unavailable</string>
+    <string name="global_search_locate_failed">Could not find this file on the shelf</string>
+    <string name="global_search_open_failed">Could not open this item</string>
 </resources>

@@ -8,7 +8,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
@@ -31,7 +30,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.net.toUri
-import coil3.compose.SubcomposeAsyncImage
+import coil3.compose.AsyncImage
 import com.hippo.unifile.UniFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -83,7 +82,18 @@ fun NovelCover(
     // of the full source cover.
     val cacheKey = resolvedSource?.toString()
     val cached = cacheKey?.let { synchronized(coverBitmapCache) { coverBitmapCache[it] } }
-    val displayUri = resolvedSource?.let { displayUriCached(context, it) }
+    // `displayUriCached` does a disk `exists()` check on its first visit. Never run that on the
+    // main thread: a memory hit is read synchronously above, otherwise resolve it on IO and let
+    // the existing default cover show until the ready thumbnail arrives.
+    var displayUri by remember(novel.coverPath, rootUri) {
+        mutableStateOf(resolvedSource?.let(::peekDisplayUri))
+    }
+    LaunchedEffect(resolvedSource) {
+        val source = resolvedSource
+        if (source != null && displayUri == null) {
+            displayUri = withContext(Dispatchers.IO) { displayUriCached(context, source) }
+        }
+    }
 
     when {
         cached != null -> Image(
@@ -93,14 +103,17 @@ fun NovelCover(
             contentScale = ContentScale.Crop,
             filterQuality = FilterQuality.Low,
         )
-        displayUri != null -> SubcomposeAsyncImage(
-            model = displayUri,
-            contentDescription = novel.title,
-            modifier = modifier,
-            contentScale = ContentScale.Crop,
-            loading = { DefaultNovelCover(novel.title, Modifier.fillMaxSize()) },
-            error = { DefaultNovelCover(novel.title, Modifier.fillMaxSize()) },
-        )
+        displayUri != null -> Box(modifier = modifier) {
+            // Keep the same default cover underneath while Coil loads (and if it fails), but use
+            // the non-subcomposing AsyncImage so the shelf does not build a subcomposition per row.
+            DefaultNovelCover(novel.title, Modifier.matchParentSize())
+            AsyncImage(
+                model = displayUri,
+                contentDescription = novel.title,
+                modifier = Modifier.matchParentSize(),
+                contentScale = ContentScale.Crop,
+            )
+        }
         else -> DefaultNovelCover(novel.title, modifier)
     }
 }
@@ -125,6 +138,8 @@ internal fun peekCoverUri(context: Context, rootUri: String, novel: Novel): Uri?
 private val displayUriMemo = object : LinkedHashMap<Uri, Uri?>(64, 0.75f, true) {
     override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Uri, Uri?>?): Boolean = size > 512
 }
+
+private fun peekDisplayUri(source: Uri): Uri? = synchronized(displayUriMemo) { displayUriMemo[source] }
 
 /** 返回 [source] 的显示 uri：命中缩略图缓存则用缩略图，否则用源封面。结果按 uri 记忆化。 */
 private fun displayUriCached(context: Context, source: Uri): Uri {

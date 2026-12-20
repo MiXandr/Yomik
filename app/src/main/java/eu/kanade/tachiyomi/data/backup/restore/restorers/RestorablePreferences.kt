@@ -14,7 +14,7 @@ import tachiyomi.core.common.preference.Preference
  *
  *  - 改写 `__APP_STATE_storage_dir` / `__APP_STATE_novel_library_root` —— 书库根目录被劫持，
  *    书架瞬间"全空"（数据其实还在磁盘上），用户很可能误判为数据丢失而清空应用数据；
- *  - 改写 `__PRIVATE_*`（tracker token 等凭据）；
+ *  - 改写 `__PRIVATE_*`（私人服务器凭据等敏感值）；
  *  - 改写隐藏空间/锁屏/安装来源等安全相关配置；
  *  - 注入任意"当前存在"的偏好，覆盖用户的正常设置。
  *
@@ -66,9 +66,20 @@ object RestorablePreferences {
         "use_biometric_lock",
         "lock_app_after",
         "hide_notification_content",
-        "extension_repos", // 扩展仓库列表：改这里等于允许安装任意扩展（代码执行）
-        "trusted_extensions",
         "incognito_mode",
+        // Retired third-party source / extension / tracking settings: old backups must not
+        // recreate dead state. They stay blocked even though the allowing prefix still exists.
+        "extension_repos",
+        "trusted_extensions",
+        "show_nsfw_source",
+        "browse_hide_in_library_items",
+        "hidden_catalogues",
+        "pinned_catalogues",
+        "incognito_extensions",
+        "doh_provider",
+        "default_user_agent",
+        "auto_update_metadata",
+        "pref_update_library_manga_titles",
         // 安装/版本/迁移状态
         "last_version_code",
         "installation_id",
@@ -76,6 +87,12 @@ object RestorablePreferences {
         // 崩溃上报标识（隐私）
         "crashlytics",
         "analytics",
+    )
+
+    /** Prefixes of preference families that belonged to removed features. */
+    private val RETIRED_PREFIXES: List<String> = listOf(
+        "pref_filter_library_tracked_",
+        "migration_",
     )
 
     /**
@@ -90,12 +107,9 @@ object RestorablePreferences {
         "library_", // 书架显示
         "display_", // 显示开关
         "novel_", // 小说阅读器
-        "anilist_", // 追踪显示偏好
-        "mangabaka_", // 追踪显示偏好
         "backup_", // 备份计划
         "auto_", // 自动行为
         "webtoon_", // 阅读模式
-        "doh_", // DNS over HTTPS
         "lock_app_", // 应用锁时长（锁本身在上面的黑名单里）
     )
 
@@ -117,16 +131,7 @@ object RestorablePreferences {
         "skip_read",
         "skip_filtered",
         "skip_dupe",
-        "show_nsfw_source",
-        "hide_in_library_items",
-        "browse_hide_in_library_items",
         "categorized_display",
-        "hidden_catalogues",
-        "pinned_catalogues",
-        "incognito_extensions",
-        "migration_sources",
-        "migration_deep_search",
-        "migration_hide_unmatched",
         "create_folder_per_manga",
         "custom_brightness_value",
         "color_filter_value",
@@ -145,6 +150,7 @@ object RestorablePreferences {
         if (key.isBlank()) return true
         if (key.startsWith(APP_STATE_PREFIX)) return true
         if (key.startsWith(PRIVATE_PREFIX)) return true
+        if (RETIRED_PREFIXES.any { key.startsWith(it, ignoreCase = true) }) return true
         // 大小写不敏感地比对具体键：备份可能来自大小写不同的旧版本。
         val normalized = key.lowercase()
         return FORBIDDEN_KEYS.any { it.lowercase() == normalized }

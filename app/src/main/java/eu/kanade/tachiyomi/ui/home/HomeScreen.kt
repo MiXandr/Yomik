@@ -18,8 +18,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBarItem
@@ -54,9 +52,7 @@ import eu.kanade.presentation.util.Screen
 import eu.kanade.presentation.util.isTabletUi
 import eu.kanade.tachiyomi.data.library.HiddenSpacePrivacyPolicy
 import eu.kanade.tachiyomi.data.library.HiddenSpaceSession
-import eu.kanade.tachiyomi.ui.browse.BrowseTab
 import eu.kanade.tachiyomi.ui.dashboard.DashboardTab
-import eu.kanade.tachiyomi.ui.history.HistoryTab
 import eu.kanade.tachiyomi.ui.library.LibraryTab
 import eu.kanade.tachiyomi.ui.manga.MangaScreen
 import eu.kanade.tachiyomi.ui.more.MoreTab
@@ -79,7 +75,6 @@ import tachiyomi.presentation.core.components.material.LocalBottomNavContentPadd
 import tachiyomi.presentation.core.components.material.NavigationRail
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.components.material.floatingNavigationBarOccupiedHeight
-import tachiyomi.presentation.core.i18n.pluralStringResource
 import tachiyomi.presentation.core.util.collectAsState
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
@@ -87,7 +82,10 @@ import uy.kohesive.injekt.api.get
 object HomeScreen : Screen() {
 
     private val librarySearchEvent = Channel<String>()
-    private val openTabEvent = Channel<Tab>()
+
+    // Buffered: a caller may post the tab switch right before its own screen is popped (the
+    // global search screen does), so the event must survive until HomeScreen is composed again.
+    private val openTabEvent = Channel<Tab>(Channel.BUFFERED)
     private val showBottomNavEvent = Channel<Boolean>()
 
     /**
@@ -284,18 +282,6 @@ object HomeScreen : Screen() {
                     openTabEvent.receiveAsFlow().collectLatest {
                         tabNavigator.current = when (it) {
                             is Tab.Library -> LibraryTab
-                            // 「更新」栏目已按要求删除（UpdatesTab 已移除）。
-                            // 通知深链与主屏快捷方式仍会发来 Tab.Updates，这里**回落到书架**：
-                            // 那是用户查看"最近更新了什么"的实际位置（书架按最近更新排序），
-                            // 而不是让链接落空、点了没反应。
-                            Tab.Updates -> LibraryTab
-                            Tab.History -> HistoryTab
-                            is Tab.Browse -> {
-                                if (it.toExtensions) {
-                                    BrowseTab.showExtension()
-                                }
-                                BrowseTab
-                            }
                             is Tab.More -> MoreTab
                             // 桌面快捷方式「漫画书架 / 小说书架」：只切换底栏 Tab，
                             // 不压任何详情页/阅读器（与 onOpenLocalComics / onOpenNovels 同一落点）。
@@ -488,47 +474,19 @@ object HomeScreen : Screen() {
         /** 图标着色；null = 沿用 Material3 默认（由 NavigationBarItem 的 contentColor 决定）。 */
         tint: Color? = null,
     ) {
-        BadgedBox(
-            badge = {
-                when {
-                    // 「更新」栏目已删除（UpdatesTab 移除），因此这里不再有未读章节角标分支。
-                    // 保留的是**扩展更新**角标：它属于「浏览/扩展」，与「更新」栏目无关。
-                    BrowseTab::class.isInstance(tab) -> {
-                        val count by produceState(initialValue = 0) {
-                            Injekt.get<SourcePreferences>().extensionUpdatesCount.changes()
-                                .collectLatest { value = it }
-                        }
-                        if (count > 0) {
-                            Badge {
-                                val desc = pluralStringResource(
-                                    MR.plurals.update_check_notification_ext_updates,
-                                    count = count,
-                                    count,
-                                )
-                                Text(
-                                    text = count.toString(),
-                                    modifier = Modifier.semantics { contentDescription = desc },
-                                )
-                            }
-                        }
-                    }
-                }
-            },
-        ) {
-            if (tint != null) {
-                Icon(
-                    painter = tab.options.icon!!,
-                    contentDescription = tab.options.title,
-                    modifier = Modifier.size(iconSize),
-                    tint = tint,
-                )
-            } else {
-                Icon(
-                    painter = tab.options.icon!!,
-                    contentDescription = tab.options.title,
-                    modifier = Modifier.size(iconSize),
-                )
-            }
+        if (tint != null) {
+            Icon(
+                painter = tab.options.icon!!,
+                contentDescription = tab.options.title,
+                modifier = Modifier.size(iconSize),
+                tint = tint,
+            )
+        } else {
+            Icon(
+                painter = tab.options.icon!!,
+                contentDescription = tab.options.title,
+                modifier = Modifier.size(iconSize),
+            )
         }
     }
 
@@ -538,6 +496,15 @@ object HomeScreen : Screen() {
 
     suspend fun openTab(tab: Tab) {
         openTabEvent.send(tab)
+    }
+
+    /**
+     * Non-suspending variant of [openTab] for callers whose coroutine scope is cancelled as they
+     * leave (e.g. a pushed screen popping itself right after requesting the tab switch). With the
+     * buffered channel above the event is retained until HomeScreen collects it.
+     */
+    fun openTabNow(tab: Tab) {
+        openTabEvent.trySend(tab)
     }
 
     /**
@@ -557,9 +524,6 @@ object HomeScreen : Screen() {
 
     sealed interface Tab {
         data class Library(val mangaIdToOpen: Long? = null) : Tab
-        data object Updates : Tab
-        data object History : Tab
-        data class Browse(val toExtensions: Boolean = false) : Tab
         data object More : Tab
 
         /**

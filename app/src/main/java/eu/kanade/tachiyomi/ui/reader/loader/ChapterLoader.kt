@@ -2,7 +2,6 @@ package eu.kanade.tachiyomi.ui.reader.loader
 
 import android.content.Context
 import eu.kanade.tachiyomi.source.Source
-import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.source.remote.RemoteMangaSource
 import eu.kanade.tachiyomi.source.remote.YacReaderRemoteComicPageSource
 import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
@@ -106,7 +105,6 @@ class ChapterLoader(
                     indexDb = Injekt.get(),
                 ),
             )
-            source is HttpSource -> HttpPageLoader(chapter, source)
             source is StubSource -> error(context.stringResource(MR.strings.source_not_installed, source.toString()))
             else -> error(context.stringResource(MR.strings.loader_not_implemented_error))
         }

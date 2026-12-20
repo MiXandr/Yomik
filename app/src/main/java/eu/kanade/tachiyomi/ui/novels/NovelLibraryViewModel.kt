@@ -426,6 +426,22 @@ class NovelLibraryViewModel(
         searchQuery.value = value
     }
 
+    /**
+     * Prepare the shelf for a "locate file" request coming from the global search.
+     *
+     * Clears every filter that could hide the target (search text, category tab, category enum,
+     * multi-selection, open dialog, hidden-space view) so the file is guaranteed to be in the
+     * shelf list the UI scrolls. The locate highlight itself is driven by the tab/shelf UI.
+     */
+    fun prepareForLocate() {
+        if (hiddenSpaceSession.novelUnlocked.value) exitHiddenSpace()
+        clearSelection()
+        closeDialog()
+        setSearchQuery("")
+        setCategory(NovelLibraryCategory.ALL)
+        setSelectedCategoryId(null)
+    }
+
     fun setDisplayMode(value: NovelDisplayMode) {
         preferences.displayMode.set(value)
     }

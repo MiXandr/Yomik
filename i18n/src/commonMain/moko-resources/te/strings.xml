@@ -1,10 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="label_help">సహాయము</string>
-    <string name="label_extension_info">పొడిగింపు యొక్క సమాచారము</string>
-    <string name="label_extensions">పొడిగింపులు</string>
-    <string name="label_migration">వలస</string>
-    <string name="label_backup">భద్రపరచడము మరియు పునరుద్ధారణ</string>
+                <string name="label_backup">భద్రపరచడము మరియు పునరుద్ధారణ</string>
     <string name="label_sources">మూలాలు</string>
     <string name="label_recent_manga">చరిత్ర</string>
     <string name="label_recent_updates">నవీకరణలు</string>
@@ -43,8 +40,7 @@
     <string name="action_menu">వివరాలపట్టిక</string>
     <string name="action_settings">అమరికలు</string>
     <string name="history">చరిత్ర</string>
-    <string name="track">కంట కనిపెట్టుట</string>
-    <string name="chapters">అధ్యాయాలు</string>
+        <string name="chapters">అధ్యాయాలు</string>
     <string name="manga">లైబ్రరీ ఎంట్రీలు</string>
     <string name="categories">విభాగములు</string>
     <string name="information_empty_category">మీ దగ్గర ఏ విభాగములు లేవు। మీ గ్రంథాలయాన్ని సరికూర్చుకోడానికి ప్లస్ చిహ్నాన్ని నొక్కి కొత్త దాన్ని సృష్టించుకోండి॥</string>
@@ -60,8 +56,7 @@
     <string name="action_edit_cover">ముఖచిత్రమును సవరించుము</string>
     <string name="action_move_category">విభాగములను క్రమీకరించుము</string>
     <string name="action_sort_chapter_fetch_date">పొందబడిన తేదీ</string>
-    <string name="action_filter_tracked">కంట కనిపెట్టబడ్డవి</string>
-    <string name="label_default">ప్రమాణము</string>
+        <string name="label_default">ప్రమాణము</string>
     <string name="action_sort_count">మొత్తం ఎంట్రీలు</string>
     <string name="label_warning">హెచ్చరిక</string>
     <string name="confirm_lock_change">మార్పును నిర్ధారించడానికి ప్రమాణీకరించండి</string>
@@ -69,11 +64,9 @@
     <string name="action_newest">నూతనమైనది</string>
     <string name="action_webview_refresh">నవీకరించుము</string>
     <string name="pref_category_reader">పాఠకము</string>
-    <string name="pref_category_tracking">జాడ కనిపెట్టుట</string>
-    <string name="action_display_comfortable_grid">తేలికపాటి వరుస</string>
+        <string name="action_display_comfortable_grid">తేలికపాటి వరుస</string>
     <string name="action_display_grid">ఇమిడ్చిన వరుస</string>
-    <string name="action_migrate">వలస</string>
-    <string name="action_display_mode">ప్రదర్శన ప్రణాలికము</string>
+        <string name="action_display_mode">ప్రదర్శన ప్రణాలికము</string>
     <string name="action_display_local_badge">స్థానిక సోర్స్</string>
     <string name="action_start">మొదలు పెట్టుము</string>
     <string name="action_resume">పునఃప్రారంభించుము</string>
@@ -100,8 +93,7 @@
     <string name="action_open_log">విషయ చిట్టాను తెరువుము</string>
     <string name="action_restore">పునఃస్థాపనను చేయుము</string>
     <string name="action_webview_back">వెనుకకు</string>
-    <string name="action_webview_forward">ముందుకు</string>
-    <string name="loading">లోడ్ అవుతుంది…</string>
+        <string name="loading">లోడ్ అవుతుంది…</string>
     <string name="app_not_available">అనువర్తనము అందుబాటులో లేదు</string>
     <string name="pref_category_general">సామాన్యము</string>
     <string name="pref_category_appearance">రూపము</string>
@@ -127,9 +119,7 @@
     <string name="secure_screen">తెరను సంరక్షించుము</string>
     <string name="secure_screen_summary">అనువర్తనములను మారునపుడు వర్తక విషయములను దాయుము మరియు తెర యొక్క చిత్రములను తీయుటను నిరోధించుము</string>
     <string name="hide_notification_content">సూచన విషయములను దాయుము</string>
-    <string name="pref_category_nsfw_content">పెద్దలకు మాత్రమే (+18) మూలాలు</string>
-    <string name="pref_show_nsfw_source">మూలాలు మరియు పొడిగింపుల జాబితాలలో చూపుము</string>
-    <string name="theme_strawberrydaiquiri">తుప్పపండు</string>
+            <string name="theme_strawberrydaiquiri">తుప్పపండు</string>
     <string name="theme_tako">టాకో</string>
     <string name="theme_tealturquoise">టీల్ మరియు మణి</string>
     <string name="theme_yotsuba">యోట్సూబ</string>

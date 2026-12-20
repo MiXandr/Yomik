@@ -18,7 +18,7 @@ import tachiyomi.i18n.MR
  *  - 同时把 [appSettings] 的默认值改为 `false`：恢复别人的配置本身就是"破坏性覆盖"，
  *    应当由用户明确勾选，而不是默认发生。
  *
- * 其余选项（书库条目/分类/扩展仓库/书源设置）保持默认勾选：它们恢复的是**内容**，
+ * 其余选项（书库条目/分类/书源设置）保持默认勾选：它们恢复的是**内容**，
  * 是用户恢复备份的主要目的，且不涉及应用内部状态与安全边界。
  */
 data class RestoreOptions(
@@ -26,7 +26,6 @@ data class RestoreOptions(
     val categories: Boolean = true,
     /** F-02：默认**不**覆盖应用设置（需用户显式勾选）。 */
     val appSettings: Boolean = false,
-    val extensionStores: Boolean = true,
     val sourceSettings: Boolean = true,
 ) {
 
@@ -34,11 +33,10 @@ data class RestoreOptions(
         libraryEntries,
         categories,
         appSettings,
-        extensionStores,
         sourceSettings,
     )
 
-    fun canRestore() = libraryEntries || categories || appSettings || extensionStores || sourceSettings
+    fun canRestore() = libraryEntries || categories || appSettings || sourceSettings
 
     companion object {
         val options = listOf(
@@ -58,24 +56,23 @@ data class RestoreOptions(
                 setter = { options, enabled -> options.copy(appSettings = enabled) },
             ),
             Entry(
-                label = MR.strings.extensionStores,
-                getter = RestoreOptions::extensionStores,
-                setter = { options, enabled -> options.copy(extensionStores = enabled) },
-            ),
-            Entry(
                 label = MR.strings.source_settings,
                 getter = RestoreOptions::sourceSettings,
                 setter = { options, enabled -> options.copy(sourceSettings = enabled) },
             ),
         )
 
-        fun fromBooleanArray(array: BooleanArray) = RestoreOptions(
-            libraryEntries = array[0],
-            categories = array[1],
-            appSettings = array[2],
-            extensionStores = array[3],
-            sourceSettings = array[4],
-        )
+        fun fromBooleanArray(array: BooleanArray): RestoreOptions {
+            // Old queued work items stored five flags with extensionStores at index 3. Ignore
+            // that retired slot but keep reading sourceSettings from its original index.
+            val oldLayout = array.size >= 5
+            return RestoreOptions(
+                libraryEntries = array[0],
+                categories = array[1],
+                appSettings = array[2],
+                sourceSettings = array[if (oldLayout) 4 else 3],
+            )
+        }
     }
 
     data class Entry(

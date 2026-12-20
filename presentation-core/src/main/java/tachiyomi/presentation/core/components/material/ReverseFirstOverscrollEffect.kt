@@ -11,85 +11,62 @@ import androidx.compose.ui.node.DelegatableNode
 import androidx.compose.ui.unit.Velocity
 
 /**
- * Wraps a platform [OverscrollEffect] so that a **reverse** drag at a list edge reaches the list
- * immediately with the finger, instead of first being spent on un-stretching the edge.
+ * Wraps a platform [OverscrollEffect] so that a drag the list can scroll always reaches the list
+ * first, even while an edge stretch is active or still animating.
  *
- * ## Why this exists (mechanism confirmed from the Compose 1.12 sources, 2026-11-29)
+ * ## Why this exists
  *
- * Android's stretch overscroll (`AndroidEdgeEffectOverscrollEffect`) puts the list into a *detach*
- * state while an edge is pulled. In that state the list must be told to let go before it follows the
- * finger again, and the signal the platform uses is the **opposite** scroll delta handed to the
- * effect: `applyToScroll` calls `releaseOppositeOverscroll`, which calls
- * `EdgeEffect.onReleaseWithOppositeDelta`. That returned offset is reported as consumed, so it never
- * reaches the scroll position — the drag is swallowed at a `destretchMultiplier`-scaled rate.
+ * Android's stretch overscroll (`AndroidEdgeEffectOverscrollEffect`) treats a delta that runs
+ * against the stretch as an instruction to unwind it: `applyToScroll` consumes that delta in
+ * `pullTop` / `pullBottom` and reports it as consumed, so the scroll callback never sees it. That
+ * is the "reach the top/bottom, drag back and the content waits, then jumps" symptom. It is not a
+ * dropped gesture and not a main-thread stall.
  *
- * That is exactly the reported symptom: scroll to the top, see the small "squash and spring back" of
- * the edge, then drag the other way and the content does not follow until the stretch has been paid
- * off. It is not a dropped gesture and not a main-thread stall.
+ * An earlier version of this wrapper tried to remember the stretch direction from the first delta
+ * the effect consumed. That is unreliable: a stretch can be created by a fling (`onAbsorb`, with no
+ * `applyToScroll` delta at all), and the platform reports `Offset.Zero` for pull-only deltas, so
+ * the remembered direction was reset between deltas. The first reverse delta was still eaten by
+ * the platform and could then poison the remembered direction.
  *
  * ## What this wrapper changes
  *
- * While the wrapped effect [isInProgress] (edge stretched or decaying) and the incoming vertical
- * delta runs **against** the stretch, the delta is given to the scroll first. The stretch then
- * unwinds via its own release animation, so the edge visual still plays — it just no longer blocks
- * the finger.
+ * While the wrapped effect [isInProgress], a vertical delta is offered to the scroll callback
+ * first. If the list can scroll in that direction it does so, and the edge effect is not allowed
+ * to swallow the same delta. Only what the list cannot use (it is already at the edge, or reaches
+ * the edge mid-delta) is forwarded to the platform effect, which can keep or deepen the stretch.
+ * No direction is remembered, so this also works for a stretch created by a fling and for
+ * consecutive direction changes.
  *
- * Everything else is forwarded to the wrapped effect unchanged: deltas that deepen the stretch,
- * horizontal deltas, all fling handling, and all behaviour when no overscroll is in progress. The
- * visual node is delegated to the wrapped effect, so this is a behaviour change only.
+ * Everything else is forwarded to the wrapped effect unchanged: horizontal-only deltas, all fling
+ * handling, and all behaviour when no overscroll is in progress. The visual node is delegated to
+ * the wrapped effect, so this is a behaviour change only.
  */
 class ReverseFirstOverscrollEffect(
     private val wrapped: OverscrollEffect,
 ) : OverscrollEffect {
-
-    /**
-     * Direction of the accumulated stretch: +1 / -1 while stretched, 0 when idle. Tracked here
-     * because the platform does not expose the displacement publicly.
-     */
-    private var stretchSign: Int = 0
 
     override fun applyToScroll(
         delta: Offset,
         source: NestedScrollSource,
         performScroll: (Offset) -> Offset,
     ): Offset {
-        if (!wrapped.isInProgress) {
-            stretchSign = 0
+        if (!wrapped.isInProgress || delta.y == 0f) {
             return wrapped.applyToScroll(delta, source, performScroll)
         }
 
-        val incoming = delta.y
-        if (incoming == 0f) {
-            return wrapped.applyToScroll(delta, source, performScroll)
-        }
-
-        if (stretchSign == 0) {
-            // First delta of this overscroll cycle: let the effect take it and learn the direction.
-            val handled = wrapped.applyToScroll(delta, source, performScroll)
-            // The stretch direction is the direction of the delta that went *into* the edge.
-            // The platform consumes such a delta outright (nothing is left for the scroll), so the
-            // direction has to be read from what it consumed, falling back to the incoming delta
-            // when the effect consumed everything and therefore left no remainder to inspect.
-            val intoEdge = if (handled.y != 0f) handled.y else incoming
-            stretchSign = if (intoEdge > 0f) 1 else -1
-            return handled
-        }
-
-        // Reverse: give the finger to the list first; only the un-consumed leftovers go to the effect
-        // (so it can still decay instead of staying pinned).
-        if (incoming * stretchSign < 0) {
-            val scrolled = performScroll(delta)
-            val leftOver = incoming - scrolled.y
-            if (leftOver != 0f) {
-                wrapped.applyToScroll(Offset(0f, leftOver), source) { Offset.Zero }
-            }
+        // Try the list first. Intentionally direction-agnostic: a stretch may come from a fling
+        // (where no applyToScroll delta ever happened), and the platform reports Offset.Zero for
+        // pull-only deltas, so a remembered sign cannot be trusted.
+        val scrolled = performScroll(delta)
+        val leftOver = delta - scrolled
+        if (leftOver.x == 0f && leftOver.y == 0f) {
             return scrolled
         }
 
-        val handled = wrapped.applyToScroll(delta, source, performScroll)
-        // The effect reported "nothing consumed" while the edge was supposedly active: it settled.
-        if (handled.y == 0f && incoming != 0f) stretchSign = 0
-        return handled
+        // The list could not use the rest (it is at the edge): let the platform pull the stretch
+        // with it. The scroll has already been performed above, so the effect must not scroll again.
+        val overscrolled = wrapped.applyToScroll(leftOver, source) { Offset.Zero }
+        return scrolled + overscrolled
     }
 
     override suspend fun applyToFling(

@@ -114,14 +114,6 @@ SELECT *
 FROM mangas
 WHERE favorite_modified_at IS NOT NULL;
 
-getSourceIdWithFavoriteCount:
-SELECT
-source,
-count(*)
-FROM mangas
-WHERE favorite = 1
-GROUP BY source;
-
 getFavoriteBySourceId:
 SELECT *
 FROM mangas
@@ -150,24 +142,12 @@ WHERE source = :sourceId
 AND url = :url;
 
 getDuplicateLibraryManga:
-WITH
-track_dupes AS (
-    SELECT DISTINCT S2.manga_id
-    FROM manga_sync S1
-    INNER JOIN manga_sync S2
-    ON S1.sync_id = S2.sync_id
-    AND S1.remote_id = S2.remote_id
-    AND S1.manga_id != S2.manga_id
-    WHERE S1.manga_id = :id
-),
-duplicates AS (
+WITH duplicates AS (
     SELECT M.*
     FROM mangas M
-    LEFT JOIN track_dupes D
-    ON D.manga_id = _id
     WHERE favorite = 1
     AND _id != :id
-    AND (lower(title) LIKE '%' || lower(:title) || '%' OR D.manga_id IS NOT NULL)
+    AND lower(title) LIKE '%' || lower(:title) || '%'
 ),
 chapter_counts AS (
     SELECT

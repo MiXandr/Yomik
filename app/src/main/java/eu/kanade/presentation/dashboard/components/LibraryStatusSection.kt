@@ -1,6 +1,5 @@
 package eu.kanade.presentation.dashboard.components
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -9,15 +8,12 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.CollectionsBookmark
-import androidx.compose.material.icons.outlined.Computer
-import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -174,109 +170,4 @@ private fun phaseColor(phase: ScanPhase?): Color = when (phase) {
     ScanPhase.ERROR, ScanPhase.NO_ROOT, ScanPhase.NO_NOVEL_DIR -> MaterialTheme.colorScheme.error
     ScanPhase.SCANNING -> MaterialTheme.colorScheme.primary
     ScanPhase.IDLE, null -> MaterialTheme.colorScheme.onSurfaceVariant
-}
-
-/** 快捷功能：漫画书库、小说书库、阅读历史、电脑漫画、扫描刷新。 */
-@Composable
-fun QuickActionsSection(
-    onOpenLocalComics: () -> Unit,
-    onOpenComputerComics: () -> Unit,
-    onOpenNovels: () -> Unit,
-    onOpenHistory: () -> Unit,
-    onRescan: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Card(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = MaterialTheme.padding.medium, vertical = MaterialTheme.padding.small),
-        shape = MaterialTheme.shapes.extraLarge,
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        ),
-    ) {
-        Column(modifier = Modifier.padding(MaterialTheme.padding.medium)) {
-            Text(
-                text = stringResource(MR.strings.dashboard_quick_actions),
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.padding(bottom = MaterialTheme.padding.small),
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small),
-            ) {
-                QuickAction(
-                    label = stringResource(MR.strings.dashboard_quick_local_manga),
-                    icon = Icons.Outlined.CollectionsBookmark,
-                    onClick = onOpenLocalComics,
-                    modifier = Modifier.weight(1f),
-                )
-                QuickAction(
-                    label = stringResource(MR.strings.dashboard_quick_computer_manga),
-                    icon = Icons.Outlined.Computer,
-                    onClick = onOpenComputerComics,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = MaterialTheme.padding.small),
-                horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small),
-            ) {
-                QuickAction(
-                    label = stringResource(MR.strings.dashboard_novels),
-                    icon = Icons.Outlined.AutoStories,
-                    onClick = onOpenNovels,
-                    modifier = Modifier.weight(1f),
-                )
-                QuickAction(
-                    label = stringResource(MR.strings.dashboard_quick_history),
-                    icon = Icons.Outlined.History,
-                    onClick = onOpenHistory,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-        }
-    }
-}
-
-/** 单个快捷入口（M3 原生 Surface + ripple）。 */
-@Composable
-private fun QuickAction(
-    label: String,
-    icon: ImageVector,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Surface(
-        onClick = onClick,
-        modifier = modifier,
-        shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.secondaryContainer,
-        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-    ) {
-        Row(
-            modifier = Modifier.padding(
-                horizontal = MaterialTheme.padding.small,
-                vertical = MaterialTheme.padding.small,
-            ),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center,
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp),
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge,
-                maxLines = 1,
-                modifier = Modifier.padding(start = MaterialTheme.padding.extraSmall),
-            )
-        }
-    }
 }

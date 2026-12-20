@@ -25,7 +25,6 @@ import eu.kanade.presentation.more.settings.widget.PrefsVerticalPadding
 import eu.kanade.presentation.more.settings.widget.SwitchPreferenceWidget
 import eu.kanade.presentation.more.settings.widget.TextPreferenceWidget
 import eu.kanade.presentation.more.settings.widget.TitleFontSize
-import eu.kanade.presentation.more.settings.widget.TrackingPreferenceWidget
 import kotlinx.coroutines.launch
 import tachiyomi.presentation.core.components.BaseSliderItem
 import tachiyomi.presentation.core.util.collectAsState
@@ -37,10 +36,13 @@ val LocalPreferenceMinHeight = compositionLocalOf(structuralEqualityPolicy()) { 
 fun StatusWrapper(
     item: Preference.PreferenceItem<*, *>,
     highlightKey: String?,
+    highlightGroup: String? = null,
+    groupTitle: String? = null,
     content: @Composable () -> Unit,
 ) {
     val enabled = item.enabled
-    val highlighted = item.title == highlightKey
+    val highlighted = item.title == highlightKey &&
+        (highlightGroup == null || highlightGroup == groupTitle)
     AnimatedVisibility(
         visible = enabled,
         enter = expandVertically() + fadeIn(),
@@ -58,11 +60,15 @@ fun StatusWrapper(
 internal fun PreferenceItem(
     item: Preference.PreferenceItem<*, *>,
     highlightKey: String?,
+    groupTitle: String? = null,
+    highlightGroup: String? = null,
 ) {
     val scope = rememberCoroutineScope()
     StatusWrapper(
         item = item,
         highlightKey = highlightKey,
+        highlightGroup = highlightGroup,
+        groupTitle = groupTitle,
     ) {
         when (item) {
             is Preference.PreferenceItem.SwitchPreference -> {
@@ -166,16 +172,6 @@ internal fun PreferenceItem(
                         if (accepted) item.preference.set(it)
                         accepted
                     },
-                )
-            }
-            is Preference.PreferenceItem.TrackerPreference -> {
-                val isLoggedIn by item.tracker.let { tracker ->
-                    tracker.isLoggedInFlow.collectAsState(tracker.isLoggedIn)
-                }
-                TrackingPreferenceWidget(
-                    tracker = item.tracker,
-                    isLoggedIn = isLoggedIn,
-                    onClick = { if (isLoggedIn) item.logout() else item.login() },
                 )
             }
             is Preference.PreferenceItem.InfoPreference -> {

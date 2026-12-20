@@ -39,6 +39,7 @@ import eu.kanade.presentation.library.DeleteLibraryMangaDialog
 import eu.kanade.presentation.library.DiscoveredContentDialog
 import eu.kanade.presentation.library.LibrarySettingsDialog
 import eu.kanade.presentation.library.components.LibraryContent
+import eu.kanade.presentation.library.components.LibraryLocatePageUi
 import eu.kanade.presentation.library.components.LibraryToolbar
 import eu.kanade.presentation.manga.components.LibraryBottomActionMenu
 import eu.kanade.presentation.manga.components.MangaSourceSwitch
@@ -46,16 +47,17 @@ import eu.kanade.tachiyomi.data.comic.ComicLibraryScanner
 import eu.kanade.tachiyomi.data.comic.LocalComicOpenGuard
 import eu.kanade.tachiyomi.data.comic.LocalComicOpenTarget
 import eu.kanade.tachiyomi.data.library.HiddenSpaceTapDetector
-import eu.kanade.tachiyomi.data.library.LibraryUpdateJob
+import eu.kanade.tachiyomi.data.library.LibraryLocate
 import eu.kanade.tachiyomi.data.library.ScanNotificationCenter
-import eu.kanade.tachiyomi.ui.browse.source.globalsearch.GlobalSearchScreen
 import eu.kanade.tachiyomi.ui.category.CategoryScreen
 import eu.kanade.tachiyomi.ui.home.HomeScreen
 import eu.kanade.tachiyomi.ui.main.MainActivity
 import eu.kanade.tachiyomi.ui.manga.MangaScreen
 import eu.kanade.tachiyomi.ui.reader.ReaderActivity
+import eu.kanade.tachiyomi.ui.search.GlobalSearchScreen
 import eu.kanade.tachiyomi.ui.servermanga.ServerMangaBody
 import eu.kanade.tachiyomi.util.system.toast
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
@@ -76,6 +78,9 @@ import tachiyomi.presentation.core.util.collectAsState
 import tachiyomi.source.local.isLocal
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+
+/** How long the comic shelf state must stay unchanged before a pending locate counts as failed. */
+private const val LOCATE_FAILURE_TIMEOUT_MS = 3000L
 
 /**
  * 漫画页（**本地书架 + 服务器书架**共用）的唯一页面框架。
@@ -146,6 +151,50 @@ fun ComicLibraryPage(
 
     val snackbarHostState = remember { SnackbarHostState() }
 
+    // Global search -> "locate file on shelf". The request is consumed here, the shelf filters are
+    // cleared through the ViewModel and the target page is computed once the refreshed data has
+    // landed (the shelf search/filters are debounced, so the target may not be visible at first).
+    val locateBus = remember { Injekt.get<LibraryLocate>() }
+    val locateFailedMessage = stringResource(MR.strings.global_search_locate_failed)
+    var pendingLocateId by remember { mutableStateOf<Long?>(null) }
+    var pendingLocateToken by remember { mutableStateOf(0L) }
+    var locateRequest by remember { mutableStateOf<LibraryLocatePageUi?>(null) }
+    LaunchedEffect(Unit) {
+        locateBus.requests.collect { request ->
+            if (request == null || request.kind != LibraryLocate.Kind.COMIC) return@collect
+            // A search result only ever points at local shelf comics: leave the server view too.
+            if (showServer) showServer = false
+            viewModel.prepareForLocate()
+            pendingLocateId = request.id
+            pendingLocateToken = request.token
+            locateBus.consume(request)
+        }
+    }
+    LaunchedEffect(pendingLocateId, state) {
+        val id = pendingLocateId ?: return@LaunchedEffect
+        val page = state.displayedCategories.indexOfFirst { category ->
+            state.getItemsForCategory(category).any { it.id == id }
+        }
+        if (page >= 0) {
+            locateRequest = LibraryLocatePageUi(page = page, id = id, token = pendingLocateToken)
+            pendingLocateId = null
+        } else {
+            // The library may still be loading (or its debounced search/filter refresh is still
+            // running) — every state change restarts this wait. Only report failure once the state
+            // has been stable for a while without producing the target.
+            delay(LOCATE_FAILURE_TIMEOUT_MS)
+            if (pendingLocateId == id) {
+                pendingLocateId = null
+                snackbarHostState.showSnackbar(locateFailedMessage)
+            }
+        }
+    }
+    LaunchedEffect(locateRequest?.token) {
+        val current = locateRequest ?: return@LaunchedEffect
+        delay(2600)
+        if (locateRequest?.token == current.token) locateRequest = null
+    }
+
     /**
      * 书架点击：先由 LocalComicOpenGuard 做「统一有效章节判定」——扫描并确定有效章节后按数量分流：
      * 1 章（单文件 ZIP / 多目录 ZIP 单单元 / 纯图片目录 / 文件夹内唯一有效章节）→ 直达 Mihon
@@ -189,12 +238,7 @@ fun ComicLibraryPage(
     val onClickRefresh: (Category?) -> Boolean = { category ->
         scope.launch {
             comicScanner.scan(silent = false)
-            // startNow 返回 false = 全局库更新（网络源章节刷新）已在跑，本次手动请求被
-            // KEEP 合并。旧实现静默丢弃：本地扫描的转圈照常出现并正常结束，用户却以为
-            // "刷新了但网络源的章节没变"。给出明确提示，让"合并"可感知。
-            if (!LibraryUpdateJob.startNow(context, category)) {
-                context.toast(MR.strings.library_update_already_running)
-            }
+            // Only the local file scan exists now; there is no online catalogue job to enqueue.
         }
         true
     }
@@ -397,6 +441,7 @@ fun ComicLibraryPage(
                                 getItemsForCategory = remember(state.displayedCategories, state.libraryData) {
                                     { c: Category -> state.getItemsForCategory(c) }
                                 },
+                                locate = locateRequest,
                             )
                         }
                     }

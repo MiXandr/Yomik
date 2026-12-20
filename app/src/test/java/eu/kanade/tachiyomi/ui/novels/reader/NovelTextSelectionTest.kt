@@ -65,6 +65,27 @@ class NovelTextSelectionTest {
         assertEquals(11 until 13, NovelSelectionMath.wordRangeFromBoundaries(text.length, 12, boundaries))
     }
 
+    @Test
+    fun `meaningful CJK word range keeps the whole ICU word not just its first character`() {
+        // 回归：旧 wordRangeAt 把半开候选的 last 又减了 1，ICU 的“决定”被截成“决”。
+        val text = "我决定出去"
+        val boundaries = intArrayOf(0, 1, 3, 5, 6)
+        val range = NovelSelectionMath.wordSelectionRange(text, offset = 1, boundaries = boundaries)
+        assertEquals(1 until 3, range)
+        assertEquals("决定", text.substring(range.first, range.last + 1))
+        // 长按“定”同样得到“决定”。
+        assertEquals(1 until 3, NovelSelectionMath.wordSelectionRange(text, 2, boundaries))
+        // 单字词“我”不能向右扩展成“我决”。
+        assertEquals(0 until 1, NovelSelectionMath.wordSelectionRange(text, 0, boundaries))
+    }
+
+    @Test
+    fun `word selection range falls back to single character for punctuation`() {
+        val text = "他说。"
+        val boundaries = intArrayOf(0, 1, 2, 3)
+        assertEquals(2 until 3, NovelSelectionMath.wordSelectionRange(text, 2, boundaries))
+    }
+
     // ---- 整句 ------------------------------------------------------------------
 
     @Test
@@ -155,5 +176,153 @@ class NovelTextSelectionTest {
         assertEquals(2 until 5, NovelSelectionMath.clampRange(5, 2, 10))
         assertEquals(0 until 10, NovelSelectionMath.clampRange(-3, 99, 10))
         assertEquals(0 until 0, NovelSelectionMath.clampRange(1, 4, 0))
+    }
+
+    // ---- 整句快捷复制：以“当前选区”为基准（不是点击坐标） ----------------------
+
+    private fun sentenceAroundSelection(text: String, selected: String, occurrence: Int = 0): String {
+        var at = -1
+        repeat(occurrence + 1) { at = text.indexOf(selected, at + 1) }
+        val range = NovelSelectionMath.sentenceRangeForSelection(text, at, at + selected.length)
+        return text.substring(range.first, range.last + 1)
+    }
+
+    @Test
+    fun `selected word inside a sentence copies exactly the sentence example`() {
+        val text = "今天的天气很好。我决定出去散步，顺便买一些东西。晚上再回来继续阅读。"
+        assertEquals(
+            "我决定出去散步，顺便买一些东西。",
+            sentenceAroundSelection(text, "决定"),
+        )
+    }
+
+    @Test
+    fun `selected single pronoun copies the same complete sentence`() {
+        val text = "今天的天气很好。我决定出去散步，顺便买一些东西。晚上再回来继续阅读。"
+        assertEquals(
+            "我决定出去散步，顺便买一些东西。",
+            sentenceAroundSelection(text, "我"),
+        )
+    }
+
+    @Test
+    fun `sentence ending supports all six punctuation marks`() {
+        val text = "第一句。第二句？第三句！Fourth? Fifth! Sixth."
+        val expected = listOf("第一句。", "第二句？", "第三句！", "Fourth?", "Fifth!", "Sixth.")
+        for (want in expected) {
+            val at = text.indexOf(want) + 1
+            val range = NovelSelectionMath.sentenceRange(text, at)
+            assertEquals(want, text.substring(range.first, range.last + 1))
+        }
+    }
+
+    @Test
+    fun `comma enumerating comma and semicolon never end a sentence`() {
+        val text = "前面有逗号，顿号、和分号；都不能截断句子，直到真正的句号。下一句。"
+        assertEquals(
+            "前面有逗号，顿号、和分号；都不能截断句子，直到真正的句号。",
+            sentenceAroundSelection(text, "分号"),
+        )
+    }
+
+    @Test
+    fun `adjacent sentences without spaces are separated exactly`() {
+        val text = "第一句。第二句。"
+        assertEquals("第一句。", sentenceAroundSelection(text, "第一句"))
+        assertEquals("第二句。", sentenceAroundSelection(text, "第二句"))
+    }
+
+    @Test
+    fun `consecutive terminal punctuation stays attached to its own sentence`() {
+        val text = "真的吗？！下一句。"
+        assertEquals("真的吗？！", sentenceAroundSelection(text, "真的吗"))
+        assertEquals("下一句。", sentenceAroundSelection(text, "下一句"))
+        // 选区落在连续标点的第二个字符上，也不能把它拆成“！下一句。”
+        val bang = text.indexOf("！")
+        val range = NovelSelectionMath.sentenceRange(text, bang)
+        assertEquals("真的吗？！", text.substring(range.first, range.last + 1))
+    }
+
+    @Test
+    fun `a selection spanning two sentences covers only those two`() {
+        val text = "上一句。第一句？第二句！下一句。"
+        val from = text.indexOf("第一句")
+        val to = text.indexOf("第二句") + "第二句".length
+        val range = NovelSelectionMath.sentenceRangeForSelection(text, from, to)
+        assertEquals("第一句？第二句！", text.substring(range.first, range.last + 1))
+    }
+
+    @Test
+    fun `first sentence at body start and last sentence at body end`() {
+        val text = "第一句。中间。最后一句"
+        assertEquals("第一句。", sentenceAroundSelection(text, "第一句"))
+        assertEquals("最后一句", sentenceAroundSelection(text, "最后一句"))
+    }
+
+    @Test
+    fun `english decimal dot does not split a sentence`() {
+        val text = "Pi is 3.14 and that is precise. Next sentence."
+        assertEquals(
+            "Pi is 3.14 and that is precise.",
+            sentenceAroundSelection(text, "precise"),
+        )
+    }
+
+    @Test
+    fun `whitespace between sentences falls back to the selection not neighbors`() {
+        val text = "第一句。  第二句。"
+        val at = text.indexOf("  ")
+        val range = NovelSelectionMath.sentenceRangeForSelection(text, at, at + 1)
+        assertEquals(" ", text.substring(range.first, range.last + 1))
+    }
+
+    // ---- 触摸 x -> 字符下标（不是光标边界） --------------------------------------
+
+    @Test
+    fun `character index uses which side of the boundary the finger is on`() {
+        // 边界 3 的 x=30；手指 25 在左侧字符(2)上，35 在右侧字符(3)上。
+        assertEquals(2, NovelSelectionMath.characterIndexAtPosition(3, 30f, 25f, 0, 10))
+        assertEquals(3, NovelSelectionMath.characterIndexAtPosition(3, 30f, 35f, 0, 10))
+    }
+
+    @Test
+    fun `character index clamps at line start and line end`() {
+        assertEquals(0, NovelSelectionMath.characterIndexAtPosition(0, 0f, -5f, 0, 10))
+        assertEquals(0, NovelSelectionMath.characterIndexAtPosition(0, 0f, 5f, 0, 10))
+        assertEquals(9, NovelSelectionMath.characterIndexAtPosition(10, 100f, 99f, 0, 10))
+        assertEquals(0, NovelSelectionMath.characterIndexAtPosition(5, 50f, 20f, 0, 0))
+    }
+
+    // ---- 手柄拖动跨过另一端：拖动端点跟随手指翻转 --------------------------------
+
+    @Test
+    fun `dragging start past end swaps selection and follows finger as end handle`() {
+        val before = NovelSelection(0, 3, 0, 5)
+        val after = NovelSelectionDragMath.update(before, NovelSelectionHandle.START, 0, 8)
+        assertEquals(NovelSelection(0, 5, 0, 8), after.selection)
+        assertEquals(NovelSelectionHandle.END, after.handle)
+        // 下一次继续拖动的 MOVE 应该改 8 -> 10（END），而不是去改已经变短的 start(5)。
+        val continued = NovelSelectionDragMath.update(after.selection, after.handle, 0, 10)
+        assertEquals(NovelSelection(0, 5, 0, 10), continued.selection)
+        assertEquals(NovelSelectionHandle.END, continued.handle)
+    }
+
+    @Test
+    fun `dragging end before start swaps selection and follows finger as start handle`() {
+        val before = NovelSelection(0, 3, 0, 8)
+        val after = NovelSelectionDragMath.update(before, NovelSelectionHandle.END, 0, 1)
+        assertEquals(NovelSelection(0, 1, 0, 3), after.selection)
+        assertEquals(NovelSelectionHandle.START, after.handle)
+        val continued = NovelSelectionDragMath.update(after.selection, after.handle, 0, 0)
+        assertEquals(NovelSelection(0, 0, 0, 3), continued.selection)
+        assertEquals(NovelSelectionHandle.START, continued.handle)
+    }
+
+    @Test
+    fun `dragging across segments normalizes and keeps the moved endpoint`() {
+        val before = NovelSelection(1, 2, 2, 4)
+        val after = NovelSelectionDragMath.update(before, NovelSelectionHandle.START, 3, 5)
+        assertEquals(NovelSelection(2, 4, 3, 5), after.selection)
+        assertEquals(NovelSelectionHandle.END, after.handle)
     }
 }

@@ -12,9 +12,7 @@ import eu.kanade.tachiyomi.data.backup.models.IntPreferenceValue
 import eu.kanade.tachiyomi.data.backup.models.LongPreferenceValue
 import eu.kanade.tachiyomi.data.backup.models.StringPreferenceValue
 import eu.kanade.tachiyomi.data.backup.models.StringSetPreferenceValue
-import eu.kanade.tachiyomi.data.library.LibraryUpdateJob
-import eu.kanade.tachiyomi.source.sourcePreferences
-import tachiyomi.core.common.preference.AndroidPreferenceStore
+import eu.kanade.tachiyomi.data.library.RetiredLibraryJobs
 import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.core.common.preference.plusAssign
 import tachiyomi.domain.category.interactor.GetCategories
@@ -40,7 +38,7 @@ class PreferenceRestorer(
             backupCategories,
         )
 
-        LibraryUpdateJob.setupTask(context)
+        RetiredLibraryJobs.cancel(context)
         // 自动备份已下线（「数据与储存」页的备份分组已按用户要求删除），因此还原偏好后
         // **不再**重新注册备份周期任务。这里显式取消一次：备份文件里可能仍带着
         // `backup_interval > 0`，若只删掉 setupTask 调用，任务会停留在上一次注册的状态。
@@ -48,10 +46,11 @@ class PreferenceRestorer(
     }
 
     suspend fun restoreSource(preferences: List<BackupSourcePreferences>) {
-        preferences.forEach {
-            val sourcePrefs = AndroidPreferenceStore(context, sourcePreferences(it.sourceKey))
-            restorePreferences(it.prefs, sourcePrefs)
-        }
+        // Third-party source preference stores were removed together with the online sources.
+        // Old backups can still contain `backupSourcePreferences`; ignore it instead of
+        // recreating dead source state. The progress unit is retained by the caller.
+        @Suppress("UNUSED_PARAMETER")
+        val retired = preferences
     }
 
     private suspend fun restorePreferences(
@@ -71,7 +70,7 @@ class PreferenceRestorer(
             // 备份里出现的**任何**偏好，包括：
             //   - `__APP_STATE_storage_dir` / `novel_library_root` → 书库根被劫持，
             //     书架立刻"全空"（数据其实还在磁盘上），用户极易误判为数据丢失而清数据；
-            //   - `__PRIVATE_*` → tracker token 等凭据被覆盖；
+            //   - `__PRIVATE_*` → 私人服务器凭据等敏感值被覆盖；
             //   - 扩展仓库列表 / 锁屏 / 隐藏空间等安全边界。
             //
             // 现在两道闸门都必须通过：黑名单（内部状态/私有/明确敏感）与显式白名单

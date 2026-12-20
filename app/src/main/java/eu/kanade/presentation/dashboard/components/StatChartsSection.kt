@@ -2,11 +2,8 @@ package eu.kanade.presentation.dashboard.components
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -19,6 +16,7 @@ import eu.kanade.presentation.dashboard.MonthlyHeatStrip
 import eu.kanade.presentation.dashboard.WeeklyActivityChart
 import eu.kanade.presentation.dashboard.formatReadingDayKey
 import eu.kanade.presentation.dashboard.formatReadingDayShort
+import eu.kanade.presentation.theme.LocalReadingCenterColors
 import tachiyomi.domain.stats.model.ReadingStats
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.material.padding
@@ -38,15 +36,7 @@ fun StatChartsSection(
     stats: ReadingStats?,
     modifier: Modifier = Modifier,
 ) {
-    Card(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = MaterialTheme.padding.medium, vertical = MaterialTheme.padding.small),
-        shape = MaterialTheme.shapes.extraLarge,
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        ),
-    ) {
+    AnalyticsCard(modifier = modifier) {
         if (stats == null || !stats.hasAnyRecord) {
             BlockEmpty(
                 title = stringResource(MR.strings.dashboard_last_7_days),
@@ -60,12 +50,13 @@ fun StatChartsSection(
 
 @Composable
 private fun ChartsContent(stats: ReadingStats) {
+    val colors = LocalReadingCenterColors.current
     Column(modifier = Modifier.padding(MaterialTheme.padding.medium)) {
         Text(
             text = stringResource(MR.strings.dashboard_last_7_days),
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface,
+            color = colors.textPrimary,
         )
         Spacer(Modifier.height(MaterialTheme.padding.small))
         if (stats.last7Days.isNotEmpty()) {
@@ -78,14 +69,14 @@ private fun ChartsContent(stats: ReadingStats) {
         }
 
         Spacer(Modifier.height(MaterialTheme.padding.medium))
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        HorizontalDivider(color = colors.divider)
         Spacer(Modifier.height(MaterialTheme.padding.medium))
 
         Text(
             text = stringResource(MR.strings.dashboard_last_30_days),
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface,
+            color = colors.textPrimary,
         )
         Spacer(Modifier.height(MaterialTheme.padding.small))
         if (stats.last30Days.isNotEmpty()) {
@@ -99,20 +90,20 @@ private fun ChartsContent(stats: ReadingStats) {
             Text(
                 text = stringResource(MR.strings.dashboard_since_date, formatReadingDayKey(day)),
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = colors.textSecondary,
                 modifier = Modifier.padding(top = MaterialTheme.padding.small),
             )
         }
 
         if (stats.comicTotalMs + stats.novelTotalMs > 0L) {
             Spacer(Modifier.height(MaterialTheme.padding.medium))
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            HorizontalDivider(color = colors.divider)
             Spacer(Modifier.height(MaterialTheme.padding.medium))
             Text(
                 text = stringResource(MR.strings.dashboard_comic_vs_novel),
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
+                color = colors.textPrimary,
             )
             Spacer(Modifier.height(MaterialTheme.padding.small))
             ModuleComparisonBar(comicMs = stats.comicTotalMs, novelMs = stats.novelTotalMs)
@@ -122,9 +113,10 @@ private fun ChartsContent(stats: ReadingStats) {
 
 @Composable
 private fun EmptyLine() {
+    val colors = LocalReadingCenterColors.current
     Text(
         text = stringResource(MR.strings.dashboard_empty_stats),
         style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        color = colors.textSecondary,
     )
 }

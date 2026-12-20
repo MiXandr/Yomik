@@ -66,13 +66,18 @@ class NovelToolbarAutoHidePreferenceTest {
 
         // 延时隐藏的那段 effect：key **不得**包含开关，且必须真的执行隐藏。
         // 这一条是需求的关键语义 —— 关闭滑动触发后，延时隐藏必须仍然生效。
-        val delayKey = "LaunchedEffect(controlsVisible, interactingWithControls, scrollTick)"
+        // 计时重置改为 scrollActivity 事件流：key 不能再包含滚动计数的 snapshot 状态
+        // （scrollTick 曾被组合期读取，导致工具栏可见时每个滚动 tick 重组整屏）。
+        val delayKey = "LaunchedEffect(controlsVisible, interactingWithControls)"
         val delayStart = screenSource.lastIndexOf(delayKey)
         (delayStart >= 0) shouldBe true
-        val delayBlock = screenSource.substring(delayStart).substringBefore("\n    }")
-        delayBlock shouldContain "delay(TOOLBAR_AUTO_HIDE_DELAY_MS)"
+        val delayBlock = screenSource.substring(delayStart).substringBefore("// 点击工具栏上的任何按钮")
+        delayBlock shouldContain "TOOLBAR_AUTO_HIDE_DELAY_MS"
+        delayBlock shouldContain "scrollActivity.first()"
         delayBlock shouldContain "controlsVisible = false"
         delayBlock.contains("toolbarSwipeAutoHide") shouldBe false
+        // 组合期不得再读取滚动计数的 snapshot 状态。
+        screenSource.contains("var scrollTick by remember") shouldBe false
     }
 
     @Test

@@ -30,14 +30,16 @@ fun PreferenceScreen(
 ) {
     val state = rememberLazyListState()
     val highlightKey = SearchableSettings.highlightKey
+    val highlightGroup = SearchableSettings.highlightGroup
     if (highlightKey != null) {
         LaunchedEffect(Unit) {
-            val i = items.findHighlightedIndex(highlightKey)
+            val i = items.findHighlightedIndex(highlightKey, highlightGroup)
             if (i >= 0) {
                 delay(0.5.seconds)
                 state.animateScrollToItem(i)
             }
             SearchableSettings.highlightKey = null
+            SearchableSettings.highlightGroup = null
         }
     }
 
@@ -61,6 +63,8 @@ fun PreferenceScreen(
                         PreferenceItem(
                             item = item,
                             highlightKey = highlightKey,
+                            groupTitle = preference.title,
+                            highlightGroup = highlightGroup,
                         )
                     }
                     item {
@@ -75,6 +79,7 @@ fun PreferenceScreen(
                     PreferenceItem(
                         item = preference,
                         highlightKey = highlightKey,
+                        highlightGroup = highlightGroup,
                     )
                 }
             }
@@ -82,16 +87,21 @@ fun PreferenceScreen(
     }
 }
 
-private fun List<Preference>.findHighlightedIndex(highlightKey: String): Int {
-    return flatMap {
-        if (it is Preference.PreferenceGroup) {
-            buildList<String?> {
-                add(null) // Header
-                addAll(it.preferenceItems.map { groupItem -> groupItem.title })
-                add(null) // Spacer
-            }
+private fun List<Preference>.findHighlightedIndex(highlightKey: String, highlightGroup: String?): Int {
+    // One entry per rendered LazyColumn row: header / item / spacer for a group, item otherwise.
+    // The group title travels with each item so same-titled preferences in different groups can
+    // be told apart.
+    val rows = ArrayList<Pair<String?, String?>>()
+    for (preference in this) {
+        if (preference is Preference.PreferenceGroup) {
+            rows += null to null // Header
+            for (item in preference.preferenceItems) rows += item.title to preference.title
+            rows += null to null // Spacer
         } else {
-            listOf(it.title)
+            rows += preference.title to null
         }
-    }.indexOfFirst { it == highlightKey }
+    }
+    return rows.indexOfFirst { (title, group) ->
+        title == highlightKey && (highlightGroup == null || group == highlightGroup)
+    }
 }

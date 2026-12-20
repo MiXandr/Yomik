@@ -19,10 +19,6 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.injekt)
     implementation(libs.rxJava)
-    implementation(libs.jsoup)
-
-    implementation(libs.androidx.preference)
-
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.runtime)
 }

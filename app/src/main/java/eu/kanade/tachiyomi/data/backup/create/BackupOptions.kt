@@ -7,11 +7,9 @@ data class BackupOptions(
     val libraryEntries: Boolean = true,
     val categories: Boolean = true,
     val chapters: Boolean = true,
-    val tracking: Boolean = true,
     val history: Boolean = true,
     val readEntries: Boolean = true,
     val appSettings: Boolean = true,
-    val extensionStores: Boolean = true,
     val sourceSettings: Boolean = true,
     val privateSettings: Boolean = false,
 ) {
@@ -20,16 +18,14 @@ data class BackupOptions(
         libraryEntries,
         categories,
         chapters,
-        tracking,
         history,
         readEntries,
         appSettings,
-        extensionStores,
         sourceSettings,
         privateSettings,
     )
 
-    fun canCreate() = libraryEntries || categories || appSettings || extensionStores || sourceSettings
+    fun canCreate() = libraryEntries || categories || appSettings || sourceSettings
 
     companion object {
         val libraryOptions = listOf(
@@ -42,12 +38,6 @@ data class BackupOptions(
                 label = MR.strings.chapters,
                 getter = BackupOptions::chapters,
                 setter = { options, enabled -> options.copy(chapters = enabled) },
-                enabled = { it.libraryEntries },
-            ),
-            Entry(
-                label = MR.strings.track,
-                getter = BackupOptions::tracking,
-                setter = { options, enabled -> options.copy(tracking = enabled) },
                 enabled = { it.libraryEntries },
             ),
             Entry(
@@ -76,11 +66,6 @@ data class BackupOptions(
                 setter = { options, enabled -> options.copy(appSettings = enabled) },
             ),
             Entry(
-                label = MR.strings.extensionStores,
-                getter = BackupOptions::extensionStores,
-                setter = { options, enabled -> options.copy(extensionStores = enabled) },
-            ),
-            Entry(
                 label = MR.strings.source_settings,
                 getter = BackupOptions::sourceSettings,
                 setter = { options, enabled -> options.copy(sourceSettings = enabled) },
@@ -93,18 +78,31 @@ data class BackupOptions(
             ),
         )
 
-        fun fromBooleanArray(array: BooleanArray) = BackupOptions(
-            libraryEntries = array[0],
-            categories = array[1],
-            chapters = array[2],
-            tracking = array[3],
-            history = array[4],
-            readEntries = array[5],
-            appSettings = array[6],
-            extensionStores = array[7],
-            sourceSettings = array[8],
-            privateSettings = array[9],
-        )
+        fun fromBooleanArray(array: BooleanArray): BackupOptions {
+            // Arrays queued by earlier builds have one tracking slot after chapters, and the
+            // oldest also had an extension-store slot at index 7. Read those legacy positions so
+            // already-queued work items keep their settings after the retired features are removed.
+            val legacyWithTracking = array.size >= 9
+            val legacyWithExtensionStore = array.size >= 10
+            return BackupOptions(
+                libraryEntries = array[0],
+                categories = array[1],
+                chapters = array[2],
+                history = array[if (legacyWithTracking) 4 else 3],
+                readEntries = array[if (legacyWithTracking) 5 else 4],
+                appSettings = array[if (legacyWithTracking) 6 else 5],
+                sourceSettings = when {
+                    legacyWithExtensionStore -> array[8]
+                    legacyWithTracking -> array[7]
+                    else -> array[6]
+                },
+                privateSettings = when {
+                    legacyWithExtensionStore -> array[9]
+                    legacyWithTracking -> array[8]
+                    else -> array[7]
+                },
+            )
+        }
     }
 
     data class Entry(

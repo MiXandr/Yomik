@@ -11,7 +11,8 @@ data class Backup(
     @ProtoNumber(101) var backupSources: List<BackupSource> = emptyList(),
     @ProtoNumber(104) var backupPreferences: List<BackupPreference> = emptyList(),
     @ProtoNumber(105) var backupSourcePreferences: List<BackupSourcePreferences> = emptyList(),
-    @ProtoNumber(106) var backupExtensionStores: List<BackupExtensionStore> = emptyList(),
+    // Proto field 106 was retired together with extension repositories. Unknown fields in old
+    // backups are ignored; new backups never write it.
     /**
      * P0-3a: the novel stack. Previously absent from the format entirely, so a reinstall lost the
      * novel shelf, every reading position and all reading time.

@@ -7,8 +7,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -18,6 +16,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import eu.kanade.presentation.dashboard.rememberDurationText
+import eu.kanade.presentation.theme.LocalReadingCenterColors
 import tachiyomi.domain.stats.model.ReadingStats
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.material.padding
@@ -37,15 +36,7 @@ fun ReadingStatsCard(
     stats: ReadingStats?,
     modifier: Modifier = Modifier,
 ) {
-    Card(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = MaterialTheme.padding.medium, vertical = MaterialTheme.padding.small),
-        shape = MaterialTheme.shapes.extraLarge,
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        ),
-    ) {
+    AnalyticsCard(modifier = modifier) {
         when {
             stats == null -> BlockEmpty(
                 title = stringResource(MR.strings.dashboard_today),
@@ -78,6 +69,7 @@ fun ReadingStatsCard(
 
 @Composable
 private fun StatsContent(stats: ReadingStats) {
+    val colors = LocalReadingCenterColors.current
     Column(modifier = Modifier.padding(MaterialTheme.padding.medium)) {
         // 这里**不再**有「今日」标题行（需求 4）。
         //
@@ -92,19 +84,19 @@ private fun StatsContent(stats: ReadingStats) {
             DurationCell(
                 value = rememberDurationText(stats.todayMs),
                 label = stringResource(MR.strings.dashboard_today),
-                accent = MaterialTheme.colorScheme.primary,
+                accent = colors.blue,
                 modifier = Modifier.weight(1f),
             )
             DurationCell(
                 value = rememberDurationText(stats.weekMs),
                 label = stringResource(MR.strings.dashboard_week),
-                accent = MaterialTheme.colorScheme.primary,
+                accent = colors.textPrimary,
                 modifier = Modifier.weight(1f),
             )
             DurationCell(
                 value = rememberDurationText(stats.monthMs),
                 label = stringResource(MR.strings.dashboard_month),
-                accent = MaterialTheme.colorScheme.primary,
+                accent = colors.textPrimary,
                 modifier = Modifier.weight(1f),
             )
         }
@@ -115,19 +107,21 @@ private fun StatsContent(stats: ReadingStats) {
             DurationCell(
                 value = rememberDurationText(stats.totalMs),
                 label = stringResource(MR.strings.dashboard_total),
-                accent = MaterialTheme.colorScheme.tertiary,
+                accent = colors.textEmphasis,
                 modifier = Modifier.weight(1f),
             )
             DurationCell(
                 value = stats.todayChapters.toString(),
                 label = stringResource(MR.strings.dashboard_today_chapters),
-                accent = MaterialTheme.colorScheme.primary,
+                accent = colors.textEmphasis,
+                fontWeight = FontWeight.Medium,
                 modifier = Modifier.weight(1f),
             )
             DurationCell(
                 value = stats.totalChapters.toString(),
                 label = stringResource(MR.strings.dashboard_total_chapters),
-                accent = MaterialTheme.colorScheme.primary,
+                accent = colors.textEmphasis,
+                fontWeight = FontWeight.Medium,
                 modifier = Modifier.weight(1f),
             )
         }
@@ -148,13 +142,13 @@ private fun StatsContent(stats: ReadingStats) {
                     rememberDurationText(stats.legacyBaselineMs),
                 ),
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = colors.textSecondary,
                 modifier = Modifier.padding(top = MaterialTheme.padding.small),
             )
         }
 
         Spacer(Modifier.height(MaterialTheme.padding.small))
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        HorizontalDivider(color = colors.divider)
         Spacer(Modifier.height(MaterialTheme.padding.small))
 
         Row(
@@ -164,13 +158,14 @@ private fun StatsContent(stats: ReadingStats) {
             StreakCell(
                 value = stats.currentStreakDays,
                 label = stringResource(MR.strings.dashboard_current_streak),
-                accent = MaterialTheme.colorScheme.primary,
+                accent = colors.blue,
                 modifier = Modifier.weight(1f),
             )
             StreakCell(
                 value = stats.longestStreakDays,
                 label = stringResource(MR.strings.dashboard_longest_streak),
-                accent = MaterialTheme.colorScheme.secondary,
+                accent = colors.textEmphasis,
+                fontWeight = FontWeight.Medium,
                 modifier = Modifier.weight(1f),
             )
         }
@@ -182,8 +177,10 @@ private fun DurationCell(
     value: String,
     label: String,
     accent: Color,
+    fontWeight: FontWeight = FontWeight.SemiBold,
     modifier: Modifier = Modifier,
 ) {
+    val colors = LocalReadingCenterColors.current
     Column(
         modifier = modifier.padding(vertical = MaterialTheme.padding.extraSmall),
         horizontalAlignment = Alignment.Start,
@@ -191,15 +188,17 @@ private fun DurationCell(
         Text(
             text = value,
             style = MaterialTheme.typography.titleLarge,
-            fontWeight = FontWeight.SemiBold,
+            fontWeight = fontWeight,
             color = accent,
             maxLines = 1,
         )
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
+            color = colors.textSecondary,
+            // Two lines keep translated and large-font labels ("Chapters recorded") intact
+            // inside the unchanged three-column metrics grid.
+            maxLines = 2,
         )
     }
 }
@@ -209,8 +208,10 @@ private fun StreakCell(
     value: Int,
     label: String,
     accent: Color,
+    fontWeight: FontWeight = FontWeight.SemiBold,
     modifier: Modifier = Modifier,
 ) {
+    val colors = LocalReadingCenterColors.current
     Column(modifier = modifier, horizontalAlignment = Alignment.Start) {
         Text(
             text = stringResource(
@@ -218,15 +219,15 @@ private fun StreakCell(
                 value,
             ),
             style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
+            fontWeight = fontWeight,
             color = accent,
             maxLines = 1,
         )
         Text(
             text = label,
             style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
+            color = colors.textSecondary,
+            maxLines = 2,
         )
     }
 }
@@ -238,17 +239,18 @@ internal fun BlockEmpty(
     message: String,
     modifier: Modifier = Modifier,
 ) {
+    val colors = LocalReadingCenterColors.current
     Column(modifier = modifier.padding(MaterialTheme.padding.medium)) {
         Text(
             text = title,
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface,
+            color = colors.textPrimary,
         )
         Text(
             text = message,
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = colors.textSecondary,
             modifier = Modifier.padding(top = MaterialTheme.padding.extraSmall),
         )
     }

@@ -45,6 +45,7 @@ import eu.kanade.tachiyomi.data.export.LibraryExporter.ExportOptions
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import logcat.LogPriority
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.storage.displayablePath
@@ -77,7 +78,7 @@ object SettingsDataScreen : SearchableSettings {
         IconButton(onClick = { uriHandler.openUri(HELP_URL) }) {
             Icon(
                 imageVector = Icons.AutoMirrored.Outlined.HelpOutline,
-                contentDescription = stringResource(MR.strings.tracking_guide),
+                contentDescription = stringResource(MR.strings.label_help),
             )
         }
     }
@@ -193,7 +194,13 @@ object SettingsDataScreen : SearchableSettings {
 
         val chapterCache = remember { Injekt.get<ChapterCache>() }
         var cacheReadableSizeSema by remember { mutableIntStateOf(0) }
-        val cacheReadableSize = remember(cacheReadableSizeSema) { chapterCache.readableSize }
+        // 章节缓存大小是对缓存目录的递归 listFiles+求和；旧实现 remember(sema) { readableSize }
+        // 直接在组合期主线程执行，缓存大时打开「数据与存储」或行内重建会卡住首帧。改为 IO 计算，
+        // 计算完成前显示空串（不阻塞 UI），清缓存后 sema 变化会重新在 IO 统计（审计 A-3）。
+        var cacheReadableSize by remember { mutableStateOf<String?>(null) }
+        LaunchedEffect(cacheReadableSizeSema) {
+            cacheReadableSize = withContext(Dispatchers.IO) { chapterCache.readableSize }
+        }
 
         return Preference.PreferenceGroup(
             title = stringResource(MR.strings.pref_storage_usage),
@@ -212,7 +219,7 @@ object SettingsDataScreen : SearchableSettings {
 
                 Preference.PreferenceItem.TextPreference(
                     title = stringResource(MR.strings.pref_clear_chapter_cache),
-                    subtitle = stringResource(MR.strings.used_cache, cacheReadableSize),
+                    subtitle = stringResource(MR.strings.used_cache, cacheReadableSize.orEmpty()),
                     onClick = {
                         scope.launchNonCancellable {
                             try {

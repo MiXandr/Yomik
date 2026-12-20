@@ -1,10 +1,6 @@
 package eu.kanade.tachiyomi.util.system
 
-import android.content.Context
 import androidx.core.os.LocaleListCompat
-import eu.kanade.tachiyomi.ui.browse.source.SourcesViewModel
-import tachiyomi.core.common.i18n.stringResource
-import tachiyomi.i18n.MR
 import java.util.Locale
 
 /**
@@ -22,19 +18,6 @@ object LocaleHelper {
             1
         } else {
             getLocalizedDisplayName(a).compareTo(getLocalizedDisplayName(b))
-        }
-    }
-
-    /**
-     * Returns display name of a string language code.
-     */
-    fun getSourceDisplayName(lang: String?, context: Context): String {
-        return when (lang) {
-            SourcesViewModel.LAST_USED_KEY -> context.stringResource(MR.strings.last_used_source)
-            SourcesViewModel.PINNED_KEY -> context.stringResource(MR.strings.pinned_sources)
-            "other" -> context.stringResource(MR.strings.other_source)
-            "all" -> context.stringResource(MR.strings.multi_lang)
-            else -> getLocalizedDisplayName(lang)
         }
     }
 
@@ -76,12 +59,5 @@ object LocaleHelper {
             else -> Locale.forLanguageTag(lang)
         }
         return locale!!.getDisplayName(locale).replaceFirstChar { it.uppercase(locale) }
-    }
-
-    /**
-     * Return the default languages enabled for the sources.
-     */
-    fun getDefaultEnabledLanguages(): Set<String> {
-        return setOf("all", "en", Locale.getDefault().language)
     }
 }

@@ -459,6 +459,49 @@ class NovelSearchEngine(
 ) {
 
     /**
+     * One chapter of the reader's chapter table, as the global chapter-name search needs it.
+     *
+     * [index] is the 0-based position in the reader's own chapter list; [href] is the EPUB href
+     * (null for TXT / directory novels, which are opened by [index]).
+     */
+    data class NovelChapterRef(
+        val title: String,
+        val index: Int,
+        val href: String?,
+        val isEpub: Boolean,
+    )
+
+    /**
+     * The reader's chapter names for [novel], for the global search's chapter-name index.
+     *
+     * Reuses the exact same [loadPlan] as the full-text search and the reader (EPUB cover-page
+     * dropping, live streaming index for single-file TXT, DB rows for directory novels), so the
+     * names/order searched here are the ones the reader actually shows. Only the chapter table is
+     * built — no chapter body is read.
+     */
+    suspend fun chapterTitles(novel: Novel): List<NovelChapterRef> {
+        val plan = try {
+            loadPlan(novel)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logcat(LogPriority.WARN, e) {
+                "GlobalSearch: cannot load chapter names (${SensitiveLog.path(novel.relativePath)})"
+            }
+            null
+        } ?: return emptyList()
+        val isEpub = novel.format == NovelFormat.EPUB
+        return plan.chapters.mapIndexed { index, chapter ->
+            NovelChapterRef(
+                title = chapter.title,
+                index = index,
+                href = if (isEpub) chapter.internalHref else chapter.path,
+                isEpub = isEpub,
+            )
+        }
+    }
+
+    /**
      * Runs [query] over [scopeNovelId] (a single book) or the whole library when it is `null`.
      *
      * The returned flow is cold: collecting it starts the search and cancelling the collector

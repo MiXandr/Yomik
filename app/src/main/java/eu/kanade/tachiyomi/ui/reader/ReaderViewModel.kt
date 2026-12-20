@@ -12,15 +12,12 @@ import eu.kanade.domain.manga.interactor.SetMangaViewerFlags
 import eu.kanade.domain.manga.model.readerOrientation
 import eu.kanade.domain.manga.model.readingMode
 import eu.kanade.domain.source.interactor.GetIncognitoState
-import eu.kanade.domain.track.interactor.TrackChapter
-import eu.kanade.domain.track.service.TrackPreferences
 import eu.kanade.tachiyomi.data.saver.Image
 import eu.kanade.tachiyomi.data.saver.ImageSaver
 import eu.kanade.tachiyomi.data.saver.Location
 import eu.kanade.tachiyomi.data.stats.ReadingTimeTracker
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.ui.reader.loader.ChapterLoader
 import eu.kanade.tachiyomi.ui.reader.model.InsertPage
 import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
@@ -89,8 +86,6 @@ class ReaderViewModel @JvmOverloads constructor(
     private val sourceManager: SourceManager = Injekt.get(),
     private val imageSaver: ImageSaver = Injekt.get(),
     val readerPreferences: ReaderPreferences = Injekt.get(),
-    private val trackPreferences: TrackPreferences = Injekt.get(),
-    private val trackChapter: TrackChapter = Injekt.get(),
     private val getManga: GetManga = Injekt.get(),
     private val getChaptersByMangaId: GetChaptersByMangaId = Injekt.get(),
     private val upsertHistory: UpsertHistory = Injekt.get(),
@@ -294,7 +289,6 @@ class ReaderViewModel @JvmOverloads constructor(
                 val context = Injekt.get<Application>()
                 // A-03: suspending accessor - init() already runs on the IO context.
                 val source = sourceManager.getOrStubSuspend(manga.source)
-                resolvedSource = source
                 loader = ChapterLoader(context, manga, source)
 
                 loadChapter(loader!!, chapterList.first { chapterId == it.chapter.id })
@@ -381,8 +375,6 @@ class ReaderViewModel @JvmOverloads constructor(
         chapterId = newChapterId
         chapterPageIndex = -1
         chapterReadStartTime = null
-        // A-03: the cached source belongs to the previous manga; recompute it in init().
-        resolvedSource = null
         invalidateMangaScopedCaches()
         savedState["manga"] = newMangaId
         savedState["chapter"] = newChapterId
@@ -624,7 +616,6 @@ class ReaderViewModel @JvmOverloads constructor(
         val wasRead = readerChapter.chapter.read
 
         readerChapter.chapter.read = true
-        updateTrackChapterRead(readerChapter)
 
         if (!wasRead && !incognitoMode) {
             readingTimeTracker.onChapterCompleted()
@@ -732,30 +723,6 @@ class ReaderViewModel @JvmOverloads constructor(
      */
     private fun getCurrentChapter(): ReaderChapter? {
         return state.value.currentChapter
-    }
-
-    /**
-     * The active HTTP source, if the current manga has one.
-     *
-     * A-03: resolved once during [init] (on the IO context) and cached, instead of resolving on
-     * every call. This is queried from the Compose app bar on each recomposition, so it must not
-     * touch the stub lookup at all.
-     */
-    @Volatile
-    private var resolvedSource: Source? = null
-
-    fun getSource() = resolvedSource as? HttpSource
-
-    fun getChapterUrl(): String? {
-        val sChapter = getCurrentChapter()?.chapter ?: return null
-        val source = getSource() ?: return null
-
-        return try {
-            source.getChapterUrl(sChapter)
-        } catch (e: Exception) {
-            logcat(LogPriority.ERROR, e)
-            null
-        }
     }
 
     /**
@@ -1025,22 +992,6 @@ class ReaderViewModel @JvmOverloads constructor(
     sealed interface SaveImageResult {
         class Success(val uri: Uri) : SaveImageResult
         class Error(val error: Throwable) : SaveImageResult
-    }
-
-    /**
-     * Starts the service that updates the last chapter read in sync services. This operation
-     * will run in a background thread and errors are ignored.
-     */
-    private fun updateTrackChapterRead(readerChapter: ReaderChapter) {
-        if (incognitoMode) return
-        if (!trackPreferences.autoUpdateTrack.get()) return
-
-        val manga = manga ?: return
-        val context = Injekt.get<Application>()
-
-        viewModelScope.launchNonCancellable {
-            trackChapter.await(context, manga.id, readerChapter.chapter.chapter_number.toDouble())
-        }
     }
 
     @Immutable

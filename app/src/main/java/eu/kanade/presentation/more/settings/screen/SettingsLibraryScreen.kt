@@ -35,25 +35,10 @@ object SettingsLibraryScreen : SearchableSettings {
     /**
      * 书架设置的分组。
      *
-     * ## 本轮删除：全局更新（`pref_category_library_update` 整组）
-     *
-     * 用户要求「在 更多/设置/书架 中删除『全局更新全部内容』」。该组整组移除，包含：
-     *  - 自动更新间隔（`autoUpdateInterval` + `LibraryUpdateJob.setupTask` 重新调度）；
-     *  - 自动更新的系统限制（`autoUpdateDeviceRestrictions`）；
-     *  - 自动更新的分类范围（`updateCategories` / `updateCategoriesExclude` + 三态对话框）；
-     *  - 更新时刷新元数据（`autoUpdateMetadata`）；
-     *  - 智能更新（`autoUpdateMangaRestrictions`）；
-     *  - 更新角标开关（`newShowUpdatesCount`）。
-     *
-     * **刻意保留**（不属于本轮删除范围）：
-     *  - 分类组（编辑分类 / 默认分类 / 分类独立显示设置）；
-     *  - 行为组（滑动操作 / 重复章节处理 / 缺失章节提示）；
-     *  - 书架**手动**刷新能力（下拉刷新与工具栏刷新，走 `LibraryUpdateJob.startNow`）。
-     *
-     * 注意：偏好键本身（`autoUpdateInterval` 等）保留在 `LibraryPreferences` 里没有删除 ——
-     * 它们是已持久化的用户数据，`LibraryUpdateJob.setupTask` 仍在启动时按既有值调度
-     * （`App` 里的既有调用链未改动）。本轮只移除**设置入口**，不改动既有的更新调度行为，
-     * 避免"删了 UI 顺带把后台更新也停掉"这种超出要求的副作用。
+     * 书架设置只保留分类组与行为组（滑动操作 / 重复章节处理 / 缺失章节提示）。
+     * 在线批量更新的设置入口、旧后台 Worker 与通知角标已退役；书架的手动刷新现在走本地
+     * 文件扫描（ComicLibraryScanner），不再排队任何在线章节任务。旧偏好键可能仍在设备上，
+     * 但启动时会取消遗留 Worker，恢复备份也不会重建它们。
      */
     @Composable
     override fun getPreferences(): List<Preference> {

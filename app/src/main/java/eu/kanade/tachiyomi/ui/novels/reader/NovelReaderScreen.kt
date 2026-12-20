@@ -68,6 +68,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -196,6 +197,18 @@ private const val TOOLBAR_AUTO_HIDE_THRESHOLD_DP = 48
  * 又不会让工具栏长期占用阅读空间。
  */
 private const val TOOLBAR_AUTO_HIDE_DELAY_MS = 3000L
+
+/**
+ * 选择高亮/手柄的着色必须来自「阅读器当前背景 vs 前景」的对比，而不是盲用应用级
+ * MaterialTheme.primary：应用是浅色主题时 primary 是深色，在读者切到 Dark/AMOLED
+ * 后会变成深色手柄压在深色纸面上（几乎看不见）；反过来也不行。这里在 primary 对
+ * 当前阅读背景对比不足 3:1 时退回阅读器前景色，保证所有阅读主题下都清晰可辨。
+ */
+private fun contrastRatio(a: Color, b: Color): Float {
+    val la = a.luminance()
+    val lb = b.luminance()
+    return (maxOf(la, lb) + 0.05f) / (minOf(la, lb) + 0.05f)
+}
 
 data class ReaderChapter(
     val title: String,
@@ -2411,8 +2424,12 @@ private fun NovelReaderContent(
     val viewportHeightPx = with(density) { configuration.screenHeightDp.dp.toPx() }
     // 已累计的有效滚动距离（px）。达到阈值即隐藏，然后清零。
     var scrollAccumulatedPx by remember { mutableStateOf(0f) }
-    // 每一次滚动都会自增：作为"用户刚刚有操作"的信号，用来重置 3 秒无操作计时。
-    var scrollTick by remember { mutableStateOf(0) }
+    // "用户刚刚有操作"的信号，用来重置 3 秒无操作计时。
+    // 这是一个事件流而不是 snapshot 状态：旧实现 scrollTick++ 后又在组合期把它当
+    // LaunchedEffect key 读取，于是工具栏可见时每滚动一个 tick 都会重组整个
+    // NovelReaderContent → AndroidView.update → setContent → invalidate，滚动时白画一整帧，
+    // 也是控制栏"不跟手"的直接来源之一（审计 R-1）。
+    val scrollActivity = remember { kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1) }
     // 上一次收到的滚动位置（用于求每次变化的增量）。
     var lastScrollFraction by remember { mutableStateOf<Float?>(null) }
     // 是否正在进行"阅读控制交互"（进度条/设置/目录/跳转）——期间禁止自动隐藏。
@@ -2443,7 +2460,7 @@ private fun NovelReaderContent(
             if (deltaPx <= 0f) return@collect
             scrollAccumulatedPx += deltaPx
             // 任何真实位移都算"有效操作"，重置 3 秒无操作计时。
-            scrollTick++
+            scrollActivity.tryEmit(Unit)
             if (scrollAccumulatedPx >= autoHideThresholdPx) {
                 scrollAccumulatedPx = 0f
                 controlsVisible = false
@@ -2454,18 +2471,27 @@ private fun NovelReaderContent(
     // 无操作 3 秒后自动收起（需求 7 第 3 条）。任何一次"有效操作"都会重置计时：
     //  - 呼出/收起工具栏、滚动（scrollAccumulatedPx 变化）、打开/关闭面板都算有效操作；
     //  - 正在与控制交互（拖进度条、设置面板打开）时不计时，避免用户操作到一半工具栏消失。
-    LaunchedEffect(controlsVisible, interactingWithControls, scrollTick) {
+    LaunchedEffect(controlsVisible, interactingWithControls) {
         if (!controlsVisible || interactingWithControls) return@LaunchedEffect
-        kotlinx.coroutines.delay(TOOLBAR_AUTO_HIDE_DELAY_MS)
-        controlsVisible = false
+        // 每个 scrollActivity 事件都会让 first() 返回、循环重开一次 3 秒等待；没有事件时超时收起。
+        // 不用 scrollTick 作为 key，避免滚动事件触发整块 Content 重组。
+        while (true) {
+            val activity = kotlinx.coroutines.withTimeoutOrNull(TOOLBAR_AUTO_HIDE_DELAY_MS) {
+                scrollActivity.first()
+            }
+            if (activity == null) {
+                controlsVisible = false
+                break
+            }
+        }
     }
 
     // 点击工具栏上的任何按钮都算一次有效操作（需求：点完「下一章」后 3 秒计时重新开始）。
-    //  - scrollTick++ 重启无操作计时；
+    //  - 发一个 scrollActivity 事件重置无操作计时；
     //  - 清掉累计的滚动距离并丢弃上一次 fraction，避免按钮导致的程序化跳转（章内 fraction
     //    大跨度变化）被上面的滑动回调误判成"用户滑动"，立刻把工具栏收起。
     val noteToolbarInteraction: () -> Unit = {
-        scrollTick++
+        scrollActivity.tryEmit(Unit)
         scrollAccumulatedPx = 0f
         lastScrollFraction = null
     }
@@ -2536,9 +2562,16 @@ private fun NovelReaderContent(
                 val density = LocalDensity.current
                 val textPaint = remember { TextPaint().apply { isAntiAlias = true } }
                 var pagedView by remember { mutableStateOf<NovelPagedView?>(null) }
+                // 自研工具栏的唯一输入：View 里当前选区的屏幕包围盒。null = 无选区或正在拖手柄。
+                var selectionUi by remember { mutableStateOf<NovelSelectionUi?>(null) }
                 // Chapter-pull indicator styling: theme accent + the existing chapter strings, so
                 // the overlay matches the reader's own design language (no new strings needed).
                 val accentArgb = MaterialTheme.colorScheme.primary.toArgb()
+                val selectionTintArgb = if (contrastRatio(Color(accentArgb), background) >= 3f) {
+                    accentArgb
+                } else {
+                    foreground.toArgb()
+                }
                 val nextChapterLabel = stringResource(MR.strings.novel_next_chapter)
                 val prevChapterLabel = stringResource(MR.strings.novel_previous_chapter)
                 // 三个选项必须映射到三个**不同**的行为，否则用户看到的就是"选哪个都一样"。
@@ -2575,18 +2608,29 @@ private fun NovelReaderContent(
                         view.setTapPageTurn(tapPageTurn)
                         view.setThemeBackdrop(theme == NovelReaderTheme.TEXTURE)
                         view.setBackgroundTexture(backgroundTexture)
-                        // 文本选择与复制（0.0.2 需求 5）：高亮/手柄颜色由当前主题推导，
-                        // 复制成功后用一个轻量的主题内提示条反馈（不用系统 ActionMode 浮动菜单，
-                        // 因为它的配色由平台主题决定，与阅读器纸色/暗色主题不协调）。
+                        // 文本选择：高亮/手柄颜色由当前主题推导；选区仍由 View 独占管理，
+                        // 这里只接收它的屏幕包围盒，用于驱动自研的 Compose 选择工具栏。
                         view.setSelectionSupport(
-                            highlightColor = accentArgb and 0x00FFFFFF or (0x38 shl 24),
-                            handleColor = accentArgb,
+                            highlightColor = selectionTintArgb and 0x00FFFFFF or (0x38 shl 24),
+                            handleColor = selectionTintArgb,
                             onCopy = { text ->
                                 clipboard.setPrimaryClip(ClipData.newPlainText(null, text))
                                 copiedHint = true
                             },
-                            onCleared = { copiedHint = false },
+                            onCleared = {
+                                copiedHint = false
+                                selectionUi = null
+                            },
                             onStarted = { copiedHint = false },
+                            onUiChanged = { ui ->
+                                selectionUi = ui
+                                if (ui != null) {
+                                    // 进入选择/结束拖手柄：收起阅读器的顶部与底部控制栏，
+                                    // 避免它们遮挡选区和自研工具栏。
+                                    copiedHint = false
+                                    controlsVisible = false
+                                }
+                            },
                         )
                         view.setContent(
                             contentId = contentGeneration,
@@ -2862,6 +2906,19 @@ private fun NovelReaderContent(
                             }
                         }
                     }
+                }
+
+                // 自研文本选择工具栏：阅读器自己的 Compose 浮层（不是系统 ActionMode），
+                // 只保留「复制」「全选」。位置严格由 View 回传的当前选区包围盒计算：
+                // 优先选区上方、上方不足转下方、左右夹在安全边距内，避开状态栏/导航栏。
+                selectionUi?.let { ui ->
+                    NovelSelectionToolbarOverlay(
+                        selection = ui,
+                        background = background,
+                        foreground = foreground,
+                        onCopy = { pagedView?.copySelectionToClipboard() },
+                        onSelectAll = { pagedView?.selectAllTextFromToolbar() },
+                    )
                 }
             }
         }

@@ -6,7 +6,7 @@ val migrations: List<Migration>
     get() = listOf(
         SetupBackupCreateMigration(),
         SetupLibraryUpdateMigration(),
-        TrustExtensionRepositoryMigration(),
+        RetiredOnlinePreferencesMigration(),
         CategoryPreferencesCleanupMigration(),
         InstallationIdMigration(),
         VerticalNavigatorMigration(),

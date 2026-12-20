@@ -37,6 +37,8 @@ fun LibraryContent(
     getDisplayMode: (Int) -> PreferenceMutableState<LibraryDisplayMode>,
     getColumnsForOrientation: (Boolean) -> PreferenceMutableState<Int>,
     getItemsForCategory: (Category) -> List<LibraryItem>,
+    /** Global-search "locate file" request: switch to the target page, scroll and highlight. */
+    locate: LibraryLocatePageUi? = null,
 ) {
     Column(
         modifier = Modifier.padding(
@@ -48,6 +50,15 @@ fun LibraryContent(
         val pagerState = rememberPagerState(currentPage) { categories.size }
 
         val scope = rememberCoroutineScope()
+
+        // Locate request: the target may live on any category page. Switch to the page that was
+        // computed to contain it, then let that page's grid scroll to the item (see LibraryPager).
+        LaunchedEffect(locate?.token) {
+            val target = locate ?: return@LaunchedEffect
+            if (target.page in categories.indices) {
+                pagerState.scrollToPage(target.page)
+            }
+        }
 
         if (showPageTabs && categories.isNotEmpty() && (categories.size > 1 || !categories.first().isSystemCategory)) {
             LaunchedEffect(categories) {
@@ -89,6 +100,8 @@ fun LibraryContent(
             },
             onLongClickManga = onToggleRangeSelection,
             onClickContinueReading = onContinueReadingClicked,
+            locateId = locate?.id,
+            locateToken = locate?.token,
         )
 
         LaunchedEffect(pagerState.currentPage) {

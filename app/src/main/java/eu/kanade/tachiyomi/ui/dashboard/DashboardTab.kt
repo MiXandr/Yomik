@@ -19,8 +19,6 @@ import cafe.adriel.voyager.navigator.tab.LocalTabNavigator
 import cafe.adriel.voyager.navigator.tab.TabOptions
 import eu.kanade.presentation.dashboard.DashboardScreenContent
 import eu.kanade.presentation.util.Tab
-import eu.kanade.tachiyomi.ui.browse.source.globalsearch.GlobalSearchScreen
-import eu.kanade.tachiyomi.ui.home.HomeScreen
 import eu.kanade.tachiyomi.ui.library.LibraryTab
 import eu.kanade.tachiyomi.ui.main.MainActivity
 import eu.kanade.tachiyomi.ui.manga.MangaScreen
@@ -28,7 +26,7 @@ import eu.kanade.tachiyomi.ui.more.MoreTab
 import eu.kanade.tachiyomi.ui.novels.NovelsTab
 import eu.kanade.tachiyomi.ui.novels.reader.NovelReaderScreen
 import eu.kanade.tachiyomi.ui.reader.ReaderActivity
-import eu.kanade.tachiyomi.ui.servermanga.ServerMangaTab
+import eu.kanade.tachiyomi.ui.search.GlobalSearchScreen
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
@@ -74,13 +72,9 @@ data object DashboardTab : Tab {
         DashboardScreenContent(
             state = state,
             onRefresh = viewModel::refresh,
-            // 快捷区跳转复用既有 Tab：只切换底栏选中项，不额外压栈（返回栈里不出现重复页面）。
+            // 书库卡片跳转复用既有 Tab：只切换底栏选中项，不额外压栈（返回栈里不出现重复页面）。
             onOpenLocalComics = { tabNavigator.current = LibraryTab },
-            onOpenComputerComics = { tabNavigator.current = ServerMangaTab },
             onOpenNovels = { tabNavigator.current = NovelsTab },
-            // 阅读历史不在底栏（spec §0），沿用既有 shortcut 通道（与 MainActivity 的
-            // SHORTCUT_HISTORY 走同一路径，行为一致）。
-            onOpenHistory = { scope.launch { HomeScreen.openTab(HomeScreen.Tab.History) } },
             // 「更多」不再占底栏槽位（底栏固定 漫画/仪表盘/小说 三项），
             // 但「更多」页（分类/数据与储存/扩展/设置/关于）仍必须可达，
             // 因此按用户要求把它挂到仪表盘右上角的图标按钮上。

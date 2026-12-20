@@ -30,7 +30,6 @@ fun MangaToolbar(
     onClickShare: (() -> Unit)?,
     onClickEditCategory: (() -> Unit)?,
     onClickRefresh: (() -> Unit)?,
-    onClickMigrate: (() -> Unit)?,
 
     // For action mode
     actionModeCounter: Int,
@@ -128,14 +127,6 @@ fun MangaToolbar(
                             AppBar.OverflowAction(
                                 title = stringResource(MR.strings.action_edit_categories),
                                 onClick = onClickEditCategory,
-                            ),
-                        )
-                    }
-                    if (onClickMigrate != null) {
-                        add(
-                            AppBar.OverflowAction(
-                                title = stringResource(MR.strings.action_migrate),
-                                onClick = onClickMigrate,
                             ),
                         )
                     }

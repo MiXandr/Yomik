@@ -6,8 +6,7 @@
     <string name="action_filter_unread">មិនទាន់អាន</string>
     <string name="action_sort_last_read">អានចុងក្រោយគេ</string>
     <string name="action_previous_chapter">ភាគមុន</string>
-    <string name="track">ការតាមដានការអាន</string>
-    <string name="label_sources">ប្រភព</string>
+        <string name="label_sources">ប្រភព</string>
     <string name="label_recent_manga">ប្រវត្តិ</string>
     <string name="action_sort_alpha">តម្រៀបតាមអក្ខរក្រម</string>
     <string name="name">ឈ្មោះ</string>
@@ -17,14 +16,11 @@
     <string name="label_settings">ការកំណត់</string>
     <string name="label_library">បណ្ណាល័យ</string>
     <string name="label_recent_updates">បច្ចុប្បន្នភាព</string>
-    <string name="label_migration">ផ្លាស់ប្ដូរ</string>
-    <string name="label_extensions">ប្រភពម៊េងហ្គា</string>
-    <string name="label_help">ជំនួយ</string>
+            <string name="label_help">ជំនួយ</string>
     <string name="label_default">លំនាំដើម</string>
     <string name="action_filter">តម្រង</string>
     <string name="action_filter_bookmarked">បានចំណាំ</string>
-    <string name="action_filter_tracked">បានតាមដានការអាន</string>
-    <string name="action_filter_empty">ជម្រុះតម្រងចេញ</string>
+        <string name="action_filter_empty">ជម្រុះតម្រងចេញ</string>
     <string name="action_sort_count">ចំនួនត្លុកសរុប</string>
     <string name="action_sort_total">ចំនួនភាគសរុប</string>
     <string name="action_sort_chapter_fetch_date">ថ្ងៃខែដែលបានឆែកមើល</string>
@@ -66,8 +62,7 @@
     <string name="action_desc">ចុះ</string>
     <string name="information_no_recent">មិនមានបច្ចុប្បន្នភាពថ្មីៗ</string>
     <string name="information_no_recent_manga">អ្នកពុំបានអានអ្វីថ្មីឡើយ</string>
-    <string name="label_extension_info">អំពីប្រភពម៊េងហ្គា</string>
-    <string name="information_empty_library">បណ្ណាល័យរបស់អ្នកទទេស្អាត</string>
+        <string name="information_empty_library">បណ្ណាល័យរបស់អ្នកទទេស្អាត</string>
     <string name="information_empty_category">អ្នកពុំមានការទម្រៀបម៊េងហ្គាឡើយ។ ចុចប៊ូតុងសញ្ញាបូកដើម្បីទម្រៀបម៊េងហ្គាសម្រាប់បណ្ណាល័យរបស់អ្នក។</string>
     <string name="manga">បណ្តុំក្នុងបណ្ណាល័យ</string>
     <string name="confirm_lock_change">ផ្ទៀងផ្ទាត់ភាពត្រឹមត្រូវដើម្បីបញ្ជាក់ការផ្លាស់ប្តូរ</string>
@@ -91,8 +86,7 @@
     <string name="action_open_in_browser">បើកនៅក្នុងកម្មវិធីរុករក</string>
     <string name="action_show_manga">បង្ហាញត្លុក</string>
     <string name="action_open_in_web_view">បើកនៅក្នុងWebView</string>
-    <string name="action_migrate">ប្ដូរ</string>
-    <string name="action_display_show_number_of_items">បង្ហាញចំនួនលេខនៃធាតុ</string>
+        <string name="action_display_show_number_of_items">បង្ហាញចំនួនលេខនៃធាតុ</string>
     <string name="action_move_to_top">យកទៅខាងលើ</string>
     <string name="action_move_to_bottom">យកទៅខាងក្រោម</string>
     <string name="action_install">តម្លើង</string>
@@ -109,8 +103,7 @@
     <string name="pref_category_appearance">រូបរាង</string>
     <string name="pref_category_library">បណ្ណាល័យ</string>
     <string name="pref_category_reader">កន្លែងអាន</string>
-    <string name="pref_category_tracking">ការតាមដានការអាន</string>
-    <string name="pref_category_advanced">ការកំណត់ពិសេស</string>
+        <string name="pref_category_advanced">ការកំណត់ពិសេស</string>
     <string name="pref_category_about">អំពីរ</string>
     <string name="pref_category_theme">ពណ៌</string>
     <string name="theme_system">តាមទូរសព្ទ</string>
@@ -131,9 +124,7 @@
     <string name="lock_when_idle">ចាក់សោនៅពេលមិនធ្វើអ្វី</string>
     <string name="lock_always">គ្រប់ពេល</string>
     <string name="secure_screen">ការពារអេក្រង់</string>
-    <string name="pref_category_nsfw_content">ប្រភពមិនល្អ(១៨+)</string>
-    <string name="pref_show_nsfw_source">បង្ហាញនៅក្នុងបញ្ចីប្រភព</string>
-    <string name="relative_time_today">ថ្ងៃនេះ</string>
+            <string name="relative_time_today">ថ្ងៃនេះ</string>
     <string name="pref_category_display">ការបង្ហាញ</string>
     <string name="pref_library_columns">ធាតុក្នុងមួយជួ</string>
     <string name="portrait">បញ្ឈរ</string>
@@ -146,8 +137,7 @@
     <string name="update_weekly">រាល់សប្ដាហ៍</string>
     <string name="pref_library_update_restriction">ធ្វើប្ចុប្បន្នភាពdevice restrictionsដោយស្វ័យប្រវត្ត</string>
     <string name="connected_to_wifi">នៅពេលបើកWi-Fiប៉ុណ្ណោះ</string>
-    <string name="action_webview_forward">ទៅមុខ</string>
-    <string name="action_webview_refresh">រីហ្វ្រេស</string>
+        <string name="action_webview_refresh">រីហ្វ្រេស</string>
     <string name="pref_category_general">ទូទៅ</string>
     <string name="pref_app_theme">ពណ៌កម្មវិធី</string>
     <string name="theme_yotsuba">យ៉ុតស្ស៊ូបា</string>

@@ -1,6 +1,7 @@
 package eu.kanade.presentation.novel
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -8,14 +9,19 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.library.components.CommonMangaItemDefaults
+import eu.kanade.presentation.library.components.LibraryLocateUi
+import eu.kanade.presentation.library.components.LocateHighlightBox
 import eu.kanade.presentation.library.components.MangaComfortableGridItemWithCover
 import eu.kanade.presentation.library.components.MangaListItemWithCover
 import eu.kanade.presentation.manga.components.MangaCover
@@ -60,6 +66,8 @@ fun NovelLibraryContent(
     onOpenNovel: (Long) -> Unit,
     onToggleSelection: (Novel) -> Unit,
     onToggleRangeSelection: (Novel) -> Unit,
+    /** Global-search "locate file" request: scroll to this novel and play the accent highlight. */
+    locate: LibraryLocateUi? = null,
     modifier: Modifier = Modifier,
 ) {
     val selectionMode = selection.isNotEmpty()
@@ -72,9 +80,18 @@ fun NovelLibraryContent(
 
     when (displayMode) {
         NovelDisplayMode.GRID -> {
+            val gridState = rememberLazyGridState()
+            // Re-runs when the token or the visible list changes: after clearing a shelf search
+            // the filtered list first shrinks and then contains the target again.
+            LaunchedEffect(locate?.token, novels) {
+                val target = locate ?: return@LaunchedEffect
+                val index = novels.indexOfFirst { it.id == target.id }
+                if (index >= 0) gridState.scrollToItem(index)
+            }
             FastScrollLazyVerticalGrid(
                 columns = if (columns == 0) GridCells.Adaptive(128.dp) else GridCells.Fixed(columns),
                 modifier = modifier.fillMaxWidth(),
+                state = gridState,
                 contentPadding = contentPadding + PaddingValues(8.dp),
                 verticalArrangement = Arrangement.spacedBy(CommonMangaItemDefaults.GridVerticalSpacer),
                 horizontalArrangement = Arrangement.spacedBy(CommonMangaItemDefaults.GridHorizontalSpacer),
@@ -84,25 +101,34 @@ fun NovelLibraryContent(
                     key = { it.id },
                     contentType = { "novel_grid_item" },
                 ) { novel ->
-                    MangaComfortableGridItemWithCover(
-                        title = novel.title,
-                        isSelected = novel.id in selection,
-                        onClick = { onClick(novel) },
-                        onLongClick = { onLongClick(novel) },
-                        cover = {
-                            NovelCoverInMangaShape(
-                                novel = novel,
-                                rootUri = rootUri,
-                                isSelected = novel.id in selection,
-                            )
-                        },
-                    )
+                    LocateHighlightBox(locate?.id == novel.id, locate?.token) {
+                        MangaComfortableGridItemWithCover(
+                            title = novel.title,
+                            isSelected = novel.id in selection,
+                            onClick = { onClick(novel) },
+                            onLongClick = { onLongClick(novel) },
+                            cover = {
+                                NovelCoverInMangaShape(
+                                    novel = novel,
+                                    rootUri = rootUri,
+                                    isSelected = novel.id in selection,
+                                )
+                            },
+                        )
+                    }
                 }
             }
         }
         NovelDisplayMode.LIST -> {
+            val listState = rememberLazyListState()
+            LaunchedEffect(locate?.token, novels) {
+                val target = locate ?: return@LaunchedEffect
+                val index = novels.indexOfFirst { it.id == target.id }
+                if (index >= 0) listState.scrollToItem(index)
+            }
             FastScrollLazyColumn(
                 modifier = modifier.fillMaxWidth(),
+                state = listState,
                 contentPadding = contentPadding + PaddingValues(vertical = 8.dp),
             ) {
                 items(
@@ -110,23 +136,25 @@ fun NovelLibraryContent(
                     key = { it.id },
                     contentType = { "novel_list_item" },
                 ) { novel ->
-                    MangaListItemWithCover(
-                        title = novel.title,
-                        isSelected = novel.id in selection,
-                        onClick = { onClick(novel) },
-                        onLongClick = { onLongClick(novel) },
-                        badge = {},
-                        cover = {
-                            NovelCover(
-                                novel = novel,
-                                rootUri = rootUri,
-                                modifier = Modifier
-                                    .fillMaxHeight()
-                                    .aspectRatio(MangaCover.Square.ratio)
-                                    .clip(MaterialTheme.shapes.extraSmall),
-                            )
-                        },
-                    )
+                    LocateHighlightBox(locate?.id == novel.id, locate?.token) {
+                        MangaListItemWithCover(
+                            title = novel.title,
+                            isSelected = novel.id in selection,
+                            onClick = { onClick(novel) },
+                            onLongClick = { onLongClick(novel) },
+                            badge = {},
+                            cover = {
+                                NovelCover(
+                                    novel = novel,
+                                    rootUri = rootUri,
+                                    modifier = Modifier
+                                        .fillMaxHeight()
+                                        .aspectRatio(MangaCover.Square.ratio)
+                                        .clip(MaterialTheme.shapes.extraSmall),
+                                )
+                            },
+                        )
+                    }
                 }
             }
         }

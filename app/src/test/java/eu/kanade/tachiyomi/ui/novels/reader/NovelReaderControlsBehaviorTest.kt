@@ -71,7 +71,9 @@ class NovelReaderControlsBehaviorTest {
     fun `toolbar button clicks restart the auto-hide timer`() {
         screenSource shouldContain "val noteToolbarInteraction: () -> Unit = {"
         val note = blockAfter("val noteToolbarInteraction: () -> Unit = {").substringBefore("\n    }")
-        note shouldContain "scrollTick++"
+        // 计时重置必须走事件流（scrollActivity.tryEmit），不能再用 snapshot 状态
+        // scrollTick：后者在组合期被当作 LaunchedEffect key 读取，会让每个滚动 tick 重组整屏。
+        note shouldContain "scrollActivity.tryEmit(Unit)"
         note shouldContain "scrollAccumulatedPx = 0f"
         note shouldContain "lastScrollFraction = null"
 

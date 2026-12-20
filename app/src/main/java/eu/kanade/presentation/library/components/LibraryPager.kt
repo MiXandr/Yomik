@@ -43,6 +43,9 @@ fun LibraryPager(
     onClickManga: (Category, LibraryManga) -> Unit,
     onLongClickManga: (Category, LibraryManga) -> Unit,
     onClickContinueReading: ((LibraryManga) -> Unit)?,
+    /** Global-search locate: target file id + request token (null when not locating). */
+    locateId: Long? = null,
+    locateToken: Long? = null,
 ) {
     HorizontalPager(
         modifier = Modifier.fillMaxSize(),
@@ -91,6 +94,8 @@ fun LibraryPager(
                     onClickContinueReading = onClickContinueReading,
                     searchQuery = searchQuery,
                     onGlobalSearchClicked = onGlobalSearchClicked,
+                    locateId = locateId,
+                    locateToken = locateToken,
                 )
             }
             LibraryDisplayMode.CompactGrid, LibraryDisplayMode.CoverOnlyGrid -> {
@@ -105,6 +110,8 @@ fun LibraryPager(
                     onClickContinueReading = onClickContinueReading,
                     searchQuery = searchQuery,
                     onGlobalSearchClicked = onGlobalSearchClicked,
+                    locateId = locateId,
+                    locateToken = locateToken,
                 )
             }
             LibraryDisplayMode.ComfortableGrid -> {
@@ -118,6 +125,8 @@ fun LibraryPager(
                     onClickContinueReading = onClickContinueReading,
                     searchQuery = searchQuery,
                     onGlobalSearchClicked = onGlobalSearchClicked,
+                    locateId = locateId,
+                    locateToken = locateToken,
                 )
             }
         }

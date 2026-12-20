@@ -160,13 +160,11 @@ fun MangaInfoBox(
 @Composable
 fun MangaActionRow(
     favorite: Boolean,
-    trackingCount: Int,
     nextUpdate: Instant?,
     isUserIntervalMode: Boolean,
     onAddToLibraryClicked: (() -> Unit)?,
     onWebViewClicked: (() -> Unit)?,
     onWebViewLongClicked: (() -> Unit)?,
-    onTrackingClicked: (() -> Unit)?,
     onEditIntervalClicked: (() -> Unit)?,
     onEditCategory: (() -> Unit)?,
     modifier: Modifier = Modifier,
@@ -183,10 +181,10 @@ fun MangaActionRow(
         }
     }
 
-    // 本地漫画不需要网络漫画的「书架 / 即将更新 / 进度记录」：对应回调为 null 时隐藏按钮，
+    // 本地漫画不需要网络漫画的「书架 / 即将更新」：对应回调为 null 时隐藏按钮，
     // 全部为 null 时整行不渲染（详情页只留章节列表与阅读入口）。
     val hasAnyAction = onAddToLibraryClicked != null || onEditIntervalClicked != null ||
-        onTrackingClicked != null || onWebViewClicked != null
+        onWebViewClicked != null
     if (!hasAnyAction) return
 
     Row(modifier = modifier.padding(start = 16.dp, top = 8.dp, end = 16.dp)) {
@@ -217,18 +215,6 @@ fun MangaActionRow(
                 icon = Icons.Default.HourglassEmpty,
                 color = if (isUserIntervalMode) MaterialTheme.colorScheme.primary else defaultActionButtonColor,
                 onClick = onEditIntervalClicked,
-            )
-        }
-        if (onTrackingClicked != null) {
-            MangaActionButton(
-                title = if (trackingCount == 0) {
-                    stringResource(MR.strings.manga_tracking_tab)
-                } else {
-                    pluralStringResource(MR.plurals.num_trackers, count = trackingCount, trackingCount)
-                },
-                icon = if (trackingCount == 0) Icons.Outlined.Sync else Icons.Outlined.Done,
-                color = if (trackingCount == 0) defaultActionButtonColor else MaterialTheme.colorScheme.primary,
-                onClick = onTrackingClicked,
             )
         }
         if (onWebViewClicked != null) {

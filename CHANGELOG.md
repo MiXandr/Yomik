@@ -21,8 +21,43 @@ Development builds made before the first public release carried Mihon's version 
 | --- | --- | --- |
 | [0.0.1] | 2026-12-12 | First public release |
 | [0.0.2] | 2026-12-15 | Reading interaction and usability |
+| [0.0.3] | 2026-12-20 | Smart search, neutral themes and local-only core |
 
 ## [Unreleased]
+
+## [0.0.3] - 2026-12-20
+
+### Added
+
+- Global smart search from the dashboard across novels, local comics, chapters and app
+  settings: exact, prefix and substring matching, full pinyin and initials, bounded fuzzy
+  matching, multi-keyword AND queries, ranked results, highlighted matches and search
+  history. Long-press a book result to reveal it in its shelf; hidden-space items stay
+  excluded.
+- A refined data visual language for the reading centre, with its own semantic colours
+  for charts, cards and statistics in both light and dark themes.
+
+### Changed
+
+- Interface-wide neutral theming: a near-black neutral dark palette with an AMOLED option
+  and a warm neutral light palette, sharing semantic colour roles across Compose, XML
+  palettes, selectors and widgets. Layout, typography and named themes are preserved.
+- The novel reader now pre-renders and draws lines above and below the viewport, so text at
+  the screen edges is no longer clipped or appears late while scrolling.
+- New installs default to justified novel text, removing the uneven right margin produced
+  by left-aligned CJK lines.
+- Dashboard pull-to-refresh passes the scroll to the list first, so reversing a pull at a
+  top or bottom boundary responds immediately instead of waiting for the pull to unwind.
+- Performance: the novel reader no longer recomposes the whole screen on every scroll
+  tick; database row mapping and chapter-cache size calculation moved off the main thread;
+  the settings search index is no longer rebuilt for every keystroke.
+
+### Removed
+
+- Third-party online catalogue sources, the extensions/plugin system, tracking services,
+  WebView/cookie/user-agent/rate-limit helpers and optional telemetry, together with their
+  UI entries, permissions, backup fields and dependencies. Local files, LAN/Tailscale
+  access and the YACReader-compatible personal server integration remain.
 
 ## [0.0.2] - 2026-12-15
 
@@ -104,6 +139,7 @@ hidden space and an optional self-hosted server client.
 
 - Stale `Hihon` storage paths in comments, tests and documentation now reference `Yomik`.
 
-[Unreleased]: https://github.com/MiXandr/Yomik/compare/v0.0.2...HEAD
+[Unreleased]: https://github.com/MiXandr/Yomik/compare/v0.0.3...HEAD
 [0.0.1]: https://github.com/MiXandr/Yomik/releases/tag/v0.0.1
 [0.0.2]: https://github.com/MiXandr/Yomik/releases/tag/v0.0.2
+[0.0.3]: https://github.com/MiXandr/Yomik/releases/tag/v0.0.3

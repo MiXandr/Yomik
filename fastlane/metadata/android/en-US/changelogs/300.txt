@@ -1,0 +1,9 @@
+Yomik 0.0.3
+
+* Global smart search for novels, local comics, chapters and settings.
+* Neutral dark and warm light themes across the whole interface.
+* Novel reader: lines at the screen edges are no longer clipped or appear late.
+* Dashboard: reversing a pull at the top or bottom boundary responds immediately.
+* New installs use justified novel text.
+* Removed third-party online sources, extensions, tracking and telemetry.
+* Performance improvements in the reader and dashboard.

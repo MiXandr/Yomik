@@ -12,6 +12,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
@@ -26,15 +27,18 @@ import eu.kanade.presentation.category.components.ChangeCategoryDialog
 import eu.kanade.presentation.library.BatchRemoveFromShelfDialog
 import eu.kanade.presentation.library.DeleteLibraryMangaDialog
 import eu.kanade.presentation.library.DiscoveredContentDialog
+import eu.kanade.presentation.library.components.LibraryLocateUi
 import eu.kanade.presentation.manga.components.LibraryBottomActionMenu
 import eu.kanade.presentation.novel.NovelLibraryScreen
 import eu.kanade.presentation.util.Tab
 import eu.kanade.tachiyomi.data.library.HiddenSpaceTapDetector
+import eu.kanade.tachiyomi.data.library.LibraryLocate
 import eu.kanade.tachiyomi.data.library.ScanNotificationCenter
 import eu.kanade.tachiyomi.ui.category.CategoryScreen
 import eu.kanade.tachiyomi.ui.home.HomeScreen
 import eu.kanade.tachiyomi.ui.main.MainActivity
 import eu.kanade.tachiyomi.util.system.toast
+import kotlinx.coroutines.delay
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
 import uy.kohesive.injekt.Injekt
@@ -73,6 +77,37 @@ data object NovelsTab : Tab {
         val deleteResult by viewModel.deleteResult.collectAsStateWithLifecycle()
         val columnsPortrait by viewModel.columnsPortrait.collectAsStateWithLifecycle()
         val columnsLandscape by viewModel.columnsLandscape.collectAsStateWithLifecycle()
+
+        // Global search -> "locate file on shelf": reset every shelf filter, scroll to the novel
+        // and play the accent highlight. The UI-side request is cleared after the animation.
+        val locateBus = remember { Injekt.get<LibraryLocate>() }
+        var locateUi by remember { mutableStateOf<LibraryLocateUi?>(null) }
+        LaunchedEffect(Unit) {
+            locateBus.requests.collect { request ->
+                if (request == null || request.kind != LibraryLocate.Kind.NOVEL) return@collect
+                viewModel.prepareForLocate()
+                locateUi = LibraryLocateUi(id = request.id, token = request.token)
+                locateBus.consume(request)
+            }
+        }
+        LaunchedEffect(locateUi?.token) {
+            val current = locateUi ?: return@LaunchedEffect
+            delay(2600)
+            if (locateUi?.token == current.token) locateUi = null
+        }
+        // The shelf search is debounced: only report failure if the target is still missing once
+        // the refreshed (unfiltered) shelf list has landed.
+        val locateFailedMessage = stringResource(MR.strings.global_search_locate_failed)
+        LaunchedEffect(locateUi?.token, novels) {
+            val current = locateUi ?: return@LaunchedEffect
+            if (novels.none { it.id == current.id }) {
+                delay(1400)
+                if (locateUi?.token == current.token && novels.none { it.id == current.id }) {
+                    context.toast(locateFailedMessage)
+                    locateUi = null
+                }
+            }
+        }
 
         // 隐藏空间：按返回键先回到普通书架（有进必须有出）。
         BackHandler(enabled = hiddenSpaceUnlocked) {
@@ -136,6 +171,7 @@ data object NovelsTab : Tab {
                 viewModel.toggleRangeSelection(novel)
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
             },
+            locate = locateUi,
             onClickUnselectAll = viewModel::clearSelection,
             onClickSelectAll = viewModel::selectAll,
             onClickInvertSelection = viewModel::invertSelection,

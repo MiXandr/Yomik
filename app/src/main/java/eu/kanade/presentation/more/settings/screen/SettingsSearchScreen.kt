@@ -28,7 +28,6 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.NonRestartableComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -48,7 +47,6 @@ import androidx.compose.ui.unit.dp
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import eu.kanade.presentation.components.UpIcon
-import eu.kanade.presentation.more.settings.Preference
 import eu.kanade.presentation.util.Screen
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.material.Scaffold
@@ -87,6 +85,9 @@ class SettingsSearchScreen : Screen() {
         }
 
         val textFieldState = rememberTextFieldState()
+        // Same registry/index the global search uses: built from the live Preference definitions,
+        // so every row exists on a real settings screen (including the novel reader settings).
+        val entries = rememberSettingsSearchEntries()
         Scaffold(
             topBar = {
                 Column {
@@ -142,10 +143,12 @@ class SettingsSearchScreen : Screen() {
         ) { contentPadding ->
             SearchResult(
                 searchKey = textFieldState.text.toString(),
+                entries = entries,
                 listState = listState,
                 contentPadding = contentPadding,
             ) { result ->
                 SearchableSettings.highlightKey = result.highlightKey
+                SearchableSettings.highlightGroup = result.groupTitle
                 navigator.replace(result.route)
             }
         }
@@ -155,6 +158,7 @@ class SettingsSearchScreen : Screen() {
 @Composable
 private fun SearchResult(
     searchKey: String,
+    entries: List<SettingsSearchEntry>,
     modifier: Modifier = Modifier,
     listState: LazyListState = rememberLazyListState(),
     contentPadding: PaddingValues = PaddingValues(),
@@ -164,52 +168,33 @@ private fun SearchResult(
 
     val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
 
-    val index = getIndex()
-    val result by produceState<List<SearchResultItem>?>(initialValue = null, searchKey) {
-        value = index.asSequence()
-            .flatMap { settingsData ->
-                settingsData.contents.asSequence()
-                    // Only search from enabled prefs and one with valid title
-                    .filter { it.enabled && it.title.isNotBlank() }
-                    // Flatten items contained inside *enabled* PreferenceGroup
-                    .flatMap { p ->
-                        when (p) {
-                            is Preference.PreferenceGroup -> {
-                                if (p.enabled) {
-                                    p.preferenceItems.asSequence()
-                                        .filter { it.enabled && it.title.isNotBlank() }
-                                        .map { p.title to it }
-                                } else {
-                                    emptySequence()
-                                }
-                            }
-                            is Preference.PreferenceItem<*, *> -> sequenceOf(null to p)
-                        }
-                    }
-                    // Don't show info preference
-                    .filterNot { it.second is Preference.PreferenceItem.InfoPreference }
-                    // Filter by search query
-                    .filter { (_, p) ->
-                        val inTitle = p.title.contains(searchKey, true)
-                        val inSummary = p.subtitle?.contains(searchKey, true) ?: false
-                        inTitle || inSummary
-                    }
-                    // Map result data
-                    .map { (categoryTitle, p) ->
-                        SearchResultItem(
-                            route = settingsData.route,
-                            title = p.title,
-                            breadcrumbs = getLocalizedBreadcrumb(
-                                path = settingsData.title,
-                                node = categoryTitle,
-                                isLtr = isLtr,
-                            ),
-                            highlightKey = p.title,
-                        )
-                    }
-            }
-            .take(10) // Just take top 10 result for quicker result
-            .toList()
+    val result by produceState<List<SearchResultItem>?>(initialValue = null, searchKey, entries) {
+        val key = searchKey.trim()
+        value = if (key.isEmpty()) {
+            null
+        } else {
+            entries.asSequence()
+                .filter { e ->
+                    e.title.contains(key, true) ||
+                        e.subtitle?.contains(key, true) == true ||
+                        e.aliases.any { it.contains(key, true) }
+                }
+                .take(10) // Keep the quick settings-only search short.
+                .map { e ->
+                    SearchResultItem(
+                        route = e.route,
+                        title = e.title,
+                        breadcrumbs = getLocalizedBreadcrumb(
+                            path = e.screenTitle,
+                            node = e.groupTitle,
+                            isLtr = isLtr,
+                        ),
+                        highlightKey = e.highlightKey,
+                        groupTitle = e.groupTitle,
+                    )
+                }
+                .toList()
+        }
     }
 
     Crossfade(
@@ -260,17 +245,6 @@ private fun SearchResult(
     }
 }
 
-@Composable
-@NonRestartableComposable
-private fun getIndex() = settingScreens
-    .map { screen ->
-        SettingsData(
-            title = stringResource(screen.getTitleRes()),
-            route = screen,
-            contents = screen.getPreferences(),
-        )
-    }
-
 private fun getLocalizedBreadcrumb(path: String, node: String?, isLtr: Boolean): String {
     return if (node == null) {
         path
@@ -285,25 +259,10 @@ private fun getLocalizedBreadcrumb(path: String, node: String?, isLtr: Boolean):
     }
 }
 
-private val settingScreens = listOf(
-    SettingsAppearanceScreen,
-    SettingsLibraryScreen,
-    SettingsReaderScreen,
-    SettingsTrackingScreen,
-    SettingsDataScreen,
-    SettingsSecurityScreen,
-    SettingsAdvancedScreen,
-)
-
-private data class SettingsData(
-    val title: String,
-    val route: VoyagerScreen,
-    val contents: List<Preference>,
-)
-
 private data class SearchResultItem(
     val route: VoyagerScreen,
     val title: String,
     val breadcrumbs: String,
     val highlightKey: String,
+    val groupTitle: String? = null,
 )

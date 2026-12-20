@@ -29,18 +29,13 @@ class PreferenceAllowlistCoverageTest {
      * 生产代码里真实存在、但**有意**拒绝恢复的键。
      *
      * 每一个都对应一个具体风险，不是"顺手禁掉"：
-     *  - `analytics` / `crashlytics`：隐私开关，不该被别人的备份重新打开；
      *  - `storage_dir` 系列：书库根目录（F-02 的核心攻击面）；
      *  - `last_version_code` / `installation_id`：安装状态，恢复它会让迁移逻辑错乱；
-     *  - `extension_repos`：扩展仓库列表，改了等于允许安装任意扩展（代码执行）；
      *  - `use_biometric_lock` / `hide_notification_content`：安全边界。
      */
     private val knownForbiddenProductionKeys = setOf(
-        "analytics",
-        "crashlytics",
         "last_version_code",
         "installation_id",
-        "extension_repos",
         "use_biometric_lock",
         "hide_notification_content",
         "downloads_directory",
@@ -97,7 +92,6 @@ class PreferenceAllowlistCoverageTest {
         // 书架显示
         "pref_library_columns_portrait_key",
         "pref_library_columns_landscape_key",
-        "pref_library_update_interval_key",
         "display_unread_badge",
         "display_local_badge",
         "display_language_badge",
@@ -109,8 +103,6 @@ class PreferenceAllowlistCoverageTest {
         "pref_novel_columns_landscape",
         // 备份 / 更新
         "backup_interval",
-        "auto_update_metadata",
-        "pref_update_library_manga_titles",
         "auto_clear_chapter_cache",
         // 外观 / 时间
         "app_date_format",
@@ -126,21 +118,11 @@ class PreferenceAllowlistCoverageTest {
         "crop_borders_webtoon",
         "fullscreen",
         "cutout_short",
-        // 追踪
-        "anilist_score_type",
-        "mangabaka_score_type",
-        "pref_auto_update_manga_sync_key",
         // 其他
         "create_folder_per_manga",
         "skip_read",
         "skip_filtered",
         "skip_dupe",
-        "show_nsfw_source",
-        "browse_hide_in_library_items",
-        "hidden_catalogues",
-        "pinned_catalogues",
-        "incognito_extensions",
-        "doh_provider",
         "verbose_logging",
     )
 
@@ -176,9 +158,7 @@ class PreferenceAllowlistCoverageTest {
             "reader_theme", // reader_
             "display_unread_badge", // display_
             "backup_interval", // backup_
-            "auto_update_metadata", // auto_
             "webtoon_side_padding", // webtoon_
-            "anilist_score_type", // anilist_
         )
         for (key in namespaces) {
             RestorablePreferences.isRestorable(key) shouldBe true

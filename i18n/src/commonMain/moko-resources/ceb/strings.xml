@@ -6,8 +6,7 @@
     <string name="action_settings">Mga setting</string>
     <string name="action_menu">Menu</string>
     <string name="action_filter_bookmarked">Gi-bookmark</string>
-    <string name="action_filter_tracked">Gisubay</string>
-    <string name="action_filter_unread">Wala mabasa</string>
+        <string name="action_filter_unread">Wala mabasa</string>
     <string name="action_sort_alpha">Alpabetiko</string>
     <string name="action_sort_count">Hingpit nga mga entry</string>
     <string name="action_sort_total">Kinatibuk sa mga kapitulo</string>
@@ -30,13 +29,9 @@
     <string name="label_sources">Tinubdan</string>
     <string name="label_default">Default</string>
     <string name="manga">Mga entri sa basahonan</string>
-    <string name="track">Pagsubay</string>
-    <string name="label_library">Librarya</string>
+        <string name="label_library">Librarya</string>
     <string name="categories">Mga Kategoriya</string>
-    <string name="label_migration">Molalin</string>
-    <string name="label_extensions">Pagpadako</string>
-    <string name="label_extension_info">Impormasyon sa Extension</string>
-    <string name="label_recent_manga">Kasaysayan</string>
+                <string name="label_recent_manga">Kasaysayan</string>
     <string name="label_backup">Tabang ug sa Pagpasig-uli</string>
     <string name="action_filter">Pagsala</string>
     <string name="label_help">Tabang</string>
@@ -67,8 +62,7 @@
     <string name="action_retry">Sulayi pag-usab</string>
     <string name="action_resume">Ipadayon</string>
     <string name="action_show_manga">Ipakita ang pagsulod</string>
-    <string name="action_migrate">Paglalin</string>
-    <string name="action_display">Pagpakita</string>
+        <string name="action_display">Pagpakita</string>
     <string name="action_display_cover_only_grid">Cover-only grid</string>
     <string name="action_display_language_badge">Pinulongan</string>
     <string name="action_display_show_tabs">Ipakita ang mga tab sa kategorya</string>
@@ -107,8 +101,7 @@
     <string name="pref_category_appearance">Panagway</string>
     <string name="pref_category_library">Library</string>
     <string name="pref_category_reader">Magbabasa</string>
-    <string name="pref_category_tracking">Pagsubay</string>
-    <string name="pref_category_advanced">Abante</string>
+        <string name="pref_category_advanced">Abante</string>
     <string name="pref_category_theme">Tema</string>
     <string name="theme_dark">Sa</string>
     <string name="pref_app_theme">Tema sa app</string>
@@ -124,8 +117,7 @@
     <string name="lock_when_idle">I-lock kung walay trabaho</string>
     <string name="hide_notification_content">Tagoa ang sulod sa pahibalo</string>
     <string name="secure_screen">Lig-on nga screen</string>
-    <string name="pref_category_nsfw_content">NSFW (18+) Mga Tinubdan</string>
-    <string name="relative_time_today">Karon</string>
+        <string name="relative_time_today">Karon</string>
     <string name="pref_category_display">Pagpakita</string>
     <string name="pref_library_columns">Mga butang kada laray</string>
     <string name="portrait">Hulagway</string>
@@ -157,13 +149,11 @@
     <string name="theme_light">Off</string>
     <string name="pref_category_about">Mahitungod sa</string>
     <string name="lock_never">Dili gayud</string>
-    <string name="action_webview_forward">Sa unahan</string>
-    <string name="theme_system">Sunda ang sistema</string>
+        <string name="theme_system">Sunda ang sistema</string>
     <string name="theme_strawberrydaiquiri">Strawberry Daiquiri</string>
     <string name="pref_manage_notifications">Pagdumala sa mga pahibalo</string>
     <string name="pref_category_security">Seguridad</string>
-    <string name="pref_show_nsfw_source">Ipakita sa mga tinubdan ug mga lista sa mga extension</string>
-    <string name="pref_dark_theme_pure_black">Purong itom nga dark mode</string>
+        <string name="pref_dark_theme_pure_black">Purong itom nga dark mode</string>
     <string name="parental_controls_info">Dili kini makapugong sa dili opisyal o posibleng sayop nga gi-flag nga mga extension gikan sa pag-surf sa NSFW (18+) nga sulod sulod sa app.</string>
     <string name="lock_always">Kanunay</string>
     <string name="secure_screen_summary">Ang luwas nga screen nagtago sa mga sulod sa app sa dihang nagbalhin-balhin og mga app ug nag-block sa mga screenshot</string>
@@ -175,25 +165,7 @@
     <string name="update_72hour">Kada 3 ka adlaw</string>
     <string name="pref_library_update_refresh_metadata_summary">Susiha ang bag-ong hapin ug mga detalye kung mag-update sa librarya</string>
     <string name="include">Apil ang: %s</string>
-    <string name="ext_updates_pending">Naghulat ang mga update</string>
-    <string name="ext_update">Update</string>
-    <string name="ext_update_all">Update tanan</string>
-    <string name="ext_installing">Pag-instalar</string>
-    <string name="ext_installed">Gi-install</string>
-    <string name="ext_trust">Pagsalig</string>
-    <string name="ext_untrusted">Dili kasaligan</string>
-    <string name="ext_uninstall">I-uninstall</string>
-    <string name="untrusted_extension">Dili kasaligan nga extension</string>
-    <string name="obsolete_extension_message">Kini nga extension dili na magamit.</string>
-    <string name="extension_api_error">Napakyas sa pagkuha sa listahan sa mga extension</string>
-    <string name="ext_nsfw_short">18+</string>
-    <string name="ext_nsfw_warning">Ang mga tinubdan gikan niini nga extension mahimong adunay sulod nga NSFW (18+)</string>
-    <string name="ext_install_service_notif">Nag-instalar og extension…</string>
-    <string name="ext_installer_pref">Installer</string>
-    <string name="ext_installer_legacy">Kabilin</string>
-    <string name="ext_installer_shizuku_stopped">Si Shizuku wala modagan</string>
-    <string name="ext_installer_shizuku_unavailable_dialog">I-install ug sugdi ang Shizuku aron gamiton ang Shizuku isip extension installer.</string>
-    <string name="pref_fullscreen">Fullscreen</string>
+                                                                            <string name="pref_fullscreen">Fullscreen</string>
     <string name="pref_dual_page_split">Duha ka panid nga bahin</string>
     <string name="pref_dual_page_invert">Balita ang duha ka panid nga pagbahin sa pagbutang</string>
     <string name="pref_dual_page_invert_summary">Kung ang pagbutang sa doble nga panid sa panid dili motakdo sa direksyon sa pagbasa</string>
@@ -232,20 +204,10 @@
     <string name="pref_show_navigation_mode">Ipakita ang mga tap zone nga overlay</string>
     <string name="pref_show_navigation_mode_summary">Sa daklit ipakita kung giablihan ang magbabasa</string>
     <string name="pref_read_with_tapping_inverted">Balika ang mga tap zone</string>
-    <string name="ext_obsolete">Karaan na</string>
-    <string name="exclude">Dili iapil: %s</string>
-    <string name="ext_install">Pag-instalar</string>
-    <string name="ext_downloading">Nag-download</string>
-    <string name="pref_library_update_categories_details">Ang manga sa wala iapil nga mga kategorya dili ma-update bisan kung naa usab sila sa mga gilakip nga kategorya.</string>
+        <string name="exclude">Dili iapil: %s</string>
+            <string name="pref_library_update_categories_details">Ang manga sa wala iapil nga mga kategorya dili ma-update bisan kung naa usab sila sa mga gilakip nga kategorya.</string>
     <string name="none">Wala</string>
-    <string name="ext_pending">Naghulat</string>
-    <string name="ext_app_info">Impormasyon sa app</string>
-    <string name="untrusted_extension_message">Kini nga extension gipirmahan gamit ang dili kasaligan nga sertipiko ug wala gi-aktibo.
-\n
-\nAng usa ka malisyoso nga extension mahimong makabasa sa bisan unsang mga kredensyal sa pag-login nga gitipigan sa Yomik o ipatuman ang arbitraryong code.
-\n
-\nPinaagi sa pagsalig niini nga sertipiko gidawat nimo kini nga mga risgo.</string>
-    <string name="pref_cutout_short">Ipakita ang sulod sa ginunting nga lugar</string>
+                <string name="pref_cutout_short">Ipakita ang sulod sa ginunting nga lugar</string>
     <string name="pref_page_transitions">I-animate ang mga transisyon sa panid</string>
     <string name="pref_custom_brightness">Custom nga kahayag</string>
     <string name="pref_read_with_volume_keys">Mga yawe sa volume</string>
@@ -292,12 +254,8 @@
     <string name="disabled">Nabaldado</string>
     <string name="fifth_to_last">Ikalima hangtod sa kataposang pagbasa sa kapitulo</string>
     <string name="save_chapter_as_cbz">I-save ingon CBZ archive</string>
-    <string name="tracking_guide">Giya sa pagsubay</string>
-    <string name="network_not_metered">Lamang sa ummetered network</string>
-    <string name="ext_info_language">Pinulongan sa Extension</string>
-    <string name="ext_info_version">Extension nga Bersyon</string>
-    <string name="ext_info_age_rating">Rating sa Edad sa Extension</string>
-    <string name="vertical_plus_viewer">Padayon nga bertikal</string>
+        <string name="network_not_metered">Lamang sa ummetered network</string>
+                <string name="vertical_plus_viewer">Padayon nga bertikal</string>
     <string name="scale_type_original_size">Orihinal nga gidak-on</string>
     <string name="scale_type_fit_screen">Haom nga screen</string>
     <string name="scale_type_stretch">Pag-inat</string>
@@ -313,16 +271,13 @@
     <string name="color_filter_r_value">R</string>
     <string name="color_filter_g_value">G</string>
     <string name="second_to_last">Ikaduha hangtod sa kataposang pagbasa sa kapitulo</string>
-    <string name="action_track">Track</string>
-    <string name="scale_type_smart_fit">Smart angay</string>
+        <string name="scale_type_smart_fit">Smart angay</string>
     <string name="zoom_start_automatic">Awtomatiko</string>
     <string name="pref_hide_threshold">Pagkasensitibo sa pagtago sa menu sa scroll</string>
     <string name="last_read_chapter">Katapusan nga nabasa nga kapitulo</string>
     <string name="third_to_last">Ikatulo hangtod sa kataposang pagbasa sa kapitulo</string>
     <string name="fourth_to_last">Ika-upat hangtod sa kataposang pagbasa sa kapitulo</string>
-    <string name="enhanced_tracking_info">Mga serbisyo nga naghatag dugang nga mga bahin alang sa piho nga mga gigikanan. Awtomatikong gisubay ang Manga kon idugang sa imong librarya.</string>
-    <string name="tracking_info">Usa ka paagi nga pag-sync aron ma-update ang pag-uswag sa kapitulo sa mga serbisyo sa pagsubay. I-set up ang tracking para sa indibidwal nga manga entries gikan sa ilang tracking button.</string>
-    <string name="enhanced_services">Gipalambo nga mga serbisyo</string>
+            <string name="enhanced_services">Gipalambo nga mga serbisyo</string>
     <string name="pref_auto_update_manga_sync">Ang pag-uswag sa pag-update pagkahuman sa pagbasa</string>
     <string name="split_tall_images_summary">Nagpauswag sa pasundayag sa magbabasa pinaagi sa pagbahin sa taas nga na-download nga mga imahe.</string>
     <string name="services">Mga serbisyo</string>
@@ -355,8 +310,7 @@
 \nKinahanglan nimo nga i-install ang bisan unsang nawala nga mga extension ug mag-log in sa mga serbisyo sa pagsubay pagkahuman aron magamit kini.</string>
     <string name="restore_completed">Nakompleto ang pag-uli</string>
     <string name="creating_backup">Paghimo og backup</string>
-    <string name="backup_restore_missing_trackers">Ang mga tracker wala naka-log in:</string>
-    <string name="restoring_backup">Pag-uli sa backup</string>
+        <string name="restoring_backup">Pag-uli sa backup</string>
     <string name="cookies_cleared">Gilimpyohan ang mga cookies</string>
     <string name="label_data">Data</string>
     <string name="pref_clear_chapter_cache">Hawani ang cache sa kapitulo</string>
@@ -384,14 +338,10 @@
     <string name="pref_landscape_zoom">I-zoom ang hulagway sa talan-awon</string>
     <string name="battery_optimization_disabled">Ang pag-optimize sa baterya gi-disable na</string>
     <string name="battery_optimization_setting_activity_not_found">Dili maablihan ang mga setting sa device</string>
-    <string name="pref_user_agent_string">Default nga user agent string</string>
-    <string name="pref_reset_user_agent_string">I-reset ang default user agent string</string>
-    <string name="cache_deleted">Gitangtang ang cache. %1$d nga mga file ang natangtang</string>
+            <string name="cache_deleted">Gitangtang ang cache. %1$d nga mga file ang natangtang</string>
     <string name="cache_delete_error">Nahitabo ang sayup samtang nanglimpyo</string>
     <string name="clear_database_completed">Gitangtang ang mga entry</string>
-    <string name="pref_clear_webview_data">Tin-aw ang datos sa WebView</string>
-    <string name="webview_data_deleted">Ang datos sa WebView gitangtang</string>
-    <string name="pref_reset_viewer_flags">I-reset ang mga setting sa matag-serye nga magbabasa</string>
+            <string name="pref_reset_viewer_flags">I-reset ang mga setting sa matag-serye nga magbabasa</string>
     <string name="pref_reset_viewer_flags_summary">I-reset ang mode sa pagbasa ug oryentasyon sa tanan nga serye</string>
     <string name="pref_reset_viewer_flags_success">Ang tanan nga mga setting sa magbabasa gi-reset</string>
     <string name="pref_reset_viewer_flags_error">Dili ma-reset ang mga setting sa magbabasa</string>
@@ -427,7 +377,6 @@
     <string name="label_local">Lokal</string>
     <string name="pref_appearance_summary">Tema, format sa petsa ug panahon</string>
     <string name="action_not_now">Dili karon</string>
-    <string name="information_webview_required">Gikinahanlan ang WebView alang sa Yomik</string>
-    <string name="information_required_plain">*gikinahanlan</string>
+        <string name="information_required_plain">*gikinahanlan</string>
     <string name="selected">Napili</string>
 </resources>

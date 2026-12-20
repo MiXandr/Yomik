@@ -1,7 +1,6 @@
 package tachiyomi.domain.source.service
 
 import eu.kanade.tachiyomi.source.Source
-import eu.kanade.tachiyomi.source.online.HttpSource
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
 import tachiyomi.domain.source.model.StubSource
@@ -42,8 +41,6 @@ interface SourceManager {
     suspend fun getOrStubSuspend(sourceKey: Long): Source
 
     fun getAll(): List<Source>
-
-    fun getOnlineSources(): List<HttpSource>
 
     fun getStubSources(): List<StubSource>
 }

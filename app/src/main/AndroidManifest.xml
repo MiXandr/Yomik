@@ -39,57 +39,13 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
-    <!-- For managing extensions -->
-    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
-    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
-    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
-    <!--
-      A-01: package visibility for extensions.
-
-      Extensions are ordinary third-party APKs that only advertise the `tachiyomi.extension`
-      feature (and, for private extensions, are not installed at all — they are APK files in
-      `filesDir/exts`). They declare no intent filter and no content provider, and
-      `<queries>` cannot express a package-name pattern: `<package>` takes an exact name, and
-      `<intent>`/`<provider>` match on component signatures the extensions do not have.
-      See https://developer.android.com/training/package-visibility/declaring — the system
-      supports no wildcard in `<package android:name>` ("prefix*" is explicitly unsupported).
-
-      Therefore the single extension-discovery call
-      (`ExtensionLoader.loadExtensions` -> `PackageManager.getInstalledPackages`) needs
-      unrestricted package visibility, exactly as the upstream project declares it. The `<queries>`
-      block below is kept: it still covers the intents this app resolves (browser, webviews,
-      installer handoff), which `QUERY_ALL_PACKAGES` would otherwise blanket-approve.
-    -->
-    <uses-permission
-        android:name="android.permission.QUERY_ALL_PACKAGES"
-        tools:ignore="QueryAllPackagesPermission" />
-
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission
         android:name="android.permission.READ_APP_SPECIFIC_LOCALES"
         tools:ignore="ProtectedPermissions" />
 
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
-    <!--
-      P1-11: the extension installer service waits for the **system package installer's user
-      confirmation dialog**, which can stay on screen for an unbounded time. That window is
-      neither data transfer nor media processing, so `dataSync` would be a false declaration.
-      `specialUse` is the API 34+ type for exactly this: a user-initiated task the app must stay
-      alive for, which no dedicated type describes. The subtype string below is required and is
-      what the Play Console policy review reads.
-    -->
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
-
-    <!--
-      Package visibility, part 2 (see the A-01 note on QUERY_ALL_PACKAGES above).
-
-      This block covers the intents this app resolves against other apps: handing APKs to the
-      system installer and opening web views / source links. It does NOT — and cannot — cover
-      extension *discovery*: extensions have no intent filter to match, so a `<package>`-based
-      list would have to enumerate every extension name (impossible: they are third-party,
-      user-chosen and versioned per language), and a wildcard is not supported by the platform.
-      Extension discovery therefore relies on QUERY_ALL_PACKAGES.
-    -->
+    <!-- Only intent queries for user-initiated browser / mail links remain. -->
     <queries>
         <intent>
             <action android:name="android.intent.action.VIEW" />
@@ -102,14 +58,6 @@
         <intent>
             <action android:name="android.intent.action.SENDTO" />
             <data android:scheme="mailto" />
-        </intent>
-        <intent>
-            <action android:name="android.intent.action.INSTALL_PACKAGE" />
-            <data android:scheme="package" />
-        </intent>
-        <intent>
-            <action android:name="android.intent.action.UNINSTALL_PACKAGE" />
-            <data android:scheme="package" />
         </intent>
     </queries>
 
@@ -137,28 +85,6 @@
                 <action android:name="android.intent.action.MAIN" />
 
                 <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-
-            <!-- Legacy deeplink to add extension store -->
-            <intent-filter android:label="@string/action_addExtensionStore">
-                <action android:name="android.intent.action.VIEW" />
-
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-
-                <data android:scheme="tachiyomi" />
-                <data android:host="add-repo" />
-            </intent-filter>
-
-            <!-- Deeplink to add extension store -->
-            <intent-filter android:label="@string/action_addExtensionStore">
-                <action android:name="android.intent.action.VIEW" />
-
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-
-                <data android:scheme="mihon" />
-                <data android:host="extension-store" />
             </intent-filter>
 
             <!-- Open backup files -->
@@ -253,37 +179,6 @@
             android:exported="false"
             android:theme="@style/Theme.Tachiyomi" />
 
-        <activity
-            android:name=".ui.webview.WebViewActivity"
-            android:configChanges="uiMode|orientation|screenSize"
-            android:exported="false" />
-
-        <activity
-            android:name=".extension.util.ExtensionInstallActivity"
-            android:exported="false"
-            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
-
-        <activity
-            android:name=".ui.setting.track.TrackLoginActivity"
-            android:exported="true"
-            android:label="@string/track_activity_name">
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-
-                <data android:scheme="mihon" />
-
-                <data android:host="anilist-auth" />
-                <data android:host="bangumi-auth" />
-                <data android:host="mangabaka-auth" />
-                <data android:host="myanimelist-auth" />
-                <data android:host="shikimori-auth" />
-                <data android:host="hikka-auth" />
-            </intent-filter>
-        </activity>
-
         <receiver
             android:name=".data.notification.NotificationReceiver"
             android:exported="false" />
@@ -298,20 +193,6 @@
                 <action android:name="app.mihon.debug.ACTION_REPLAY_ONBOARDING" />
             </intent-filter>
         </receiver>
-
-        <service
-            android:name=".extension.util.ExtensionInstallService"
-            android:exported="false"
-            android:foregroundServiceType="specialUse">
-            <!--
-              P1-11: required subtype for `specialUse`. It is read by the Play policy review and
-              explains why no dedicated FGS type fits: the service only waits for the system
-              installer's confirmation dialog while the user completes an install they started.
-            -->
-            <property
-                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="extension_install" />
-        </service>
 
         <service
             android:name="androidx.appcompat.app.AppLocalesMetadataHolderService"
@@ -336,14 +217,6 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/provider_paths" />
         </provider>
-
-        <provider
-            android:name="rikka.shizuku.ShizukuProvider"
-            android:authorities="${applicationId}.shizuku"
-            android:enabled="true"
-            android:exported="true"
-            android:multiprocess="false"
-            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
 
         <meta-data
             android:name="android.webkit.WebView.EnableSafeBrowsing"

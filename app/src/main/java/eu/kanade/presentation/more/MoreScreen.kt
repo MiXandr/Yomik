@@ -15,29 +15,7 @@ import tachiyomi.presentation.core.components.ScrollbarLazyColumn
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.i18n.stringResource
 
-/**
- * 「更多」页入口列表。
- *
- * ## 本轮删除的三项（用户明确要求）
- *
- *  - **统计**（`label_stats` → `StatsScreen`）：整栏目移除；
- *  - **更新**（`label_recent_updates` → `UpdatesScreen`，含未读章节数角标）：整栏目移除；
- *  - **扩展 / 插件**（`label_extensions` → `ExtensionsScreen`）：整栏目移除（0.0.2 需求 6）。
- *
- * 删除的不只是这里的一行 UI，还有它的**关联逻辑**（否则会留下孤立代码）：
- *  - `MoreTab` 不再构造 `onClickExtensions`，也不再 import `ExtensionsScreen`；
- *  - 「扩展」入口消失后，章节更新仍然由书架的下拉/工具栏刷新与后台更新任务驱动，
- *    **更新能力本身没有被删除**，只是不再有一个独立的「最近更新」列表页入口。
- *
- * 保留下来的入口：分类 / 数据与储存 / 设置 / 关于。
- *
- * ## 为什么只删入口、不删 `ExtensionsScreen` 本身
- *
- * `ExtensionsScreen` 仍被 `BrowseTab` 引用，而 `BrowseTab` 已不在底部导航（底栏固定为
- * 漫画 / 仪表盘 / 小说）。本轮需求限定为「删除『更多』页面中所有与插件相关的入口、说明和
- * 展示内容」，因此**只清理「更多」页的入口**，不连带删除仍被其它模块引用的页面代码 ——
- * 删掉会直接编译失败，属于超出需求范围的破坏性改动。
- */
+/** 「更多」页入口列表：分类 / 数据与储存 / 设置 / 关于。统计、更新、扩展无入口。 */
 @Composable
 fun MoreScreen(
     onClickCategories: () -> Unit,

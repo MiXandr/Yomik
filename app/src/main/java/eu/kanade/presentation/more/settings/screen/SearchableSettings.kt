@@ -39,5 +39,10 @@ interface SearchableSettings : Screen {
         // Set before showing the destination screen and reset after
         // See BasePreferenceWidget.highlightBackground
         var highlightKey: String? = null
+
+        // Optional group title of the highlighted preference. Several screens contain two
+        // preferences with the same title in different groups (e.g. "Tap regions" for the pager
+        // and the webtoon viewer); the group disambiguates which one is scrolled to / flashed.
+        var highlightGroup: String? = null
     }
 }
