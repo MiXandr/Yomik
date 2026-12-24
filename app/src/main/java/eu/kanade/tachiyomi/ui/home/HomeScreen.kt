@@ -1,26 +1,24 @@
 package eu.kanade.tachiyomi.ui.home
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -29,12 +27,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -55,22 +52,17 @@ import eu.kanade.tachiyomi.data.library.HiddenSpaceSession
 import eu.kanade.tachiyomi.ui.dashboard.DashboardTab
 import eu.kanade.tachiyomi.ui.library.LibraryTab
 import eu.kanade.tachiyomi.ui.manga.MangaScreen
-import eu.kanade.tachiyomi.ui.more.MoreTab
 import eu.kanade.tachiyomi.ui.novels.NovelsTab
-import eu.kanade.tachiyomi.ui.novels.reader.NovelReaderScreen
-import eu.kanade.tachiyomi.ui.reader.ReaderActivity
 import eu.kanade.tachiyomi.ui.servermanga.ServerMangaTab
-import eu.kanade.tachiyomi.util.system.toast
+import eu.kanade.tachiyomi.ui.setting.SettingsScreen
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
-import soup.compose.material.motion.animation.materialFadeThroughIn
-import soup.compose.material.motion.animation.materialFadeThroughOut
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.material.FloatingNavigationBar
 import tachiyomi.presentation.core.components.material.FloatingNavigationBarDefaults
-import tachiyomi.presentation.core.components.material.FloatingNavigationBarItem
 import tachiyomi.presentation.core.components.material.LocalBottomNavContentPadding
 import tachiyomi.presentation.core.components.material.NavigationRail
 import tachiyomi.presentation.core.components.material.Scaffold
@@ -88,45 +80,24 @@ object HomeScreen : Screen() {
     private val openTabEvent = Channel<Tab>(Channel.BUFFERED)
     private val showBottomNavEvent = Channel<Boolean>()
 
-    /**
-     * 桌面快捷方式「继续阅读」的信号通道。
-     *
-     * 与 [openTabEvent] 一样是进程级 `Channel`：快捷方式从 `MainActivity` 投递，
-     * `HomeScreen` 的内容端收集。冷启动时 `MainActivity` 在 `handleIntentAction` 里发出信号，
-     * 此时 `HomeScreen` 的收集协程尚未开始 —— 这是**安全的**，因为 `Channel` 是缓冲的
-     * （`Channel.BUFFERED`），信号会留到收集端启动后再被投递，不会丢失。
-     */
-    private val continueReadingEvent = Channel<Unit>(Channel.BUFFERED)
-
-    @Suppress("ConstPropertyName")
-    private const val TAB_FADE_DURATION = 200
-
     @Suppress("ConstPropertyName")
     private const val TAB_NAVIGATOR_KEY = "HomeTabs"
 
     /**
-     * 底部导航（左 → 右，**固定三项**）：漫画 / **仪表盘** / 小说。
+     * 底部导航（左 → 右，固定三项）：漫画 → 仪表盘 → 小说（仪表盘居中）。
      *
-     * 依据用户本轮要求：「底部导航栏最终只保留三个入口，均匀分布；左侧漫画、中间仪表盘、
-     * 右侧小说；移除底部导航栏原本的服务器可见性入口」。
+     * 这个顺序同时也是 [HorizontalPager] 的页序：中间是启动默认页仪表盘；在仪表盘向左滑
+     * 进入左侧的漫画，向右滑进入右侧的小说。底栏点击、滑动手势和外部 openTab 都操作同一个
+     * PagerState。三项等宽，底栏只保留这三个入口。
      *
-     * 因此这里**不再**按偏好动态增删条目：列表恒为三项，三项各占 1/3 宽度
-     * （`NavigationBarItem` 默认 `weight(1f)`，且下方不再对仪表盘做特殊尺寸处理），
-     * 任何一项都不会因为图标更大或标题更长而占据更多空间。
-     *
-     * 「服务器漫画」不再是底栏条目。它改为**漫画页顶部的分类切换**（本地漫画 / 服务器漫画），
-     * 由 [SourcePreferences.showServerMangaInNavigation] 控制是否出现；切换时仍然是切换
-     * Voyager 的 Tab（`LibraryTab` ⇄ `ServerMangaTab`），所以两侧页面状态、滚动位置与
-     * 现有业务逻辑完全复用，没有新建数据源，也没有复制页面。
+     * 「服务器漫画」仍属于漫画槽位：它作为漫画页顶部的数据源切换存在，并通过
+     * [isSelectedSlot] 让底栏继续高亮漫画。
      */
     private val TABS: List<eu.kanade.presentation.util.Tab> = listOf(
         LibraryTab, // 左：漫画
         DashboardTab, // 中：仪表盘
         NovelsTab, // 右：小说
     )
-
-    /** 视觉中心：底栏中间项（仪表盘）。仅用于"中间"语义，不再放大图标或改字号。 */
-    private val centerTab: eu.kanade.presentation.util.Tab = DashboardTab
 
     /**
      * 底部导航的选中判定。
@@ -148,6 +119,7 @@ object HomeScreen : Screen() {
         val navigator = LocalNavigator.currentOrThrow
         // 快捷方式「继续阅读」需要用 context 启动阅读器 Activity / 显示提示。
         val context = LocalContext.current
+        val scope = rememberCoroutineScope()
 
         // 服务器可见性偏好：**不再**决定底栏条目数量（底栏恒为三项），
         // 而是决定漫画页顶部是否出现「本地漫画 / 服务器漫画」分类切换。
@@ -163,6 +135,38 @@ object HomeScreen : Screen() {
             tab = DashboardTab,
             key = TAB_NAVIGATOR_KEY,
         ) { tabNavigator ->
+            val activeTab = tabNavigator.current
+            // Server manga is a full-screen tab outside the three pager slots. It keeps its
+            // original content and state; the pager (and its swipe gesture) is suspended while
+            // it is active. The old MoreTab is gone: the reading-centre menu button now pushes
+            // the single unified SettingsScreen directly.
+            val extraTab = activeTab.takeIf { active -> tabs.none { it === active } }
+            val pagerState = rememberPagerState(
+                initialPage = tabs.indexOfFirst { isSelectedSlot(tabNavigator.current, it) }.coerceAtLeast(0),
+                pageCount = { tabs.size },
+            )
+
+            // External tab changes (sidebar/shortcut/back/openTabEvent or a link on a page) are
+            // animated by the same Pager that handles horizontal swipes.
+            LaunchedEffect(tabNavigator.current) {
+                val target = tabs.indexOfFirst { isSelectedSlot(tabNavigator.current, it) }
+                if (target >= 0 && pagerState.currentPage != target) {
+                    pagerState.animateScrollToPage(target)
+                }
+            }
+            // A user swipe or a programmatic page jump commits the Voyager Tab only when the
+            // Pager actually settles, so hidden-space locking and tab state stay consistent.
+            LaunchedEffect(pagerState) {
+                snapshotFlow { pagerState.settledPage }
+                    .distinctUntilChanged()
+                    .collect { page ->
+                        val target = tabs.getOrNull(page) ?: return@collect
+                        if (!isSelectedSlot(tabNavigator.current, target)) {
+                            tabNavigator.current = target
+                        }
+                    }
+            }
+
             // Provide usable navigator to content screen
             CompositionLocalProvider(
                 LocalNavigator provides navigator,
@@ -201,23 +205,29 @@ object HomeScreen : Screen() {
                             .padding(contentPadding)
                             .consumeWindowInsets(contentPadding),
                     ) {
-                        AnimatedContent(
-                            targetState = tabNavigator.current,
-                            transitionSpec = {
-                                materialFadeThroughIn(
-                                    initialScale = 1f,
-                                    durationMillis = TAB_FADE_DURATION,
-                                ) togetherWith
-                                    materialFadeThroughOut(durationMillis = TAB_FADE_DURATION)
-                            },
-                            label = "tabContent",
-                        ) {
-                            tabNavigator.saveableState(key = "currentTab", it) {
-                                it.Content()
+                        HorizontalPager(
+                            state = pagerState,
+                            modifier = Modifier.fillMaxSize(),
+                            key = { page -> tabs[page].key },
+                            // Keep both neighbours composed before the drag starts. Otherwise the
+                            // entering page can appear late on slower devices, which reads as a
+                            // jump even though the pager offset itself is continuous.
+                            beyondViewportPageCount = 1,
+                            userScrollEnabled = extraTab == null,
+                        ) { page ->
+                            val tab = tabs[page]
+                            tabNavigator.saveableState(key = "homeTab-${tab.key}", tab) {
+                                tab.Content()
                             }
                         }
 
-                        if (!isTabletUi()) {
+                        if (extraTab != null) {
+                            tabNavigator.saveableState(key = "homeTab-${extraTab.key}", extraTab) {
+                                extraTab.Content()
+                            }
+                        }
+
+                if (!isTabletUi()) {
                             val bottomNavVisible by produceState(initialValue = true) {
                                 showBottomNavEvent.receiveAsFlow().collectLatest { value = it }
                             }
@@ -229,12 +239,34 @@ object HomeScreen : Screen() {
                                 enter = expandVertically(expandFrom = Alignment.Top),
                                 exit = shrinkVertically(shrinkTowards = Alignment.Top),
                             ) {
-                                FloatingNavigationBar {
-                                    tabs.fastForEach { tab ->
-                                        // 三项统一渲染：图标同尺寸、各占 1/3 宽度。
-                                        NavigationBarItem(tab)
-                                    }
-                                }
+                                HomeFloatingNavigationBar(
+                                    tabs = tabs,
+                                    pagerState = pagerState,
+                                    onSelect = { index ->
+                                        val tab = tabs[index]
+                                        if (isSelectedSlot(tabNavigator.current, tab)) {
+                                            scope.launch { tab.onReselect(navigator) }
+                                        } else {
+                                            tabNavigator.current = tab
+                                        }
+                                    },
+                                    onDragPosition = { fraction ->
+                                        // Dragging the bar must not jump at the nearest-slot
+                                        // threshold. Move the real Pager by the same fractional
+                                        // offset as the finger, so the current and adjacent pages
+                                        // translate together (exactly like a content swipe).
+                                        val pageSize = pagerState.layoutInfo.pageSize
+                                        if (pageSize > 0) {
+                                            val current = pagerState.currentPage +
+                                                pagerState.currentPageOffsetFraction
+                                            val target = fraction.coerceIn(0f, (tabs.size - 1).toFloat())
+                                            pagerState.dispatchRawDelta((target - current) * pageSize)
+                                        }
+                                    },
+                                    onSettle = { index ->
+                                        scope.launch { pagerState.animateScrollToPage(index) }
+                                    },
+                                )
                             }
                         }
                     }
@@ -256,7 +288,7 @@ object HomeScreen : Screen() {
             // 用 LaunchedEffect(currentTab) 而不是在导航回调里就地调用：底部导航、返回键、
             // 外部 openTab 三条入口都会改 `currentTab`，挂在状态变化上才不会漏掉任何一条。
             val hiddenSpaceSession = remember { Injekt.get<HiddenSpaceSession>() }
-            val currentTab = tabNavigator.current
+            val currentTab = activeTab
             LaunchedEffect(currentTab) {
                 val targets = HiddenSpacePrivacyPolicy.lockTargetsForTab(
                     onNovelShelf = currentTab is NovelsTab,
@@ -280,9 +312,14 @@ object HomeScreen : Screen() {
                 }
                 launch {
                     openTabEvent.receiveAsFlow().collectLatest {
+                        if (it is Tab.More) {
+                            // Compatibility for the old "More" deep entry: there is no legacy
+                            // MoreScreen any more, so it opens the unified settings home directly.
+                            navigator.push(SettingsScreen())
+                            return@collectLatest
+                        }
                         tabNavigator.current = when (it) {
                             is Tab.Library -> LibraryTab
-                            is Tab.More -> MoreTab
                             // 桌面快捷方式「漫画书架 / 小说书架」：只切换底栏 Tab，
                             // 不压任何详情页/阅读器（与 onOpenLocalComics / onOpenNovels 同一落点）。
                             Tab.ComicShelf -> LibraryTab
@@ -294,90 +331,6 @@ object HomeScreen : Screen() {
                         }
                     }
                 }
-                launch {
-                    continueReadingEvent.receiveAsFlow().collectLatest {
-                        // 解析与跳转都在 IO/主线程交界处完成，失败只提示不崩溃。
-                        resolveAndOpenContinueReading(context, navigator, tabNavigator)
-                    }
-                }
-            }
-        }
-    }
-
-    /**
-     * 桌面快捷方式「继续阅读」的实际实现。
-     *
-     * ## 为什么复用仪表盘的同一套逻辑
-     *
-     * 需求要求"尽可能复用现有的阅读历史、阅读进度和继续阅读逻辑，不要额外创建一套独立的
-     * 阅读记录机制"。仪表盘的「继续阅读」区块已经把这套口径定死了：
-     *
-     *  - 漫画：`HistoryRepository.getHistory("")` 只返回**每本漫画最近一次**的章节行（按
-     *    `readAt` 倒序），再经 `ContinueComicsSourceFilter.localOnly` 剔除服务器漫画、
-     *    经 `GetHiddenSpaceIds` 剔除隐藏空间。打开时走
-     *    `DashboardViewModel.resolveComicOpen`（本地漫画先过
-     *    `LocalComicOpenGuard` 的文件新鲜度守卫）。
-     *  - 小说：`NovelLibraryStore.novels` 里 `lastReadAt != null` 的按时间倒序取第一本，
-     *    用 `NovelReaderScreen` 打开 —— 阅读器自己会恢复到 `currentChapterPath` +
-     *    `currentChapterPosition`。
-     *
-     * 因此这里**不新建任何记录**，只是把同一批数据源再取一次，取"最新的一条"。
-     *
-     * ## 漫画与小说混在一起时怎么选
-     *
-     * 需求是"上一次阅读的内容"，所以两类必须比较**同一个时间轴**：漫画用历史行的
-     * `readAt`，小说用 `lastReadAt`，取两者中更晚的那个。这与仪表盘「继续阅读」混排排序
-     * 的口径完全一致（见 `ContinueReadingSection` 的 `sortKey`）。
-     *
-     * ## 没有可恢复记录时
-     *
-     * 三条分支都兜住：查询异常 → 记日志；确实没有记录 → 提示一次并回到仪表盘。
-     * 绝不会崩溃或卡在空白页（各数据源都包在 `runCatching` 里）。
-     */
-    private suspend fun resolveAndOpenContinueReading(
-        context: android.content.Context,
-        navigator: Navigator,
-        tabNavigator: cafe.adriel.voyager.navigator.tab.TabNavigator,
-    ) {
-        // 解析全程在 IO 上跑：要读数据库、可能要碰文件系统（本地漫画守卫）。
-        val target = ContinueReadingResolver(
-            historyRepository = Injekt.get(),
-            novelLibraryStore = Injekt.get(),
-            getHiddenSpaceIds = Injekt.get(),
-        ).resolve()
-
-        when (target) {
-            is ContinueReadingTarget.Comic -> {
-                // 先切到漫画书架：这样从阅读器返回时落在书架上，而不是仪表盘。
-                tabNavigator.current = LibraryTab
-                // 与仪表盘的「继续阅读·漫画」同一套打开逻辑：本地漫画先过
-                // LocalComicOpenGuard 的文件新鲜度守卫，文件被删/改名时退回详情页而不是报错。
-                when (
-                    val resolved = ContinueReadingComicOpener.resolve(
-                        mangaId = target.mangaId,
-                        chapterId = target.chapterId,
-                    )
-                ) {
-                    is ContinueReadingComicOpener.Result.Read -> context.startActivity(
-                        ReaderActivity.newIntent(context, resolved.mangaId, resolved.chapterId),
-                    )
-                    is ContinueReadingComicOpener.Result.OpenDetail ->
-                        navigator.push(MangaScreen(resolved.mangaId))
-                    ContinueReadingComicOpener.Result.Unavailable -> {
-                        tabNavigator.current = DashboardTab
-                        context.toast(MR.strings.shortcut_continue_reading_empty)
-                    }
-                }
-            }
-            is ContinueReadingTarget.Novel -> {
-                tabNavigator.current = NovelsTab
-                // 阅读器自己恢复 currentChapterPath + position，不从头开始。
-                navigator.push(NovelReaderScreen(target.novelId))
-            }
-            ContinueReadingTarget.None -> {
-                // 没有可恢复的记录：给一句明确提示，并回到仪表盘（不做无声无息的空操作）。
-                tabNavigator.current = DashboardTab
-                context.toast(MR.strings.shortcut_continue_reading_empty)
             }
         }
     }
@@ -406,31 +359,33 @@ object HomeScreen : Screen() {
      * compensated：图标内部的 animated-vector 仍然照常接收 `isSelected`，两者叠加不冲突。
      */
     @Composable
-    private fun RowScope.NavigationBarItem(tab: eu.kanade.presentation.util.Tab) {
-        val tabNavigator = LocalTabNavigator.current
-        val navigator = LocalNavigator.currentOrThrow
-        val scope = rememberCoroutineScope()
-        // 「漫画」槽位把 ServerMangaTab 也算作选中（它已不在底栏，见 [isSelectedSlot]）。
-        val selected = isSelectedSlot(tabNavigator.current, tab)
-
-        FloatingNavigationBarItem(
-            selected = selected,
-            onClick = {
-                if (!selected) {
-                    tabNavigator.current = tab
-                } else {
-                    scope.launch { tab.onReselect(navigator) }
-                }
-            },
-            icon = {
-                // 颜色由 FloatingNavigationBarItem 通过 LocalContentColor 下发，
-                // 这里保持与 ServerMangaTab / LibraryTab 同一套着色逻辑。
-                NavigationIconItem(
-                    tab = tab,
-                    iconSize = FloatingNavigationBarDefaults.IconSize,
-                )
-            },
-        )
+    private fun HomeFloatingNavigationBar(
+        tabs: List<eu.kanade.presentation.util.Tab>,
+        pagerState: PagerState,
+        onSelect: (Int) -> Unit,
+        onDragPosition: (Float) -> Unit,
+        onSettle: (Int) -> Unit,
+    ) {
+        // Fractional page position keeps the moving slab glued to both a content swipe and a
+        // bar drag; no independent position animation can drift out of sync with the Pager.
+        val selectedPosition = (pagerState.currentPage + pagerState.currentPageOffsetFraction)
+            .coerceIn(0f, (tabs.size - 1).toFloat())
+        val selectedTint = MaterialTheme.colorScheme.onSurface
+        val idleTint = MaterialTheme.colorScheme.onSurfaceVariant
+        FloatingNavigationBar(
+            itemCount = tabs.size,
+            selectedIndex = pagerState.currentPage,
+            selectedPosition = selectedPosition,
+            onSelect = onSelect,
+            onDragPosition = onDragPosition,
+            onSettle = onSettle,
+        ) { index, selected ->
+            NavigationIconItem(
+                tab = tabs[index],
+                iconSize = FloatingNavigationBarDefaults.IconSize,
+                tint = if (selected) selectedTint else idleTint,
+            )
+        }
     }
 
     /**
@@ -505,17 +460,6 @@ object HomeScreen : Screen() {
      */
     fun openTabNow(tab: Tab) {
         openTabEvent.trySend(tab)
-    }
-
-    /**
-     * 桌面快捷方式「继续阅读」：请求恢复上一次阅读。
-     *
-     * 真正的解析放在 [Content] 的收集端做（那里能拿到 `Navigator` 和 `Context`，也能起协程），
-     * 这里只发一个信号。用 `Channel` 而不是 `StateFlow`：同一个快捷方式连续点两次必须
-     * 各触发一次，而不是被去重掉。
-     */
-    suspend fun openContinueReading() {
-        continueReadingEvent.send(Unit)
     }
 
     suspend fun showBottomNav(show: Boolean) {

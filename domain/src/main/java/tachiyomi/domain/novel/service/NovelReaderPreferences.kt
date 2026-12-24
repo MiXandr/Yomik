@@ -28,6 +28,28 @@ enum class NovelTextAlign {
     CENTER,
 }
 
+/** Optional decoration drawn under body glyphs; it never edits or annotates the source text. */
+enum class NovelUnderlineStyle {
+    NONE,
+    SINGLE,
+    DOUBLE,
+    DASHED,
+    WAVY,
+}
+
+/**
+ * Explicit, mutually exclusive display script for novel text.
+ *
+ * ORIGINAL is the default and never changes the text. SIMPLIFIED always converts to simplified
+ * and TRADITIONAL always converts to traditional, regardless of the source script. This is a
+ * display-only choice: the chapter cache and the book file keep their original text.
+ */
+enum class NovelConversionMode {
+    ORIGINAL,
+    SIMPLIFIED,
+    TRADITIONAL,
+}
+
 class NovelReaderPreferences(
     private val preferenceStore: PreferenceStore,
 ) {
@@ -127,15 +149,6 @@ class NovelReaderPreferences(
     val tapPageTurn: Preference<Boolean> = preferenceStore.getBoolean("pref_novel_tap_page_turn", true)
 
     /**
-     * 正文背景纹理（细密织物颗粒）。
-     *
-     * 只在深色主题（背景相对亮度 < 0.2）下生效：纹理是一张 256x256 无缝平铺的 #232323 细密织纹，
-     * 通过 ColorMatrix 平移到当前主题背景色上，只调制背景亮度、绝不影响文字颜色与对比度。
-     * 白底 / 护眼（米黄）等浅色主题自动不生效，避免把纸面弄脏。
-     */
-    val backgroundTexture: Preference<Boolean> = preferenceStore.getBoolean("pref_novel_background_texture", true)
-
-    /**
      * 「滑动自动隐藏工具栏」（0.0.2 需求 7 的补充开关）。
      *
      * - **默认开启**：与需求一致 —— 呼出工具栏后继续上下滑动达到设定距离（48dp）即自动收起，
@@ -150,6 +163,30 @@ class NovelReaderPreferences(
     val toolbarSwipeAutoHide: Preference<Boolean> = preferenceStore.getBoolean(
         "pref_novel_toolbar_swipe_auto_hide",
         true,
+    )
+
+    /** Decoration-only underline under body text. Defaults to off; source files stay untouched. */
+    val underlineStyle: Preference<NovelUnderlineStyle> = preferenceStore.getEnum(
+        "pref_novel_underline_style",
+        NovelUnderlineStyle.NONE,
+    )
+
+    /**
+     * Display-only script choice: 原文 / 简体 / 繁体 (mutually exclusive, default 原文).
+     *
+     * New key so an old boolean value cannot be misread as an enum and so upgrading users get
+     * the requested ORIGINAL default. The retired `pref_novel_chinese_conversion` boolean is
+     * left untouched in storage (no user data is rewritten).
+     */
+    val conversionMode: Preference<NovelConversionMode> = preferenceStore.getEnum(
+        "pref_novel_conversion_mode",
+        NovelConversionMode.ORIGINAL,
+    )
+
+    /** Display-only pinyin above Han characters. Defaults to off. */
+    val pinyinAnnotation: Preference<Boolean> = preferenceStore.getBoolean(
+        "pref_novel_pinyin_annotation",
+        false,
     )
 
     /** 自动翻页（定时翻到下一页；到章尾自动下一章）。 */

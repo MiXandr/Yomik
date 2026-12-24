@@ -13,6 +13,7 @@ import cafe.adriel.voyager.navigator.tab.LocalTabNavigator
 import cafe.adriel.voyager.navigator.tab.TabOptions
 import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.presentation.util.Tab
+import eu.kanade.presentation.theme.ReadingCenterTheme
 import eu.kanade.tachiyomi.ui.library.ComicLibraryPage
 import eu.kanade.tachiyomi.ui.library.LibraryTab
 import eu.kanade.tachiyomi.ui.main.MainActivity
@@ -76,7 +77,10 @@ data object ServerMangaTab : Tab {
 
         // 与 LibraryTab 同一个页面框架、同一份代码，只是首帧预置为服务器数据源。
         // 顶部结构、工具栏、切换栏、底栏全部由它提供，本 Tab 不再内嵌任何 Scaffold/TopAppBar。
-        ComicLibraryPage(initialServerSource = true)
+        // 与本地漫画/小说/仪表盘同一个页面底色主题包装（同一个 ComicLibraryPage 框架）。
+        ReadingCenterTheme {
+            ComicLibraryPage(initialServerSource = true)
+        }
 
         LaunchedEffect(Unit) {
             (context as? MainActivity)?.ready = true

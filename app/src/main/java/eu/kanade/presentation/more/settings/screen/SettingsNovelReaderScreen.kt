@@ -7,9 +7,11 @@ import androidx.compose.runtime.remember
 import eu.kanade.presentation.more.settings.Preference
 import eu.kanade.tachiyomi.ui.novels.reader.NovelAutoPage
 import eu.kanade.tachiyomi.ui.novels.reader.NovelAutoScroll
+import eu.kanade.tachiyomi.ui.novels.reader.labelRes
 import tachiyomi.domain.novel.service.NovelReaderPreferences
 import tachiyomi.domain.novel.service.NovelReaderTheme
 import tachiyomi.domain.novel.service.NovelTextAlign
+import tachiyomi.domain.novel.service.NovelUnderlineStyle
 import tachiyomi.domain.novel.service.NovelTypography
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
@@ -35,6 +37,7 @@ object SettingsNovelReaderScreen : SearchableSettings {
         return listOf(
             getDisplayGroup(novelReaderPref),
             getTypographyGroup(novelReaderPref),
+            getReadingAidsGroup(novelReaderPref),
             getAutomationGroup(novelReaderPref),
         )
     }
@@ -52,7 +55,6 @@ object SettingsNovelReaderScreen : SearchableSettings {
                 Preference.PreferenceItem.SwitchPreference(
                     preference = preferences.tapPageTurn,
                     title = stringResource(MR.strings.novel_tap_page_turn),
-                    subtitle = stringResource(MR.strings.novel_tap_page_turn_summary),
                 ),
                 Preference.PreferenceItem.SwitchPreference(
                     preference = preferences.keepScreenOn,
@@ -177,6 +179,24 @@ object SettingsNovelReaderScreen : SearchableSettings {
                     valueString = NovelAutoScroll.levelLabel(autoScrollSpeed),
                     enabled = autoScroll,
                     onValueChanged = { preferences.autoScrollSpeed.set(it) },
+                ),
+            ),
+        )
+    }
+
+    @Composable
+    private fun getReadingAidsGroup(preferences: NovelReaderPreferences): Preference.PreferenceGroup {
+        return Preference.PreferenceGroup(
+            title = stringResource(MR.strings.pref_category_novel_reading_aids),
+            preferenceItems = listOf(
+                Preference.PreferenceItem.ListPreference(
+                    preference = preferences.underlineStyle,
+                    entries = NovelUnderlineStyle.entries.associateWith { stringResource(it.labelRes()) },
+                    title = stringResource(MR.strings.novel_underline_style),
+                ),
+                Preference.PreferenceItem.SwitchPreference(
+                    preference = preferences.pinyinAnnotation,
+                    title = stringResource(MR.strings.novel_pinyin_annotation),
                 ),
             ),
         )

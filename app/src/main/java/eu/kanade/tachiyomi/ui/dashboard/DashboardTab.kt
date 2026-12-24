@@ -22,11 +22,11 @@ import eu.kanade.presentation.util.Tab
 import eu.kanade.tachiyomi.ui.library.LibraryTab
 import eu.kanade.tachiyomi.ui.main.MainActivity
 import eu.kanade.tachiyomi.ui.manga.MangaScreen
-import eu.kanade.tachiyomi.ui.more.MoreTab
 import eu.kanade.tachiyomi.ui.novels.NovelsTab
 import eu.kanade.tachiyomi.ui.novels.reader.NovelReaderScreen
 import eu.kanade.tachiyomi.ui.reader.ReaderActivity
 import eu.kanade.tachiyomi.ui.search.GlobalSearchScreen
+import eu.kanade.tachiyomi.ui.setting.SettingsScreen
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
@@ -75,11 +75,9 @@ data object DashboardTab : Tab {
             // 书库卡片跳转复用既有 Tab：只切换底栏选中项，不额外压栈（返回栈里不出现重复页面）。
             onOpenLocalComics = { tabNavigator.current = LibraryTab },
             onOpenNovels = { tabNavigator.current = NovelsTab },
-            // 「更多」不再占底栏槽位（底栏固定 漫画/仪表盘/小说 三项），
-            // 但「更多」页（分类/数据与储存/扩展/设置/关于）仍必须可达，
-            // 因此按用户要求把它挂到仪表盘右上角的图标按钮上。
-            // 这里切换的是同一个 Voyager Tab，页面状态与返回栈行为不变。
-            onOpenMore = { tabNavigator.current = MoreTab },
+            // 设置入口直接进入唯一的新版设置主页；旧 MoreScreen 一级目录已移除，
+            // 不再需要“点设置 → 再点设置”才能看到设置卡片。
+            onOpenMore = { navigator.push(SettingsScreen()) },
             onOpenSearch = { navigator.push(GlobalSearchScreen()) },
             onResumeNovel = { novelId -> navigator.push(NovelReaderScreen(novelId)) },
             onResumeComic = { mangaId, chapterId ->

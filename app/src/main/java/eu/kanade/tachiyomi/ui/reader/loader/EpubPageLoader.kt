@@ -29,7 +29,8 @@ internal class EpubPageLoader(private val reader: EpubReader) : PageLoader() {
     }
 
     override suspend fun loadPage(page: ReaderPage) {
-        check(!isRecycled)
+        // A page holder coroutine may still reach the old loader after recycle; drop the load.
+        if (isRecycled) return
     }
 
     /**

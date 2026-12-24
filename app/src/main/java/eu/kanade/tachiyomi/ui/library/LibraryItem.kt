@@ -15,6 +15,5 @@ data class LibraryItem(
     data class Badges(
         val unreadCount: Long,
         val isLocal: Boolean,
-        val sourceLanguage: String,
     )
 }

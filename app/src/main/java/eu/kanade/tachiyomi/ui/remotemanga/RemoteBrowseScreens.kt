@@ -88,6 +88,7 @@ import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.VerticalGridFastScroller
 import tachiyomi.presentation.core.components.material.AppControlDefaults
 import tachiyomi.presentation.core.components.material.PullRefresh
+import tachiyomi.presentation.core.components.material.rememberRefreshIndicator
 import tachiyomi.presentation.core.components.material.padding
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
@@ -545,10 +546,14 @@ fun RemoteBrowseContent(
     // 又不能让用户失去刷新入口）。独立页 [RemoteBrowseScreen] 自带顶栏刷新按钮，
     // 这里 `enabled = false` → 手势不拦截，与旧实现（纯 Box）行为完全一致。
     // 两条入口驱动的是**同一个** triggerSync()（打断退避 + single-flight 均由那条循环保证）。
-    PullRefresh(
-        refreshing = syncing && libraries.isNotEmpty(),
-        enabled = syncHandle == null,
+    val refreshIndicator = rememberRefreshIndicator(
+        externalRefreshing = syncing && libraries.isNotEmpty(),
         onRefresh = { triggerSync() },
+    )
+    PullRefresh(
+        refreshing = refreshIndicator.refreshing,
+        enabled = syncHandle == null,
+        onRefresh = refreshIndicator.onRefresh,
         indicatorPadding = PaddingValues(top = contentPadding.calculateTopPadding()),
     ) {
         Box(Modifier.padding(contentPadding).fillMaxSize()) {
@@ -1204,10 +1209,14 @@ class RemoteFolderScreen(
         ) { contentPadding ->
             // 下拉刷新与本地漫画/章节页共用同一个 PullRefresh 组件：指示器跟随真实同步
             // （syncing）完成复位；内容已加载时下拉显示转圈，初始加载仍用居中转圈。
-            PullRefresh(
-                refreshing = syncing && (folders.isNotEmpty() || comics.isNotEmpty()),
-                enabled = true,
+            val refreshIndicator = rememberRefreshIndicator(
+                externalRefreshing = syncing && (folders.isNotEmpty() || comics.isNotEmpty()),
                 onRefresh = { triggerSync() },
+            )
+            PullRefresh(
+                refreshing = refreshIndicator.refreshing,
+                enabled = true,
+                onRefresh = refreshIndicator.onRefresh,
                 indicatorPadding = PaddingValues(top = contentPadding.calculateTopPadding()),
             ) {
                 Box(Modifier.padding(contentPadding).fillMaxSize()) {
@@ -1511,19 +1520,8 @@ class RemoteFolderScreen(
                         )
                     }
                 }
-                // 长按删除提示角标（不破坏布局的轻量指示）。
-                Surface(
-                    modifier = Modifier.padding(4.dp).align(Alignment.TopStart),
-                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f),
-                    shape = MaterialTheme.shapes.small,
-                ) {
-                    Icon(
-                        Icons.Outlined.Delete,
-                        contentDescription = stringRes(MR.strings.action_delete),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(4.dp).size(14.dp),
-                    )
-                }
+                // 正常浏览时不显示任何删除角标/覆盖框；删除仍通过长按 + 确认对话框触达。
+                // 服务器上的漫画左上角保持封面原貌，"可删除"不再靠常驻图标提示。
             }
             Text(
                 text = comic.fileName,

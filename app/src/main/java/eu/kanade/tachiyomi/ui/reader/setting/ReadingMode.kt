@@ -18,7 +18,6 @@ enum class ReadingMode(
     val direction: Direction? = null,
     val type: ViewerType? = null,
 ) {
-    DEFAULT(MR.strings.label_default, R.drawable.ic_reader_default_24dp, 0x00000000),
     LEFT_TO_RIGHT(
         MR.strings.left_to_right_viewer,
         R.drawable.ic_reader_ltr_24dp,
@@ -47,19 +46,22 @@ enum class ReadingMode(
         Direction.Vertical,
         ViewerType.Webtoon,
     ),
-    CONTINUOUS_VERTICAL(
-        MR.strings.vertical_plus_viewer,
-        R.drawable.ic_reader_continuous_vertical_24dp,
-        0x00000005,
-        Direction.Vertical,
-        ViewerType.Webtoon,
-    ),
     ;
 
     companion object {
         const val MASK = 0x00000007
 
-        fun fromPreference(preference: Int?): ReadingMode = entries.find { it.flagValue == preference } ?: DEFAULT
+        /**
+         * 解析数据库/偏好里的旧值：
+         *  - 0（旧「默认」）与 5（已删除的「条漫（页间有空隙）」）都归到唯一保留的条漫模式；
+         *  - null / 非法值同样回退到条漫（应用默认阅读模式已由用户要求改为条漫）。
+         */
+        fun fromPreference(preference: Int?): ReadingMode = when (preference) {
+            LEFT_TO_RIGHT.flagValue -> LEFT_TO_RIGHT
+            RIGHT_TO_LEFT.flagValue -> RIGHT_TO_LEFT
+            VERTICAL.flagValue -> VERTICAL
+            else -> WEBTOON
+        }
 
         fun isPagerType(preference: Int): Boolean {
             val mode = fromPreference(preference)
@@ -72,8 +74,6 @@ enum class ReadingMode(
                 RIGHT_TO_LEFT -> R2LPagerViewer(activity)
                 VERTICAL -> VerticalPagerViewer(activity)
                 WEBTOON -> WebtoonViewer(activity)
-                CONTINUOUS_VERTICAL -> WebtoonViewer(activity, isContinuous = false)
-                DEFAULT -> throw IllegalStateException("Preference value must be resolved: $preference")
             }
         }
     }

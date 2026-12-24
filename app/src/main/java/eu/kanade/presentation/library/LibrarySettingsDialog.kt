@@ -17,10 +17,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.components.TabbedDialog
 import eu.kanade.presentation.components.TabbedDialogPaddings
 import eu.kanade.tachiyomi.ui.library.LibrarySettingsViewModel
-import eu.kanade.tachiyomi.util.system.isReleaseBuildType
 import tachiyomi.core.common.preference.TriState
 import tachiyomi.domain.category.model.Category
 import tachiyomi.domain.library.model.LibraryDisplayMode
@@ -44,6 +44,8 @@ fun LibrarySettingsDialog(
     onDismissRequest: () -> Unit,
     viewModel: LibrarySettingsViewModel,
     category: Category?,
+    /** 当前本地漫画书库的章节总数（仅展示信息，不参与筛选/排序）。 */
+    totalChapters: Int = 0,
 ) {
     TabbedDialog(
         onDismissRequest = onDismissRequest,
@@ -61,6 +63,7 @@ fun LibrarySettingsDialog(
             when (page) {
                 0 -> FilterPage(
                     viewModel = viewModel,
+                    totalChapters = totalChapters,
                 )
                 1 -> SortPage(
                     category = category,
@@ -77,8 +80,14 @@ fun LibrarySettingsDialog(
 @Composable
 private fun ColumnScope.FilterPage(
     viewModel: LibrarySettingsViewModel,
+    totalChapters: Int,
 ) {
-    val autoUpdateMangaRestrictions by viewModel.libraryPreferences.autoUpdateMangaRestrictions.collectAsState()
+    // 0.0.4-5：漫画书库信息补上「总共章节」，与仪表盘「我的漫画书库」的口径一致。
+    Text(
+        text = stringResource(MR.strings.library_total_chapters, totalChapters),
+        style = MaterialTheme.typography.titleSmall,
+        modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+    )
     val filterUnread by viewModel.libraryPreferences.filterUnread.collectAsState()
     TriStateItem(
         label = stringResource(MR.strings.action_filter_unread),
@@ -91,27 +100,6 @@ private fun ColumnScope.FilterPage(
         state = filterStarted,
         onClick = { viewModel.toggleFilter(LibraryPreferences::filterStarted) },
     )
-    val filterBookmarked by viewModel.libraryPreferences.filterBookmarked.collectAsState()
-    TriStateItem(
-        label = stringResource(MR.strings.action_filter_bookmarked),
-        state = filterBookmarked,
-        onClick = { viewModel.toggleFilter(LibraryPreferences::filterBookmarked) },
-    )
-    val filterCompleted by viewModel.libraryPreferences.filterCompleted.collectAsState()
-    TriStateItem(
-        label = stringResource(MR.strings.completed),
-        state = filterCompleted,
-        onClick = { viewModel.toggleFilter(LibraryPreferences::filterCompleted) },
-    )
-    // TODO: re-enable when custom intervals are ready for stable
-    if ((!isReleaseBuildType) && LibraryPreferences.MANGA_OUTSIDE_RELEASE_PERIOD in autoUpdateMangaRestrictions) {
-        val filterIntervalCustom by viewModel.libraryPreferences.filterIntervalCustom.collectAsState()
-        TriStateItem(
-            label = stringResource(MR.strings.action_filter_interval_custom),
-            state = filterIntervalCustom,
-            onClick = { viewModel.toggleFilter(LibraryPreferences::filterIntervalCustom) },
-        )
-    }
 }
 
 @Composable
@@ -127,11 +115,7 @@ private fun ColumnScope.SortPage(
             MR.strings.action_sort_alpha to LibrarySort.Type.Alphabetical,
             MR.strings.action_sort_total to LibrarySort.Type.TotalChapters,
             MR.strings.action_sort_last_read to LibrarySort.Type.LastRead,
-            MR.strings.action_sort_last_manga_update to LibrarySort.Type.LastUpdate,
             MR.strings.action_sort_unread_count to LibrarySort.Type.UnreadCount,
-            MR.strings.action_sort_latest_chapter to LibrarySort.Type.LatestChapter,
-            MR.strings.action_sort_chapter_fetch_date to LibrarySort.Type.ChapterFetchDate,
-            MR.strings.action_sort_date_added to LibrarySort.Type.DateAdded,
             MR.strings.action_sort_random to LibrarySort.Type.Random,
         )
     }
@@ -219,31 +203,4 @@ private fun ColumnScope.DisplayPage(
         )
     }
 
-    HeadingItem(MR.strings.overlay_header)
-    CheckboxItem(
-        label = stringResource(MR.strings.action_display_unread_badge),
-        pref = viewModel.libraryPreferences.unreadBadge,
-    )
-    CheckboxItem(
-        label = stringResource(MR.strings.action_display_local_badge),
-        pref = viewModel.libraryPreferences.localBadge,
-    )
-    CheckboxItem(
-        label = stringResource(MR.strings.action_display_language_badge),
-        pref = viewModel.libraryPreferences.languageBadge,
-    )
-    CheckboxItem(
-        label = stringResource(MR.strings.action_display_show_continue_reading_button),
-        pref = viewModel.libraryPreferences.showContinueReadingButton,
-    )
-
-    HeadingItem(MR.strings.tabs_header)
-    CheckboxItem(
-        label = stringResource(MR.strings.action_display_show_tabs),
-        pref = viewModel.libraryPreferences.categoryTabs,
-    )
-    CheckboxItem(
-        label = stringResource(MR.strings.action_display_show_number_of_items),
-        pref = viewModel.libraryPreferences.categoryNumberOfItems,
-    )
 }

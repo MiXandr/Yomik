@@ -68,26 +68,28 @@ class RemoteTransportSecurityTest {
     }
 
     @Test
-    fun `a missing token still blocks every destructive operation`() {
-        // The opt-in must never substitute for a credential.
+    fun `an anonymous server delete sends no credential and is decided by the server`() {
+        // 没有配置令牌就没有可泄露的密钥：请求匿名发出，由服务器按其访问控制决定。
+        // 启用认证的服务器仍会返回 401/403 → Unauthorized，权限没有放开。
         listOf(true, false).forEach { secure ->
             listOf(true, false).forEach { acknowledged ->
                 RemoteAuthorizationGuard.canPerformDestructiveOperation(
                     credential = RemoteCredential.NONE,
                     secureTransport = secure,
                     allowInsecureTransport = acknowledged,
-                ) shouldBe false
+                ) shouldBe true
             }
         }
     }
 
     @Test
-    fun `a blank token is not a credential`() {
+    fun `a blank token is not sent as a credential but does not block anonymous access`() {
+        RemoteAuthorizationGuard.carriesCredential(RemoteCredential(token = "   ")) shouldBe false
         RemoteAuthorizationGuard.canPerformDestructiveOperation(
             credential = RemoteCredential(token = "   "),
             secureTransport = true,
             allowInsecureTransport = true,
-        ) shouldBe false
+        ) shouldBe true
     }
 
     // --- reads stay compatible ------------------------------------------------------------

@@ -56,11 +56,6 @@ class LibraryPreferences(
 
     val autoUpdateMetadata: Preference<Boolean> = preferenceStore.getBoolean("auto_update_metadata", false)
 
-    val showContinueReadingButton: Preference<Boolean> = preferenceStore.getBoolean(
-        "display_continue_reading_button",
-        false,
-    )
-
     val markDuplicateReadChapterAsRead: Preference<Set<String>> = preferenceStore.getStringSet(
         "mark_duplicate_read_chapter_read",
         emptySet(),
@@ -75,30 +70,9 @@ class LibraryPreferences(
         TriState.DISABLED,
     )
 
-    val filterBookmarked: Preference<TriState> = preferenceStore.getEnum(
-        "pref_filter_library_bookmarked_v2",
-        TriState.DISABLED,
-    )
-
-    val filterCompleted: Preference<TriState> = preferenceStore.getEnum(
-        "pref_filter_library_completed_v2",
-        TriState.DISABLED,
-    )
-
-    val filterIntervalCustom: Preference<TriState> = preferenceStore.getEnum(
-        "pref_filter_library_interval_custom",
-        TriState.DISABLED,
-    )
-
     // endregion
 
     // region Badges
-
-    val unreadBadge: Preference<Boolean> = preferenceStore.getBoolean("display_unread_badge", true)
-
-    val localBadge: Preference<Boolean> = preferenceStore.getBoolean("display_local_badge", true)
-
-    val languageBadge: Preference<Boolean> = preferenceStore.getBoolean("display_language_badge", false)
 
     val newShowUpdatesCount: Preference<Boolean> = preferenceStore.getBoolean("library_show_updates_count", true)
     val newUpdatesCount: Preference<Int> = preferenceStore.getInt(
@@ -113,10 +87,6 @@ class LibraryPreferences(
     val defaultCategory: Preference<Int> = preferenceStore.getInt(DEFAULT_CATEGORY_PREF_KEY, -1)
 
     val lastUsedCategory: Preference<Int> = preferenceStore.getInt(Preference.appStateKey("last_used_category"), 0)
-
-    val categoryTabs: Preference<Boolean> = preferenceStore.getBoolean("display_category_tabs", true)
-
-    val categoryNumberOfItems: Preference<Boolean> = preferenceStore.getBoolean("display_number_of_items", false)
 
     val categorizedDisplaySettings: Preference<Boolean> = preferenceStore.getBoolean("categorized_display", false)
 

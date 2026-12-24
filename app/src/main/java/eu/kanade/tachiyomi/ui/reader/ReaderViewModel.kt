@@ -750,16 +750,14 @@ class ReaderViewModel @JvmOverloads constructor(
     }
 
     /**
-     * Returns the viewer position used by this manga or the default one.
+     * 当前生效的阅读模式（解析后的 flag 值）。
+     *
+     * 旧数据中的 0（原「默认」）与 5（已删除的「条漫（页间有空隙）」）由
+     * [ReadingMode.fromPreference] 统一归到条漫；未设置时跟随全局默认（新默认同样是条漫）。
      */
-    fun getMangaReadingMode(resolveDefault: Boolean = true): Int {
-        val default = readerPreferences.defaultReadingMode.get()
-        val readingMode = ReadingMode.fromPreference(manga?.readingMode?.toInt())
-        return when {
-            resolveDefault && readingMode == ReadingMode.DEFAULT -> default
-            else -> manga?.readingMode?.toInt() ?: default
-        }
-    }
+    fun getMangaReadingMode(): Int = ReadingMode.fromPreference(
+        manga?.readingMode?.toInt() ?: readerPreferences.defaultReadingMode.get(),
+    ).flagValue
 
     /**
      * Updates the viewer position for the open manga.

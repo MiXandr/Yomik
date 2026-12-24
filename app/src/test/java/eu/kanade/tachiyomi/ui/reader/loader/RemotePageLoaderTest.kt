@@ -413,7 +413,12 @@ class RemotePageLoaderTest {
         val source = FakePageSource(pages = 1)
         val l = loader(source)
         l.loadPage(ReaderPage(0))
+        val fetchesBeforeRecycle = source.fetchCount
         l.recycle()
+        // A page-holder coroutine can still call the old loader after recycle. That must be a
+        // silent no-op, never IllegalStateException("Check failed.").
+        l.loadPage(ReaderPage(0))
+        source.fetchCount shouldBe fetchesBeforeRecycle
         Unit
     }
 }

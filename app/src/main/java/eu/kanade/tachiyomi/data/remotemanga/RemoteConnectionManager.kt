@@ -153,7 +153,17 @@ class RemoteConnectionManager {
         // URL 构造也可能抛异常（如用户输入被输入法转成全角字符的非法 host）：
         // 必须放进 try，否则测试连接/浏览会直接崩溃而不是给出失败原因。
         val request = try {
-            Request.Builder().url("${baseUrl(endpoint, server)}/v2/version").get().build()
+            val builder = Request.Builder().url("${baseUrl(endpoint, server)}/v2/version").get()
+            // 令牌启用后 /v2/version 同样需要认证：探测与真实请求必须携带同一份凭据，
+            // 否则会出现"配置了正确令牌却始终连接失败/测试连接失败"的假离线。
+            val credential = server?.credential
+            if (credential?.isConfigured == true) {
+                builder.header(
+                    RemoteCredential.HEADER_AUTHORIZATION,
+                    "${RemoteCredential.BEARER_PREFIX}${credential.token}",
+                )
+            }
+            builder.build()
         } catch (e: Exception) {
             recordFailure(endpoint, probeFailureReason(e))
             logcat(LogPriority.ERROR, e) { "Remote: probe ${SensitiveLog.endpoint(endpoint)} invalid url" }

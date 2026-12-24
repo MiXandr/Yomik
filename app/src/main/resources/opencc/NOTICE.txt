@@ -1,0 +1,10 @@
+OpenCC Chinese conversion dictionaries
+=======================================
+
+The files STCharacters.txt, STPhrases.txt, TSCharacters.txt and TSPhrases.txt in this directory
+are unmodified data files from Open Chinese Convert (OpenCC), https://github.com/BYVoid/OpenCC
+(data/dictionary/). They are used by NovelChineseConversion for display-only, phrase-aware
+Simplified/Traditional conversion.
+
+OpenCC is distributed under the Apache License, Version 2.0. See LICENSE-OpenCC.txt in this
+directory. Copyright belongs to the OpenCC authors.

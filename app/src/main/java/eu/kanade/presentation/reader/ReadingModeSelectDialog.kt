@@ -26,8 +26,6 @@ import tachiyomi.presentation.core.components.SettingsIconGrid
 import tachiyomi.presentation.core.components.material.IconToggleButton
 import tachiyomi.presentation.core.i18n.stringResource
 
-private val ReadingModesWithoutDefault = ReadingMode.entries - ReadingMode.DEFAULT
-
 @Composable
 fun ReadingModeSelectDialog(
     onDismissRequest: () -> Unit,
@@ -57,11 +55,10 @@ private fun DialogContent(
     var selected by remember { mutableStateOf(readingMode) }
 
     ModeSelectionDialog(
-        onUseDefault = { onChangeReadingMode(ReadingMode.DEFAULT) }.takeIf { readingMode != ReadingMode.DEFAULT },
         onApply = { onChangeReadingMode(selected) },
     ) {
         SettingsIconGrid(MR.strings.pref_category_reading_mode) {
-            items(ReadingModesWithoutDefault) { mode ->
+            items(ReadingMode.entries) { mode ->
                 IconToggleButton(
                     checked = mode == selected,
                     onCheckedChange = {
@@ -83,7 +80,7 @@ private fun DialogContentPreview() {
         Surface {
             Column {
                 DialogContent(
-                    readingMode = ReadingMode.DEFAULT,
+                    readingMode = ReadingMode.WEBTOON,
                     onChangeReadingMode = {},
                 )
 

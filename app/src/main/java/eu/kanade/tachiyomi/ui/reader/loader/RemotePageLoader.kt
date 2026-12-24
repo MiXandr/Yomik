@@ -120,7 +120,11 @@ class RemotePageLoader(
     }
 
     override suspend fun loadPage(page: ReaderPage) {
-        check(!isRecycled)
+        // WebtoonPageHolder launches loadPage from its own coroutine; recycling the loader
+        // (closing the reader / switching chapters) can race with that coroutine. A stale load
+        // is simply dropped instead of throwing IllegalStateException("Check failed.") and
+        // crashing the app.
+        if (isRecycled) return
         try {
             if (!source.ensureSession()) {
                 // 打开失败（openComic 404=漫画在电脑端已失效 / 连接失败）：错误页文案由

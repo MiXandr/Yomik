@@ -246,6 +246,7 @@
         <string name="action_webview_back">上一頁</string>
         <string name="action_webview_refresh">重新整理</string>
     <string name="pref_category_library">書櫃</string>
+    <string name="library_total_chapters">總共章節：%1$d</string>
             <string name="theme_light">淺色</string>
     <string name="theme_system">系統</string>
     <string name="theme_dark">深色</string>
@@ -813,8 +814,6 @@
     <string name="novel_progress_jump_hint">0 – 100</string>
     <string name="novel_progress_jump_invalid">請輸入 0 到 100 之間的數字</string>
     <string name="novel_progress_jump_go">跳轉</string>
-    <string name="novel_background_texture">背景紋理</string>
-    <string name="novel_background_texture_summary">暗色主題下顯示細密織物顆粒；淺色主題自動關閉</string>
     <string name="novel_theme_texture">編織紋理</string>
     <string name="novel_letter_spacing_title">字間距</string>
     <string name="novel_letter_spacing_value">%1$s em</string>

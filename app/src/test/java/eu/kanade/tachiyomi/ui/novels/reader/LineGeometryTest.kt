@@ -289,4 +289,40 @@ class LineGeometryTest {
             assertTrue(visible >= inkHeight, "mult=$mult 的可见高度 $visible 容不下墨迹 $inkHeight")
         }
     }
+
+    @Test
+    fun `pinyin band is inserted only between lines and leaves the first line untouched`() {
+        val naturalHeight = 168 // 3 lines x 56
+        val mult = 1.2f
+        val band = 14f
+
+        // 168 * 1.2 + 2 gaps * 14 = 229.6 -> 230. A single-line paragraph does not grow.
+        assertEquals(230, LineGeometry.scaledHeight(naturalHeight, mult, band, 3))
+        assertEquals(56, LineGeometry.scaledHeight(56, 1f, band, 1))
+        assertEquals(0f, LineGeometry.scaledLineTop(0, 1f), 0.001f)
+        assertEquals(0f, LineGeometry.scaledLineTop(0, 1f, band, 0), 0.001f)
+        assertEquals(56f, LineGeometry.scaledLineTop(56, 1f, band, 0), 0.001f)
+        assertEquals(56 + band, LineGeometry.scaledLineTop(56, 1f, band, 1), 0.001f)
+        assertEquals(112 + 2 * band, LineGeometry.scaledLineTop(112, 1f, band, 2), 0.001f)
+    }
+
+    @Test
+    fun `pinyin band preserves intra-line baseline offset`() {
+        val mult = 1.15f
+        val band = 12.5f
+        val naturalTop = 56
+        val naturalBaseline = 44
+        val expected = naturalTop * mult + band + (naturalBaseline - naturalTop)
+        assertEquals(
+            expected,
+            LineGeometry.scaledBaseline(naturalTop, naturalBaseline, mult, band, 1),
+            0.001f,
+        )
+        // First line baseline is identical with and without the annotation band.
+        assertEquals(
+            LineGeometry.scaledBaseline(naturalTop, naturalBaseline, mult),
+            LineGeometry.scaledBaseline(naturalTop, naturalBaseline, mult, band, 0),
+            0.001f,
+        )
+    }
 }

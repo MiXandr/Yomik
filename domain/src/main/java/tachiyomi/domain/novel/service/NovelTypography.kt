@@ -112,10 +112,22 @@ object NovelTypography {
      *
      * 刻度到此为止 —— 没有"更紧"的档位，因为再紧只会缺字（画面不会变好）。
      */
-    const val LINE_MULT_AT_LOGICAL_MIN = 0.86f
+    const val LINE_MULT_AT_LOGICAL_MIN = 1.08f
 
-    /** 逻辑 1（基准 = 最小值）时的行距倍数 = 安全下限 0.86×（用户认可的紧凑观感）。 */
-    const val LINE_MULT_AT_LOGICAL_DEFAULT = 0.86f
+    /**
+     * 逻辑 1（基准 = 最小值）时的行距倍数 = **1.08× 自然行框**。
+     *
+     * 0.0.4-5：正文默认行间留白增加。旧基准 0.86× 是"不重叠"的紧凑边界，长时间阅读偏挤；
+     * 现在基准在自然行框上再留出约 8% 行间空白，整条 1..4 刻度同时向上平移，用户原有
+     * 存储值不变但显示更舒展。安全兜底仍由 [LINE_SAFE_FLOOR_MULT] 独立承担。
+     */
+    const val LINE_MULT_AT_LOGICAL_DEFAULT = 1.08f
+
+    /**
+     * 物理安全兜底（只用于运行时按字体度量防止字形重叠），不再是舒适基准。
+     * 实测默认字体墨迹 64px / 行框 80px 时的边界约 0.86×。
+     */
+    const val LINE_SAFE_FLOOR_MULT = 0.86f
 
     /**
      * 逻辑 +4.0（行距上限）时的倍数 = **1.80×** 自然行框。
@@ -387,7 +399,7 @@ object NovelTypography {
         // 全部退化成"自然行距"，用户调不动。这里只做两端保护：
         //   · 不得低于逻辑刻度自己声明的最紧端（否则比设计意图还紧）；
         //   · 异常字体度量（墨迹声明得比行框高很多）不得把行距锁到超过正常上限。
-        return ratio.coerceIn(LINE_MULT_AT_LOGICAL_MIN, 1.80f)
+        return ratio.coerceIn(LINE_SAFE_FLOOR_MULT, 1.80f)
     }
 
     /** 相邻行墨迹之间要求的最小空白（em）。0.06 em ≈ 4px @68px 字号，肉眼刚好不碰。 */

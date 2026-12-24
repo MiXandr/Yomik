@@ -39,7 +39,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import eu.kanade.presentation.manga.components.MangaCover
-import eu.kanade.presentation.util.sharedCover
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.BadgeGroup
 import tachiyomi.presentation.core.i18n.stringResource
@@ -89,10 +88,8 @@ fun MangaCompactGridItem(
         MangaGridCover(
             cover = {
                 MangaCover.Book(
-                    // 共享元素的来源端（紧凑网格：标题压在封面上的那种）。
                     modifier = Modifier
                         .fillMaxWidth()
-                        .sharedCover("manga_${coverData.mangaId}")
                         .alpha(if (isSelected) GRID_SELECTED_COVER_ALPHA else coverAlpha),
                     data = coverData,
                 )
@@ -200,12 +197,8 @@ fun MangaComfortableGridItem(
     MangaComfortableGridItemImpl(
         cover = {
             MangaCover.Book(
-                // 共享元素（封面 → 详情页容器变形）的**来源端**。
-                // key 必须与 MangaScreen 里的那一个逐字相同，两端才会配对；
-                // 没有共享元素作用域时本 Modifier 会退化成普通 Modifier（见 sharedCover）。
                 modifier = Modifier
                     .fillMaxWidth()
-                    .sharedCover("manga_${coverData.mangaId}")
                     .alpha(if (isSelected) GRID_SELECTED_COVER_ALPHA else coverAlpha),
                 data = coverData,
             )

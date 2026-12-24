@@ -106,7 +106,7 @@ class BackupRestorePreferenceAllowlistTest {
             "pref_novel_typography_version_ok", // 前缀合法；精确的版本键在下面单独禁止
             "reader_theme",
             "pref_enable_transitions_key",
-            "display_unread_badge",
+            "pref_display_mode_library",
             "library_show_updates_count",
             "backup_interval",
             "webtoon_side_padding",

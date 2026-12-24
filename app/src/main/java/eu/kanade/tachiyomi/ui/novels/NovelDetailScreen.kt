@@ -68,7 +68,6 @@ import com.hippo.unifile.UniFile
 import eu.kanade.presentation.library.DeleteLibraryMangaDialog
 import eu.kanade.presentation.novel.NovelCover
 import eu.kanade.presentation.util.Screen
-import eu.kanade.presentation.util.sharedCover
 import eu.kanade.tachiyomi.data.library.BookshelfTarget
 import eu.kanade.tachiyomi.data.library.ShelfActionResult
 import eu.kanade.tachiyomi.data.library.UnifiedBookActionHandler
@@ -406,10 +405,7 @@ private fun NovelDetailContent(
                                 rootUri = rootUri,
                                 modifier = Modifier
                                     .width(112.dp)
-                                    .aspectRatio(3f / 4f)
-                                    // 共享元素目标端：key 与小说书库/仪表盘卡片里的逐字相同（novel_<id>），
-                                    // 因此点封面进详情时它会从原位放大到这里，返回时缩回去。
-                                    .sharedCover("novel_${novel.id}"),
+                                    .aspectRatio(3f / 4f),
                             )
                             Column(
                                 modifier = Modifier

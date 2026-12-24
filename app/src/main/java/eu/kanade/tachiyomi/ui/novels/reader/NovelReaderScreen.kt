@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -144,15 +145,18 @@ import tachiyomi.domain.novel.model.NovelType
 import tachiyomi.domain.novel.model.ReadingStatus
 import tachiyomi.domain.novel.repository.NovelRepository
 import tachiyomi.domain.novel.service.NovelEncodingOverrideStore
+import tachiyomi.domain.novel.service.NovelConversionMode
 import tachiyomi.domain.novel.service.NovelReaderPreferences
 import tachiyomi.domain.novel.service.NovelReaderTheme
 import tachiyomi.domain.novel.service.NovelTextAlign
 import tachiyomi.domain.novel.service.NovelTocExpansionStore
 import tachiyomi.domain.novel.service.NovelTypography
+import tachiyomi.domain.novel.service.NovelUnderlineStyle
 import tachiyomi.domain.stats.model.ReadingModule
 import tachiyomi.domain.storage.service.LocalLibraryRoot
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.material.AppControlDefaults
+import tachiyomi.presentation.core.components.VerticalFastScroller
 import tachiyomi.presentation.core.i18n.stringResource
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
@@ -443,7 +447,9 @@ class NovelReaderScreen(
         val autoScroll by viewModel.autoScroll.collectAsStateWithLifecycle()
         val autoScrollSpeed by viewModel.autoScrollSpeed.collectAsStateWithLifecycle()
         val tapPageTurn by viewModel.tapPageTurn.collectAsStateWithLifecycle()
-        val backgroundTexture by viewModel.backgroundTexture.collectAsStateWithLifecycle()
+        val underlineStyle by viewModel.underlineStyle.collectAsStateWithLifecycle()
+        val conversionMode by viewModel.conversionMode.collectAsStateWithLifecycle()
+        val pinyinAnnotation by viewModel.pinyinAnnotation.collectAsStateWithLifecycle()
         // 「滑动自动隐藏工具栏」开关（0.0.2 需求 7 补充）：与其它阅读偏好同一套 collect 方式，
         // 值来自持久化的 Preference，因此退出阅读/重启应用后仍然生效。
         val toolbarSwipeAutoHide by viewModel.toolbarSwipeAutoHide.collectAsStateWithLifecycle()
@@ -489,7 +495,9 @@ class NovelReaderScreen(
             autoScroll = autoScroll,
             autoScrollSpeed = autoScrollSpeed,
             tapPageTurn = tapPageTurn,
-            backgroundTexture = backgroundTexture,
+            underlineStyle = underlineStyle,
+            conversionMode = conversionMode,
+            pinyinAnnotation = pinyinAnnotation,
             toolbarSwipeAutoHide = toolbarSwipeAutoHide,
             onBack = exitReader,
             onOpenChapter = { index -> viewModel.openChapter(index) },
@@ -563,7 +571,9 @@ class NovelReaderScreen(
             onAutoScrollChange = viewModel::setAutoScroll,
             onAutoScrollSpeedChange = viewModel::setAutoScrollSpeed,
             onTapPageTurnChange = viewModel::setTapPageTurn,
-            onBackgroundTextureChange = viewModel::setBackgroundTexture,
+            onUnderlineStyleChange = viewModel::setUnderlineStyle,
+            onConversionModeChange = viewModel::setConversionMode,
+            onPinyinAnnotationChange = viewModel::setPinyinAnnotation,
             onToolbarSwipeAutoHideChange = viewModel::setToolbarSwipeAutoHide,
             encodingOverride = encodingOverride,
             effectiveEncoding = effectiveEncoding,
@@ -772,7 +782,9 @@ class NovelReaderViewModel(
     val autoScroll = readerPreferences.autoScroll.stateIn(viewModelScope)
     val autoScrollSpeed = readerPreferences.autoScrollSpeed.stateIn(viewModelScope)
     val tapPageTurn = readerPreferences.tapPageTurn.stateIn(viewModelScope)
-    val backgroundTexture = readerPreferences.backgroundTexture.stateIn(viewModelScope)
+    val underlineStyle = readerPreferences.underlineStyle.stateIn(viewModelScope)
+    val conversionMode = readerPreferences.conversionMode.stateIn(viewModelScope)
+    val pinyinAnnotation = readerPreferences.pinyinAnnotation.stateIn(viewModelScope)
 
     /**
      * 「滑动自动隐藏工具栏」开关（0.0.2 需求 7 补充）。
@@ -882,6 +894,9 @@ class NovelReaderViewModel(
     fun takePendingInitialLanding(): ReaderLanding? = pendingInitialLanding.also { pendingInitialLanding = null }
 
     init {
+        // Phrase-dictionary loading is one-time JVM work; keep it off the frame that enables
+        // pinyin/opens the reader. It does not touch files or preferences.
+        viewModelScope.launch(Dispatchers.Default) { NovelPinyin.warmUp() }
         viewModelScope.launch { initialize() }
     }
 
@@ -2115,7 +2130,17 @@ class NovelReaderViewModel(
     fun setAutoScroll(v: Boolean) = readerPreferences.autoScroll.set(v)
     fun setAutoScrollSpeed(v: Int) = readerPreferences.autoScrollSpeed.set(v)
     fun setTapPageTurn(v: Boolean) = readerPreferences.tapPageTurn.set(v)
-    fun setBackgroundTexture(v: Boolean) = readerPreferences.backgroundTexture.set(v)
+    fun setUnderlineStyle(v: NovelUnderlineStyle) = readerPreferences.underlineStyle.set(v)
+    fun setConversionMode(v: NovelConversionMode) {
+        readerPreferences.conversionMode.set(v)
+        if (v != NovelConversionMode.ORIGINAL) {
+            viewModelScope.launch(Dispatchers.Default) { NovelChineseConversion.warmUp() }
+        }
+    }
+    fun setPinyinAnnotation(v: Boolean) {
+        readerPreferences.pinyinAnnotation.set(v)
+        if (v) viewModelScope.launch(Dispatchers.Default) { NovelPinyin.warmUp() }
+    }
 
     /**
      * 设置/清除本书的文字编码覆盖（P1-3）：`null` = 恢复自动检测。
@@ -2307,7 +2332,9 @@ private fun NovelReaderContent(
     autoScroll: Boolean,
     autoScrollSpeed: Int,
     tapPageTurn: Boolean,
-    backgroundTexture: Boolean,
+    underlineStyle: NovelUnderlineStyle,
+    conversionMode: NovelConversionMode,
+    pinyinAnnotation: Boolean,
     /** 「滑动自动隐藏工具栏」开关（0.0.2 需求 7 补充）：关闭时只取消滑动触发，保留延时隐藏。 */
     toolbarSwipeAutoHide: Boolean,
     /** P1-3：用户手动指定的编码名；`null` = 自动检测。 */
@@ -2351,7 +2378,9 @@ private fun NovelReaderContent(
     onAutoScrollChange: (Boolean) -> Unit,
     onAutoScrollSpeedChange: (Int) -> Unit,
     onTapPageTurnChange: (Boolean) -> Unit,
-    onBackgroundTextureChange: (Boolean) -> Unit,
+    onUnderlineStyleChange: (NovelUnderlineStyle) -> Unit,
+    onConversionModeChange: (NovelConversionMode) -> Unit,
+    onPinyinAnnotationChange: (Boolean) -> Unit,
     /** 「滑动自动隐藏工具栏」开关变更（持久化见 NovelReaderPreferences.toolbarSwipeAutoHide）。 */
     onToolbarSwipeAutoHideChange: (Boolean) -> Unit,
     onToggleTocNode: (String) -> Unit,
@@ -2607,7 +2636,6 @@ private fun NovelReaderContent(
                         view.setGestureStyle(accentArgb, nextChapterLabel, prevChapterLabel)
                         view.setTapPageTurn(tapPageTurn)
                         view.setThemeBackdrop(theme == NovelReaderTheme.TEXTURE)
-                        view.setBackgroundTexture(backgroundTexture)
                         // 文本选择：高亮/手柄颜色由当前主题推导；选区仍由 View 独占管理，
                         // 这里只接收它的屏幕包围盒，用于驱动自研的 Compose 选择工具栏。
                         view.setSelectionSupport(
@@ -2683,6 +2711,9 @@ private fun NovelReaderContent(
                             // 搜索命中落点：anchor 优先、其次精确块落点、最后才是 fraction
                             // （优先级由 NovelPagedView 内部保证）。
                             initialLanding = onTakeInitialLanding()?.toSegmentLanding(),
+                            underlineStyle = underlineStyle,
+                            conversionMode = conversionMode,
+                            pinyinEnabled = pinyinAnnotation,
                         )
                     },
                 )
@@ -2944,10 +2975,15 @@ private fun NovelReaderContent(
             autoScroll = autoScroll,
             autoScrollSpeed = autoScrollSpeed,
             tapPageTurn = tapPageTurn,
-            backgroundTexture = backgroundTexture,
+            underlineStyle = underlineStyle,
+            conversionMode = conversionMode,
+            pinyinAnnotation = pinyinAnnotation,
             toolbarSwipeAutoHide = toolbarSwipeAutoHide,
             encodingOverride = encodingOverride,
             effectiveEncoding = effectiveEncoding,
+            onUnderlineStyleChange = onUnderlineStyleChange,
+            onConversionModeChange = onConversionModeChange,
+            onPinyinAnnotationChange = onPinyinAnnotationChange,
             onFontChange = onFontChange,
             onLineHeightChange = onLineHeightChange,
             onParagraphSpacingChange = onParagraphSpacingChange,
@@ -2965,7 +3001,6 @@ private fun NovelReaderContent(
             onAutoScrollChange = onAutoScrollChange,
             onAutoScrollSpeedChange = onAutoScrollSpeedChange,
             onTapPageTurnChange = onTapPageTurnChange,
-            onBackgroundTextureChange = onBackgroundTextureChange,
             onToolbarSwipeAutoHideChange = onToolbarSwipeAutoHideChange,
             onEncodingOverrideChange = onEncodingOverrideChange,
         )
@@ -3139,10 +3174,19 @@ private fun NovelTocSheet(
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
             )
-            LazyColumn(
-                state = tocListState,
-                modifier = Modifier.weight(1f, fill = false),
+            // 目录可能非常长（整本 EPUB/TXT 可达上千章）。共享的 VerticalFastScroller
+            // 在右侧绘制明显的可拖动拇指并随 tocListState 滚动实时反映位置；它只覆盖
+            // 列表右侧内边距区域（contentPadding.end），不遮挡标题/进度文字，也不拦截
+            // 列表主体的滚动与点击。
+            VerticalFastScroller(
+                listState = tocListState,
+                modifier = Modifier.weight(1f, fill = false).fillMaxWidth(),
             ) {
+                LazyColumn(
+                    state = tocListState,
+                    modifier = Modifier.fillMaxWidth(),
+                    contentPadding = PaddingValues(end = 16.dp),
+                ) {
                 items(rows, key = { it.path }) { row ->
                     NovelTocRow(
                         row = row,
@@ -3185,6 +3229,7 @@ private fun NovelTocSheet(
                             }
                         },
                     )
+                }
                 }
             }
         }

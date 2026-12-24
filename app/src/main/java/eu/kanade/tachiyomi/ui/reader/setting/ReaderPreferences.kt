@@ -54,7 +54,7 @@ class ReaderPreferences(
 
     val defaultReadingMode: Preference<Int> = preferenceStore.getInt(
         "pref_default_reading_mode_key",
-        ReadingMode.RIGHT_TO_LEFT.flagValue,
+        ReadingMode.WEBTOON.flagValue,
     )
 
     val defaultOrientationType: Preference<Int> = preferenceStore.getInt(
@@ -163,9 +163,15 @@ class ReaderPreferences(
         false,
     )
 
-    val navigationModePager: Preference<Int> = preferenceStore.getInt("reader_navigation_mode_pager", 0)
+    val navigationModePager: Preference<Int> = preferenceStore.getInt(
+        "reader_navigation_mode_pager",
+        TAP_ZONE_DISABLED,
+    )
 
-    val navigationModeWebtoon: Preference<Int> = preferenceStore.getInt("reader_navigation_mode_webtoon", 0)
+    val navigationModeWebtoon: Preference<Int> = preferenceStore.getInt(
+        "reader_navigation_mode_webtoon",
+        TAP_ZONE_DISABLED,
+    )
 
     val pagerNavInverted: Preference<TappingInvertMode> = preferenceStore.getEnum(
         "reader_tapping_inverted",
@@ -219,14 +225,28 @@ class ReaderPreferences(
 
         const val MILLI_CONVERSION = 100
 
+        /** 已删除的旧「默认」值（0）；界面不再提供，读取时按「关闭」处理。 */
+        const val TAP_ZONE_LEGACY_DEFAULT = 0
+
+        /** 点按区域「关闭」。旧「默认」选项由它替代，因此它也是新默认值。 */
+        const val TAP_ZONE_DISABLED = 5
+
+        /**
+         * 界面显示顺序与存储值一一对应：[TAP_ZONE_DISABLED]、L 形(1)、Kindle(2)、两侧(3)、左右(4)。
+         * 旧值 0 与其他非法值统一按 [TAP_ZONE_DISABLED] 处理，后台不会继续当"自动区域"。
+         */
+        val TapZoneValues = listOf(TAP_ZONE_DISABLED, 1, 2, 3, 4)
+
         val TapZones = listOf(
-            MR.strings.label_default,
+            MR.strings.disabled_nav,
             MR.strings.l_nav,
             MR.strings.kindlish_nav,
             MR.strings.edge_nav,
             MR.strings.right_and_left_nav,
-            MR.strings.disabled_nav,
         )
+
+        fun normalizeTapZone(value: Int?): Int =
+            if (value != null && value in TapZoneValues) value else TAP_ZONE_DISABLED
 
         val ImageScaleType = listOf(
             MR.strings.scale_type_fit_screen,

@@ -162,17 +162,28 @@ class RemoteUnauthorizedException(
 ) : Exception(message)
 
 /**
- * 破坏性操作的授权闸门（F-01，fail-closed）。
+ * 破坏性操作的客户端侧保护。
  *
- * 原则：**没有凭据就不发破坏性请求**。
+ * ## 授权由服务器决定，不要用"手机上没有令牌"推断"服务器拒绝"
  *
- * 这条规则在客户端执行，而不是只靠 UI 隐藏按钮 —— 任何将来新增的调用路径都必须经过这里。
+ * YACReader 服务器允许未配置 `[access] token` 的匿名模式。此时任何不带头部的
+ * `DELETE` 都会由服务器按它自己的访问控制处理；旧客户端在本地把"未配置令牌"
+ * 直接判成 [RemoteDeleteResult.Unauthorized] 并不发请求，于是匿名服务器上
+ * 本来合法的删除被误报成权限不足。
+ *
+ * 现在的规则：
+ *  - 未配置令牌：不带 `Authorization` 直接发请求，由服务器决定（匿名服务器允许，
+ *    启用令牌的服务器返回 401/403，本地映射为 Unauthorized）；
+ *  - 已配置令牌：令牌绝不能以明文 HTTP 发送，除非用户为该服务器显式接受风险；
+ *    否则在本地以 [RemoteDeleteResult.InsecureTransport] 拒绝（请求不发出）。
+ *
+ * 这不是放开文件权限：服务器端的认证与文件系统权限检查完全保留，客户端只是
+ * 不再抢在服务器前面做错误的拒绝。
  */
 object RemoteAuthorizationGuard {
 
-    /** 破坏性操作（删除桌面端文件、覆写进度）所需的最低要求。 */
-    fun canPerformDestructiveOperation(credential: RemoteCredential): Boolean =
-        credential.isConfigured
+    /** 本次请求是否携带真实凭据（空白令牌不算凭据，等同匿名请求）。 */
+    fun carriesCredential(credential: RemoteCredential): Boolean = credential.isConfigured
 
     /**
      * P0-3: transport-aware check for destructive operations.
@@ -197,7 +208,7 @@ object RemoteAuthorizationGuard {
         credential: RemoteCredential,
         secureTransport: Boolean,
         allowInsecureTransport: Boolean,
-    ): Boolean = credential.isConfigured && (secureTransport || allowInsecureTransport)
+    ): Boolean = !credential.isConfigured || secureTransport || allowInsecureTransport
 
     /**
      * True when [baseUrl] uses an encrypted transport.

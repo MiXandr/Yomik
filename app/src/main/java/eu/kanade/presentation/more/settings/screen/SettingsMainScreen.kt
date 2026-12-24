@@ -1,55 +1,94 @@
 package eu.kanade.presentation.more.settings.screen
 
+import android.app.Activity
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.ChromeReaderMode
 import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.CollectionsBookmark
 import androidx.compose.material.icons.outlined.Computer
-import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Storage
-import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.rememberTopAppBarState
+import androidx.compose.material3.FloatingActionButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.SmallFloatingActionButton
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.core.graphics.ColorUtils
+import androidx.core.view.WindowCompat
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.Navigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import dev.icerock.moko.resources.StringResource
-import eu.kanade.presentation.components.AppBar
-import eu.kanade.presentation.components.AppBarActions
 import eu.kanade.presentation.more.settings.screen.about.AboutScreen
-import eu.kanade.presentation.more.settings.widget.TextPreferenceWidget
 import eu.kanade.presentation.util.LocalBackPress
 import eu.kanade.presentation.util.Screen
 import eu.kanade.tachiyomi.ui.remotemanga.RemoteServerSettingsScreen
+import kotlinx.coroutines.launch
 import tachiyomi.i18n.MR
+import tachiyomi.presentation.core.components.material.LocalBottomNavContentPadding
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.i18n.stringResource
 import cafe.adriel.voyager.core.screen.Screen as VoyagerScreen
 
+/**
+ * Settings home, restyled with a deep neutral palette and independent rounded cards.
+ *
+ * Only the settings navigation surface changes here: every destination still pushes the same
+ * pre-existing Voyager screen, preserving all settings and their persistence. 0.0.4-4 removes
+ * the broad section labels (Appearance & reading / Content & data / System & about) so the home
+ * directly lists concrete categories; there is no extra grouping level to scroll past.
+ */
 object SettingsMainScreen : Screen() {
 
     @Composable
@@ -58,112 +97,130 @@ object SettingsMainScreen : Screen() {
     }
 
     @Composable
-    private fun getPalerSurface(): Color {
-        val surface = MaterialTheme.colorScheme.surface
-        val dark = isSystemInDarkTheme()
-        return remember(surface, dark) {
-            val arr = FloatArray(3)
-            ColorUtils.colorToHSL(surface.toArgb(), arr)
-            arr[2] = if (dark) {
-                arr[2] - 0.05f
-            } else {
-                arr[2] + 0.02f
-            }.coerceIn(0f, 1f)
-            Color.hsl(arr[0], arr[1], arr[2])
-        }
-    }
-
-    @Composable
     fun Content(twoPane: Boolean) {
         val navigator = LocalNavigator.currentOrThrow
         val backPress = LocalBackPress.currentOrThrow
-        val containerColor = if (twoPane) getPalerSurface() else MaterialTheme.colorScheme.surface
-        val topBarState = rememberTopAppBarState()
+        val context = LocalContext.current
+        val view = LocalView.current
+        val listState = rememberLazyListState()
+        val scope = rememberCoroutineScope()
+        val layoutDirection = LocalLayoutDirection.current
+
+        // The settings shell is deliberately dark regardless of the app theme so its card
+        // hierarchy stays consistent with the reference visual language. Navigation-bar icons
+        // are switched to light for the duration of this screen and restored on exit.
+        DisposableEffect(view) {
+            val activity = context as? Activity
+            val controller = activity?.window?.let { WindowCompat.getInsetsController(it, view) }
+            val oldStatus = controller?.isAppearanceLightStatusBars
+            val oldNav = controller?.isAppearanceLightNavigationBars
+            controller?.isAppearanceLightStatusBars = false
+            controller?.isAppearanceLightNavigationBars = false
+            onDispose {
+                if (oldStatus != null) controller.isAppearanceLightStatusBars = oldStatus
+                if (oldNav != null) controller.isAppearanceLightNavigationBars = oldNav
+            }
+        }
+
+        val currentScreen = navigator.items.firstOrNull()
+        val selectedItemIndex = if (twoPane && currentScreen != null) {
+            items.indexOfFirst { it.screen::class == currentScreen::class }
+        } else {
+            -1
+        }
+        LaunchedEffect(twoPane, selectedItemIndex) {
+            if (twoPane && selectedItemIndex >= 0) {
+                listState.animateScrollToItem(selectedItemIndex)
+            }
+        }
+
+        val navBarInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val bottomNavClearance = maxOf(LocalBottomNavContentPadding.current, navBarInset)
+        val showBackToTop by remember {
+            derivedStateOf { listState.firstVisibleItemIndex > 1 }
+        }
 
         Scaffold(
-            topBarScrollBehavior = TopAppBarDefaults.pinnedScrollBehavior(topBarState),
-            topBar = { scrollBehavior ->
-                AppBar(
+            containerColor = SettingsPalette.Background,
+            contentColor = SettingsPalette.Text,
+            contentWindowInsets = WindowInsets(0),
+            topBar = {
+                SettingsTopBar(
                     title = stringResource(MR.strings.label_settings),
                     navigateUp = backPress::invoke,
-                    actions = {
-                        AppBarActions(
-                            listOf(
-                                AppBar.Action(
-                                    title = stringResource(MR.strings.action_search),
-                                    icon = Icons.Outlined.Search,
-                                    onClick = { navigator.navigate(SettingsSearchScreen(), twoPane) },
-                                ),
-                            ),
-                        )
-                    },
-                    scrollBehavior = scrollBehavior,
+                    onSearch = { navigator.navigate(SettingsSearchScreen(), twoPane) },
                 )
             },
-            containerColor = containerColor,
-            content = { contentPadding ->
-                val state = rememberLazyListState()
-                val indexSelected = if (twoPane) {
-                    items.indexOfFirst { it.screen::class == navigator.items.first()::class }
-                        .also {
-                            LaunchedEffect(Unit) {
-                                state.animateScrollToItem(it)
-                                if (it > 0) {
-                                    // Lift scroll
-                                    topBarState.contentOffset = topBarState.heightOffsetLimit
-                                }
-                            }
-                        }
-                } else {
-                    null
-                }
-
+        ) { contentPadding ->
+            Box(modifier = Modifier.fillMaxSize()) {
                 LazyColumn(
-                    state = state,
-                    contentPadding = contentPadding,
+                    modifier = Modifier.fillMaxSize(),
+                    state = listState,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    contentPadding = PaddingValues(
+                        start = contentPadding.calculateStartPadding(layoutDirection) + 16.dp,
+                        end = contentPadding.calculateEndPadding(layoutDirection) + 16.dp,
+                        top = contentPadding.calculateTopPadding() + 6.dp,
+                        // Room for the scroll-to-top button and any floating bottom navigation.
+                        bottom = bottomNavClearance + 96.dp,
+                    ),
                 ) {
-                    itemsIndexed(
-                        items = items,
-                        key = { _, item -> item.hashCode() },
-                    ) { index, item ->
-                        val selected = indexSelected == index
-                        var modifier: Modifier = Modifier
-                        var contentColor = LocalContentColor.current
-                        if (twoPane) {
-                            modifier = Modifier
-                                .padding(horizontal = 8.dp)
-                                .clip(RoundedCornerShape(24.dp))
-                                .then(
-                                    if (selected) {
-                                        Modifier.background(MaterialTheme.colorScheme.surfaceVariant)
-                                    } else {
-                                        Modifier
-                                    },
-                                )
-                            if (selected) {
-                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant
-                            }
-                        }
-                        CompositionLocalProvider(LocalContentColor provides contentColor) {
-                            TextPreferenceWidget(
-                                modifier = modifier,
+                    items.forEachIndexed { index, item ->
+                        item(key = "settings-${item.screen.hashCode()}", contentType = "card") {
+                            SettingsLinkCard(
                                 title = stringResource(item.titleRes),
-                                subtitle = item.formatSubtitle(),
+                                description = item.formatSubtitle(),
                                 icon = item.icon,
-                                onPreferenceClick = { navigator.navigate(item.screen, twoPane) },
+                                selected = index == selectedItemIndex,
+                                onClick = { navigator.navigate(item.screen, twoPane) },
                             )
                         }
                     }
                 }
-            },
-        )
+
+                AnimatedVisibility(
+                    visible = showBackToTop,
+                    enter = fadeIn(),
+                    exit = fadeOut(),
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .navigationBarsPadding()
+                        .padding(
+                            end = 20.dp,
+                            bottom = bottomNavClearance + 16.dp,
+                        ),
+                ) {
+                    SmallFloatingActionButton(
+                        onClick = {
+                            // animateScrollToItem is safe while the list is idle or still settling;
+                            // it cancels the previous scroll and lands cleanly at the intro.
+                            scope.launch { listState.animateScrollToItem(0) }
+                        },
+                        containerColor = SettingsPalette.IconContainer,
+                        contentColor = SettingsPalette.Text,
+                        shape = RoundedCornerShape(16.dp),
+                        elevation = FloatingActionButtonDefaults.elevation(
+                            defaultElevation = 4.dp,
+                            pressedElevation = 2.dp,
+                            focusedElevation = 4.dp,
+                            hoveredElevation = 4.dp,
+                        ),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.KeyboardArrowUp,
+                            contentDescription = stringResource(MR.strings.action_back_to_top),
+                        )
+                    }
+                }
+            }
+        }
     }
 
     private fun Navigator.navigate(screen: VoyagerScreen, twoPane: Boolean) {
         if (twoPane) replaceAll(screen) else push(screen)
     }
 
-    private data class Item(
+    private data class HomeItem(
         val titleRes: StringResource,
         val subtitleRes: StringResource? = null,
         val formatSubtitle: @Composable () -> String? = { subtitleRes?.let { stringResource(it) } },
@@ -172,70 +229,59 @@ object SettingsMainScreen : Screen() {
     )
 
     /**
-     * 设置栏目顺序（用户明确指定的五段结构）：
-     *
-     * 1. 外观与书架（外观 + 书架，两者相邻组成「外观与书架」段）
-     * 2. 漫画阅读
-     * 3. 小说阅读
-     * 4. 服务器
-     * 5. 数据与储存
-     *
-     * 其后保留安全与隐私 / 高级 / 关于 —— 这三项本轮**未被要求删除**，
-     * 只是不在用户指定的五段顺序里，因此排在「数据与储存」之后，不插进前五段之间。
-     *
-     * 顺序只由本列表决定：`itemsIndexed` 直接按此顺序渲染，两栏（平板）模式下的
-     * `indexSelected` 也用它定位，因此不存在「顺序变了但高亮错位」的问题。
+     * All existing Yomik settings destinations, directly listed as concrete categories.
+     * No server-only or upstream feature was added merely to mirror the visual reference.
      */
     private val items = listOf(
-        Item(
+        HomeItem(
             titleRes = MR.strings.pref_category_appearance,
             subtitleRes = MR.strings.pref_appearance_summary,
             icon = Icons.Outlined.Palette,
             screen = SettingsAppearanceScreen,
         ),
-        Item(
+        HomeItem(
             titleRes = MR.strings.pref_category_library,
             subtitleRes = MR.strings.pref_library_summary,
             icon = Icons.Outlined.CollectionsBookmark,
             screen = SettingsLibraryScreen,
         ),
-        Item(
+        HomeItem(
             titleRes = MR.strings.pref_category_reader,
             subtitleRes = MR.strings.pref_reader_summary,
             icon = Icons.AutoMirrored.Outlined.ChromeReaderMode,
             screen = SettingsReaderScreen,
         ),
-        Item(
+        HomeItem(
             titleRes = MR.strings.pref_category_novel_reader,
             subtitleRes = MR.strings.pref_novel_reader_summary,
             icon = Icons.Outlined.AutoStories,
             screen = SettingsNovelReaderScreen,
         ),
-        Item(
+        HomeItem(
             titleRes = MR.strings.pref_category_remote_server,
             subtitleRes = MR.strings.pref_remote_server_summary,
             icon = Icons.Outlined.Computer,
             screen = RemoteServerSettingsScreen,
         ),
-        Item(
+        HomeItem(
             titleRes = MR.strings.label_data_storage,
             subtitleRes = MR.strings.pref_backup_summary,
             icon = Icons.Outlined.Storage,
             screen = SettingsDataScreen,
         ),
-        Item(
+        HomeItem(
             titleRes = MR.strings.pref_category_security,
             subtitleRes = MR.strings.pref_security_summary,
             icon = Icons.Outlined.Security,
             screen = SettingsSecurityScreen,
         ),
-        Item(
+        HomeItem(
             titleRes = MR.strings.pref_category_advanced,
             subtitleRes = MR.strings.pref_advanced_summary,
             icon = Icons.Outlined.Code,
             screen = SettingsAdvancedScreen,
         ),
-        Item(
+        HomeItem(
             titleRes = MR.strings.pref_category_about,
             formatSubtitle = {
                 "${stringResource(MR.strings.app_name)} ${AboutScreen.getVersionName(withBuildDate = false)}"
@@ -244,4 +290,125 @@ object SettingsMainScreen : Screen() {
             screen = AboutScreen,
         ),
     )
+}
+
+@Composable
+private fun SettingsTopBar(
+    title: String,
+    navigateUp: () -> Unit,
+    onSearch: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(SettingsPalette.Background)
+            .statusBarsPadding()
+            .height(64.dp)
+            .padding(horizontal = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton(onClick = navigateUp) {
+            Icon(
+                imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
+                contentDescription = stringResource(MR.strings.action_back),
+                tint = SettingsPalette.Text,
+            )
+        }
+        Text(
+            text = title,
+            color = SettingsPalette.Text,
+            style = androidx.compose.material3.MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.weight(1f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        IconButton(onClick = onSearch) {
+            Icon(
+                imageVector = Icons.Outlined.Search,
+                contentDescription = stringResource(MR.strings.action_search),
+                tint = SettingsPalette.Text,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SettingsLinkCard(
+    title: String,
+    description: String?,
+    icon: ImageVector,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(20.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .background(if (selected) SettingsPalette.CardSelected else SettingsPalette.Card)
+            .border(1.dp, if (selected) SettingsPalette.CardSelectedBorder else SettingsPalette.CardBorder, shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(48.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(SettingsPalette.IconContainer),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = SettingsPalette.Icon,
+                modifier = Modifier.size(24.dp),
+            )
+        }
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(start = 14.dp, end = 8.dp),
+        ) {
+            Text(
+                text = title,
+                color = SettingsPalette.Text,
+                style = androidx.compose.material3.MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (!description.isNullOrBlank()) {
+                Spacer(modifier = Modifier.height(3.dp))
+                Text(
+                    text = description,
+                    color = SettingsPalette.Muted,
+                    style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        Icon(
+            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+            contentDescription = null,
+            tint = SettingsPalette.Arrow,
+            modifier = Modifier.size(22.dp),
+        )
+    }
+}
+
+/** Neutral, non-blue/non-purple tokens for the settings-only dark surface. */
+internal object SettingsPalette {
+    val Background = Color(0xFF0C0C0C)
+    val Card = Color(0xFF191919)
+    val CardSelected = Color(0xFF222222)
+    val CardBorder = Color(0xFF292929)
+    val CardSelectedBorder = Color(0xFF4A4A48)
+    val IconContainer = Color(0xFF262626)
+    val Icon = Color(0xFFE4E4E0)
+    val Text = Color(0xFFF1F1EE)
+    val Muted = Color(0xFF989894)
+    val Arrow = Color(0xFF777773)
 }

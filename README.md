@@ -36,6 +36,17 @@ Yomik is a derivative of Mihon, not a new reading engine. See
 NAV → NCX → spine fallback, typography controls, in-book full-text search, percentage jump,
 optional auto page turn and auto scroll. Encoding detection for UTF-8, UTF-16, GB18030/GBK and
 Big5 with a per-book override, and a streaming index so a large book is never loaded whole.
+Reading aids include single/double/dashed/wavy underlines that follow the current text colour,
+have per-character visual gaps and clear double-line spacing, and update in place without
+relaying out the chapter; an explicit **Original / Simplified / Traditional** display-script
+choice; and tone-marked pinyin with contextual polyphone readings. Pinyin is drawn as a separate
+annotation layer above the glyphs: the body font, size, weight, letter spacing, first-line
+indent, alignment and first-line baseline are unchanged, and only annotation bands between body
+lines reserve vertical room. These affect only the reading display and never edit the source
+file. The script choice is word-aware (official OpenCC ST/TS phrase and character tables,
+bundled with their Apache-2.0 licence), length-preserving, and retains the reading anchor when
+switching. On phones the bottom navigation keeps **Comics on the left, Dashboard in the centre
+and Novels on the right**.
 
 **Comics** — local folders and archives (`zip`, `cbz`, `rar`, `cbr`, `7z`, `cb7`, `tar`, `cbt`),
 one chapter per reading unit inside multi-unit archives, `ComicInfo.xml` metadata when present,
@@ -50,12 +61,30 @@ comic/novel split, all from your own reading history.
 
 **Your own server** — comics from a server exposing the **YACReader `/v2`** HTTP API: separate
 LAN and remote addresses with automatic fallback, a cache-first index, an optional access token,
-and a navigation entry you can hide.
+and a navigation entry that is **off by default on fresh installs** (existing installs keep
+their saved choice, or the previous visible default when it was never saved). Enable it in
+**Reading center → Settings → Server**.
+
+**One unified settings home** — the gear button in Reading center opens the new dark, rounded-
+card settings home directly. The old More/legacy first-level directory is gone, and the home
+lists concrete categories directly without broad section headings. **Reading appearance** and
+**Local library** use the same card layout as the home; App language is no longer a setting
+(the app follows the system language), while every other appearance and library preference is
+kept. Categories live in **Settings → Local library → Edit categories**, and Data and storage /
+About are cards on the new home. Back returns category → settings home → Reading center.
+Page transitions use only the current outgoing/incoming screen (material shared-axis); the old
+cross-page cover shared-element animation was removed because the home pager keeps several
+tabs composed and the same cover could match more than one source.
 
 **Appearance and data** — light, dark and pure-black themes, Material You colour on Android 12+,
 built-in palettes, a tablet layout with a navigation rail, local backups restorable on another
 device, and optional tracking (MangaBaka, MyAnimeList, AniList, Kitsu, MangaUpdates, Shikimori,
 Bangumi, Hikka).
+
+**Floating navigation** — the bottom bar has an opaque surface so dashboard cards never bleed
+through as rectangular blocks, and its items have no large bounded ripple; the moving highlight
+slab and icon emphasis remain. Taps, content swipes and bar dragging still drive the same
+continuous Pager offset.
 
 ## Hidden space
 
@@ -94,7 +123,8 @@ tapped); the app has no built-in update checker. To update, download a newer APK
     └── <comic>.cbz
 ```
 
-Server reading is configured under **More → Settings → Server**.
+Server reading is configured under **Reading center → Settings (gear) → Server**. Fresh installs
+hide the server entry until you turn on **Show server manga in navigation** there.
 
 ## Limitations
 

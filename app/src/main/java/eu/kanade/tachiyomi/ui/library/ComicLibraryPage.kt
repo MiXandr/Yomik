@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ClearAll
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -69,6 +70,7 @@ import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.material.LocalBottomNavContentPadding
 import tachiyomi.presentation.core.components.material.PullRefresh
+import tachiyomi.presentation.core.components.material.rememberRefreshIndicator
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.EmptyScreen
@@ -242,6 +244,10 @@ fun ComicLibraryPage(
         }
         true
     }
+    val refreshIndicator = rememberRefreshIndicator(
+        externalRefreshing = manuallyRefreshing,
+        onRefresh = { onClickRefresh(state.activeCategory) },
+    )
 
     Scaffold(
         topBar = { scrollBehavior ->
@@ -276,7 +282,7 @@ fun ComicLibraryPage(
                         }
                     },
                     // For scroll overlay when no tab
-                    scrollBehavior = scrollBehavior.takeIf { !state.showCategoryTabs },
+                    scrollBehavior = scrollBehavior.takeIf { state.hiddenSpaceMode },
                 )
                 // 漫画来源切换（本地 / 服务器）。
                 //
@@ -342,9 +348,9 @@ fun ComicLibraryPage(
                 // PullRefresh Box 从内容区根部开始（在 appbar 之下被覆盖），indicator 锚在 Box TopCenter，
                 // 必须用 indicatorPadding 把它下移到 appbar 之下，否则 spinner 一直被 appbar 遮挡。
                 PullRefresh(
-                    refreshing = manuallyRefreshing,
+                    refreshing = refreshIndicator.refreshing,
                     enabled = state.selection.isEmpty(),
-                    onRefresh = { onClickRefresh(state.activeCategory) },
+                    onRefresh = refreshIndicator.onRefresh,
                     indicatorPadding = PaddingValues(top = contentPadding.calculateTopPadding()),
                 ) {
                     when {
@@ -385,6 +391,21 @@ fun ComicLibraryPage(
                                 modifier = Modifier.padding(paddedContentPadding),
                             )
                         }
+                        // 与小说书架同一套筛选空态：筛选后没有结果不等于书库为空，
+                        // 明确说明并提供「取消筛选」一键退出（不误报删除/丢书）。
+                        state.searchQuery.isNullOrEmpty() && state.hasActiveFilters && state.isLibraryEmpty -> {
+                            EmptyScreen(
+                                message = stringResource(MR.strings.information_no_manga_category),
+                                modifier = Modifier.padding(paddedContentPadding),
+                                actions = listOf(
+                                    EmptyScreenAction(
+                                        stringRes = MR.strings.action_filter_empty,
+                                        icon = Icons.Outlined.ClearAll,
+                                        onClick = viewModel::clearFilters,
+                                    ),
+                                ),
+                            )
+                        }
                         else -> {
                             LibraryContent(
                                 categories = state.displayedCategories,
@@ -397,32 +418,8 @@ fun ComicLibraryPage(
                                 showPageTabs = state.showTabsRow || !state.searchQuery.isNullOrEmpty(),
                                 onChangeCurrentPage = viewModel::updateActiveCategoryIndex,
                                 onClickManga = { mangaId -> openLocalComicOrManga(mangaId) },
-                                onContinueReadingClicked = { it: LibraryManga ->
-                                    scope.launchIO {
-                                        val chapter = viewModel.getNextUnreadChapter(it.manga)
-                                        if (chapter != null) {
-                                            val resolved = if (it.manga.isLocal()) {
-                                                openGuard.resolveChapter(it.manga, chapter)
-                                            } else {
-                                                chapter
-                                            }
-                                            if (resolved != null) {
-                                                context.startActivity(
-                                                    ReaderActivity.newIntent(context, resolved.mangaId, resolved.id),
-                                                )
-                                            } else {
-                                                snackbarHostState.showSnackbar(
-                                                    context.stringResource(MR.strings.local_comic_file_missing),
-                                                )
-                                            }
-                                        } else {
-                                            snackbarHostState.showSnackbar(
-                                                context.stringResource(MR.strings.no_next_chapter),
-                                            )
-                                        }
-                                    }
-                                    Unit
-                                }.takeIf { state.showMangaContinueButton },
+                                // 「继续阅读按钮」显示开关已删除，不再渲染悬浮继续阅读按钮。
+                                onContinueReadingClicked = null,
                                 onToggleSelection = viewModel::toggleSelection,
                                 onToggleRangeSelection = { category, manga ->
                                     viewModel.toggleRangeSelection(category, manga)
@@ -457,6 +454,10 @@ fun ComicLibraryPage(
                 onDismissRequest = onDismissRequest,
                 viewModel = settingsViewModel,
                 category = state.activeCategory,
+                totalChapters = state.libraryData.favorites
+                    .sumOf { it.libraryManga.totalChapters }
+                    .coerceAtMost(Int.MAX_VALUE.toLong())
+                    .toInt(),
             )
         }
         is LibraryViewModel.Dialog.ChangeCategory -> {

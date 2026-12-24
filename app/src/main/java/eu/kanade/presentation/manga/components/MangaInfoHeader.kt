@@ -55,7 +55,6 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
-import eu.kanade.presentation.util.sharedCover
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.util.system.copyToClipboard
 import kotlinx.datetime.TimeZone
@@ -247,9 +246,7 @@ private fun MangaAndSourceTitlesLarge(
     ) {
         MangaCover.Book(
             modifier = Modifier
-                .fillMaxWidth(0.65f)
-                // 共享元素目标端（平板/横屏：居中大封面）。
-                .sharedCover("manga_${manga.id}"),
+                .fillMaxWidth(0.65f),
             data = ImageRequest.Builder(LocalContext.current)
                 .data(manga)
                 .crossfade(true)
@@ -292,10 +289,7 @@ private fun MangaAndSourceTitlesSmall(
         MangaCover.Book(
             modifier = Modifier
                 .sizeIn(maxWidth = 100.dp)
-                .align(Alignment.Top)
-                // 共享元素的**目标端**：key 与书库条目里的逐字相同（manga_<id>），
-                // 于是点击封面时它从列表位置放大到这里，返回时再缩回去。
-                .sharedCover("manga_${manga.id}"),
+                .align(Alignment.Top),
             data = ImageRequest.Builder(LocalContext.current)
                 .data(manga)
                 .crossfade(true)

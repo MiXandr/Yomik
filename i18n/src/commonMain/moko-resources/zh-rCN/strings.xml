@@ -10,18 +10,12 @@
     <string name="label_recent_manga">历史</string>
     <string name="label_recent_updates">更新</string>
     <string name="label_novels">小说</string>
-    <!-- 桌面长按快捷方式（App Shortcuts）的三个入口标签。 -->
-    <string name="shortcut_continue_reading">继续阅读</string>
-    <string name="shortcut_comic_shelf">漫画书架</string>
-    <string name="shortcut_novel_shelf">小说书架</string>
-    <!-- 「继续阅读」快捷方式没有可恢复记录时的提示。 -->
-    <string name="shortcut_continue_reading_empty">暂无可恢复的阅读记录</string>
     <string name="label_local_manga">漫画</string>
     <string name="label_computer_manga">服务器漫画</string>
     <string name="label_manga_source_local">本地</string>
     <string name="label_manga_source_server">服务器</string>
     <string name="remote_server_none">尚未添加服务器</string>
-    <string name="remote_server_none_message">添加一台提供 YACReader 兼容 HTTP API 的服务器，即可从这里浏览与阅读漫画。NAS、家用服务器、远程主机等任何能运行它的主机都可以。App 会先尝试局域网地址，失败后自动切换到远程地址。</string>
+    <string name="remote_server_none_message">添加 YACReader 兼容服务器，即可浏览与阅读其中的漫画。</string>
     <string name="remote_add_server">添加服务器</string>
     <string name="remote_edit_server">编辑服务器</string>
     <string name="remote_browse">浏览</string>
@@ -59,9 +53,9 @@
     <string name="remote_last_failures">最近失败明细：</string>
     <string name="remote_last_good">上次成功端点：</string>
     <string name="pref_category_remote_server">服务器</string>
-    <string name="pref_remote_server_summary">管理服务器连接配置（地址、端口、测试连接、诊断信息）</string>
+    <string name="pref_remote_server_summary">连接与访问权限</string>
     <string name="pref_show_server_manga_in_navigation">在导航栏显示服务器漫画</string>
-    <string name="pref_show_server_manga_in_navigation_summary">在底部导航栏显示「服务器漫画」入口。关闭只隐藏该入口，服务器功能照常可用，仍可从设置进入。</string>
+    <string name="pref_show_server_manga_in_navigation_summary">在底部导航栏显示「服务器漫画」入口。</string>
     <string name="remote_server_reachable_unexpected">已连通服务器，但返回的内容与 App 预期不符（HTTP 异常或协议版本不兼容）。</string>
     <string name="remote_server_identity_mismatch">此处响应的服务器与已保存的不匹配（书库标识不同）。请确认地址指向同一台服务器；已跳过自动更新。</string>
     <string name="remote_port_auto_updated">已自动发现服务器新端口：%1$s，并已自动更新连接地址。</string>
@@ -180,9 +174,7 @@
     <string name="novel_toc_expand">展开</string>
     <string name="novel_toc_collapse">收起</string>
     <string name="novel_tap_page_turn">点击两侧翻页</string>
-    <string name="novel_tap_page_turn_summary">开启后点击正文左右两侧可翻上一页/下一页；关闭后点击两侧不再翻页，点击屏幕仅开关控制栏。</string>
     <string name="novel_toolbar_swipe_auto_hide">滑动自动隐藏工具栏</string>
-    <string name="novel_toolbar_swipe_auto_hide_summary">呼出工具栏后继续上下滑动正文，工具栏会自动收起。关闭后滑动时保持显示，但无操作数秒后仍会自动隐藏。</string>
     <string name="novel_settings">阅读设置</string>
     <string name="novel_font_size">字体大小：%d</string>
     <string name="novel_line_height">行距：%.1f</string>
@@ -203,6 +195,18 @@
     <string name="novel_text_align_left">左对齐</string>
     <string name="novel_text_align_justify">两端对齐</string>
     <string name="novel_text_align_center">居中</string>
+    <string name="novel_underline_style">下划线样式</string>
+    <string name="novel_underline_none">无</string>
+    <string name="novel_underline_single">单实线</string>
+    <string name="novel_underline_double">双实线</string>
+    <string name="novel_underline_dashed">虚线</string>
+    <string name="novel_underline_wavy">波浪线</string>
+ <string name="novel_chinese_conversion">简繁体转换</string>
+ <string name="novel_conversion_original">原文</string>
+ <string name="novel_conversion_simplified">简体</string>
+ <string name="novel_conversion_traditional">繁体</string>
+    <string name="novel_pinyin_annotation">拼音注音</string>
+    <string name="pref_category_novel_reading_aids">阅读辅助</string>
     <string name="novel_auto_page">自动翻页</string>
     <string name="novel_auto_scroll">自动滚动</string>
     <string name="novel_theme_sepia">护眼（米黄）</string>
@@ -249,8 +253,6 @@
     <string name="novel_progress_jump_hint">0 – 100</string>
     <string name="novel_progress_jump_invalid">请输入 0 到 100 之间的数字</string>
     <string name="novel_progress_jump_go">跳转</string>
-    <string name="novel_background_texture">背景纹理</string>
-    <string name="novel_background_texture_summary">暗色主题下显示细密织物颗粒；浅色主题自动关闭</string>
     <string name="label_backup">备份与还原</string>
             <string name="action_settings">设置</string>
     <string name="action_filter">筛选</string>
@@ -262,6 +264,7 @@
     <string name="action_sort_total">章节数</string>
     <string name="action_sort_last_read">最近阅读</string>
     <string name="action_search">搜索</string>
+    <string name="action_back_to_top">返回顶部</string>
     <string name="action_global_search">全局搜索</string>
     <string name="action_select_all">全选</string>
     <string name="action_mark_as_read">标记为已读</string>
@@ -304,8 +307,12 @@
     <string name="pref_category_reader">漫画阅读</string>
     <string name="pref_category_novel_reader">小说阅读</string>
     <string name="pref_novel_reader_summary">字体 • 排版 • 主题</string>
+    <string name="pref_reading_aids_summary">下划线 • 简繁转换 • 拼音</string>
         <string name="pref_category_advanced">高级</string>
     <string name="pref_category_about">关于</string>
+    <string name="settings_section_reading">外观与阅读</string>
+    <string name="settings_section_content">内容与数据</string>
+    <string name="settings_section_system">系统与关于</string>
     <string name="pref_library_columns">每行数目</string>
     <string name="portrait">竖屏</string>
     <string name="landscape">横屏</string>
@@ -491,7 +498,8 @@
     <string name="no_results_found">没有结果</string>
         <string name="action_webview_back">后退</string>
         <string name="action_webview_refresh">刷新</string>
-    <string name="pref_category_library">书架</string>
+    <string name="pref_category_library">本地书库</string>
+    <string name="library_total_chapters">总共章节：%1$d</string>
             <string name="pref_date_format">日期格式</string>
     <string name="pref_category_library_update">全局更新</string>
     <string name="logout_title">要退出 %1$s 吗？</string>
@@ -701,7 +709,7 @@
     <string name="theme_tealturquoise">青绿</string>
     <string name="confirm_lock_change">验证后完成修改</string>
     <string name="label_default">默认</string>
-    <string name="pref_category_appearance">外观</string>
+    <string name="pref_category_appearance">阅读外观</string>
         <string name="getting_started_guide">入门指南</string>
     <string name="pref_tablet_ui_mode">平板界面</string>
     <string name="pref_remove_exclude_categories">排除的分类</string>
@@ -1148,7 +1156,7 @@
     <string name="remote_plaintext_warning">该服务器使用未加密的 HTTP 连接。访问令牌以及你浏览的内容都可能被同一网络上的其他人读取。</string>
     <string name="remote_access_token_label">访问令牌</string>
     <string name="remote_access_token_hint">你在服务器端 YACReader Library 中设置的令牌</string>
-    <string name="remote_access_token_help">服务器已不再接受匿名请求。请在下方粘贴服务器设置中的访问令牌。未配置令牌时仍可浏览未启用身份验证的服务器，但删除操作会被拒绝。</string>
+    <string name="remote_access_token_help">仅在服务器启用了访问令牌时填写。未配置令牌的服务器按匿名访问处理，删除等操作由服务器权限决定。</string>
     <string name="remote_unauthorized_browse">服务器拒绝了该请求：访问令牌缺失或不正确。请在服务器设置中添加。</string>
     <string name="remote_access_token_generate">生成</string>
     <string name="remote_access_token_invalid_empty">请输入访问令牌。</string>

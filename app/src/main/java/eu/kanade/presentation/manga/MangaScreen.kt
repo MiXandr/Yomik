@@ -85,6 +85,7 @@ import tachiyomi.presentation.core.components.TwoPanelBox
 import tachiyomi.presentation.core.components.VerticalFastScroller
 import tachiyomi.presentation.core.components.material.DISABLED_ALPHA
 import tachiyomi.presentation.core.components.material.PullRefresh
+import tachiyomi.presentation.core.components.material.rememberRefreshIndicator
 import tachiyomi.presentation.core.components.material.SECONDARY_ALPHA
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.i18n.stringResource
@@ -261,6 +262,10 @@ private fun MangaScreenSmallImpl(
 ) {
     val chapterListState = rememberLazyListState()
     val chapterGridState = rememberLazyGridState()
+    val refreshIndicator = rememberRefreshIndicator(
+        externalRefreshing = state.isRefreshingData,
+        onRefresh = onRefresh,
+    )
 
     // 悬浮工具栏（透明）作为滚动内容首项：其静止高度（状态栏 Insets + 顶栏）
     // 用于定位下拉刷新指示器与快速滚动条——指示器仍出现在静止工具栏正下方、
@@ -320,8 +325,8 @@ private fun MangaScreenSmallImpl(
         val layoutDirection = LocalLayoutDirection.current
 
         PullRefresh(
-            refreshing = state.isRefreshingData,
-            onRefresh = onRefresh,
+            refreshing = refreshIndicator.refreshing,
+            onRefresh = refreshIndicator.onRefresh,
             enabled = !isAnySelected,
             // 指示器位于静止工具栏正下方（工具栏高度含状态栏 Insets）。工具栏随内容
             // 滚动后该偏移仍对应其静止位置——顶部下拉时指示器出现在工具栏之下，
@@ -619,6 +624,10 @@ fun MangaScreenLargeImpl(
     var topBarHeight by remember { mutableIntStateOf(0) }
 
     val chapterListState = rememberLazyListState()
+    val refreshIndicator = rememberRefreshIndicator(
+        externalRefreshing = state.isRefreshingData,
+        onRefresh = onRefresh,
+    )
 
     BackHandler(enabled = isAnySelected) {
         onAllChapterSelected(false)
@@ -691,8 +700,8 @@ fun MangaScreenLargeImpl(
         },
     ) { contentPadding ->
         PullRefresh(
-            refreshing = state.isRefreshingData,
-            onRefresh = onRefresh,
+            refreshing = refreshIndicator.refreshing,
+            onRefresh = refreshIndicator.onRefresh,
             enabled = !isAnySelected,
             indicatorPadding = PaddingValues(
                 start = insetPadding.calculateStartPadding(layoutDirection),

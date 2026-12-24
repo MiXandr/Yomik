@@ -2,35 +2,20 @@ package eu.kanade.tachiyomi.ui.novels.reader
 
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
 import org.junit.jupiter.api.Test
 import java.io.File
 
 /**
- * **实测缺陷的回归测试**：`NovelPagedView` 里"再点选中区域复制整句"的手势互斥顺序。
+ * `NovelPagedView` 触摸状态机的源码回归约束（2026-12-24 修复）。
  *
- * ## 这个缺陷是怎么被发现的（2026-12-14，设备实测）
+ * 这些是语句顺序/职责归属问题：
+ *  - 已有选区时点正文只准调用选句函数，不得调用复制回调；
+ *  - 停止惯性、点空白只收起/停住，不得翻页或选句；
+ *  - 长按只能由实际 glyph 的 strict hit 启动。
  *
- * 需求 5 要求"选中文本后，再次点击选中区域，提供复制当前句子的操作"。
- * 首版实现的顺序是：
- *
- * ```
- * ACTION_DOWN:
- *    if (selection != null) { ...; clearSelection() }   // ← 按下就清空
- * ACTION_UP:
- *    if (selection != null && tapInsideSelection(...)) copySentenceAt(...)  // ← 已为 null
- * ```
- *
- * 于是 `ACTION_UP` 里那个分支**永远不成立**：长按选好词后点一下选区，只会收起选择、
- * 弹出工具栏（设备实测：点选区后截图与"点空白"完全一致，剪贴板没有任何内容）。
- *
- * 修法是把"是否触发整句复制"登记为待定：按下落在选区内时只记 `pendingSentenceCopy = true`，
- * 由 ACTION_UP 决定复制还是收起。
- *
- * ## 为什么用源码断言
- *
- * 这条约束是**语句顺序**问题（"清空"必须在"判断"之后），Compose/视图单测都需要
- * Robolectric + 真实 MotionEvent 序列，成本远高于收益；而顺序本身可以在源码层面
- * 精确断言：ACTION_DOWN 分支里，`clearSelection()` 不得无条件先于 `pendingSentenceCopy`。
+ * 真正的坐标命中、句子边界、缩进切片由 [NovelTextSelectionTest] 的纯函数测试覆盖；
+ * 项目没有 Robolectric，这里不伪造 MotionEvent/StaticLayout 的运行结果。
  */
 class NovelSelectionTapCopyTest {
 
@@ -45,90 +30,140 @@ class NovelSelectionTapCopyTest {
         error("找不到 $rel")
     }
 
-    @Test
-    fun `tapping inside the selection arms the copy path instead of clearing it`() {
-        val src = viewSource()
-
-        // 按下时必须先判"是否在选区内"，并把它登记为待整句复制（不清空）。
-        src shouldContain "pendingSentenceCopy = true"
-
-        // 抬手时必须读取这个标记来决定复制（而不是重新判一次可能已失效的 tapInsideSelection）。
-        src shouldContain "pendingSentenceCopy"
-
-        // 整句复制以当前选区（不是事件坐标）为基准。
-        src shouldContain "copySentenceFromSelection()"
-        src shouldContain "sentenceRangeForSelection("
+    private fun downBlock(src: String): String {
+        val start = src.indexOf("MotionEvent.ACTION_DOWN ->")
+        (start >= 0) shouldBe true
+        val end = src.indexOf("MotionEvent.ACTION_MOVE ->", start)
+        (end > start) shouldBe true
+        return src.substring(start, end)
     }
 
     @Test
-    fun `clearSelection is not called before the inside-selection check on ACTION_DOWN`() {
+    fun `tapping actual text while a selection exists arms sentence selection and never copy`() {
         val src = viewSource()
-        // 截取 ACTION_DOWN 处理块。
-        //
-        // 用"最后一个 ACTION_DOWN 分支开头"定位，而不是靠 downTimeMs 这一行：
-        // 后者在文件里只出现一次但离真正要检查的分支还有一大段注释，窗口边界很容易
-        // 把 `clearSelection()` 截到外面（实测：1200 字符窗口下 cleanIdx = -1，
-        // 于是断言失败却不是代码有问题）。
-        val anchor = "// 已有选择时的按下处理"
-        val anchorIdx = src.indexOf(anchor)
-        (anchorIdx >= 0) shouldBe true
-        // 从注释锚点向后取足够长的窗口，覆盖整个 if/else 分支。
-        val block = src.substring(anchorIdx, minOf(src.length, anchorIdx + 2500))
+        val down = downBlock(src)
 
-        val insideIdx = block.indexOf("tapInsideSelection(event.x, event.y)")
-        val clearIdx = block.indexOf("clearSelection()")
-        // 二者都必须出现（说明这段确实是我们要检查的分支）。
-        (insideIdx >= 0) shouldBe true
-        (clearIdx >= 0) shouldBe true
-        // 关键顺序断言：判"在选区内"必须早于"清空选择"。
-        (insideIdx < clearIdx) shouldBe true
+        // Existing selection + a tap on a real glyph: pending sentence selection (not copy).
+        down shouldContain "hitTestText(event.x, event.y) != null"
+        down shouldContain "pendingSentenceSelection = true"
+        down shouldNotContain "onCopySelection"
+        down shouldNotContain "copySelectionToClipboard()"
+        down shouldNotContain "copyCurrentSelection()"
+
+        // The tap-copies-sentence implementation is gone completely.
+        src shouldNotContain "pendingSentenceCopy"
+        src shouldNotContain "copySentenceFromSelection"
     }
 
     @Test
-    fun `pending flag is reset at the start of every touch`() {
+    fun `ACTION_UP sentence selection only changes the selection so another tap can switch it`() {
         val src = viewSource()
-        // 每次 ACTION_DOWN 都要把标记复位，否则上一次"点选区"的状态会泄漏到下一次触摸。
-        src shouldContain "pendingSentenceCopy = false"
-        val resetCount = Regex("pendingSentenceCopy = false").findAll(src).count()
-        (resetCount >= 1) shouldBe true
+        val selectBlock = src.substringAfter("private fun selectSentenceAt(").substringBefore("\n    }")
+
+        selectBlock shouldContain "NovelSelectionMath.sentenceSelectionAt("
+        selectBlock shouldContain "selection = sentence"
+        selectBlock shouldContain "publishSelectionUi()"
+        selectBlock shouldNotContain "onCopySelection"
+        selectBlock shouldNotContain "copyCurrentSelection"
+        selectBlock shouldNotContain "clearSelection"
+
+        // The ACTION_UP branch hands the tap to selectSentenceAt, not to the clipboard.
+        val upStart = src.indexOf("MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->")
+        (upStart >= 0) shouldBe true
+        val up = src.substring(upStart)
+        up shouldContain "pendingSentenceSelection"
+        up shouldContain "selectSentenceAt(event.x, event.y)"
+        up shouldNotContain "copySentenceFromSelection"
     }
 
     @Test
-    fun `toolbar copy only copies current selection and does not expand to sentence`() {
+    fun `only the explicit toolbar copy action reaches the clipboard callback`() {
         val src = viewSource()
-        // 工具栏「复制」入口只走 copyCurrentSelection；整句复制是另一条独立路径。
         val copyBlock = src.substringAfter("fun copySelectionToClipboard() {").substringBefore("\n    }")
-        copyBlock shouldContain "copyCurrentSelection()"
-        // 复制成功后必须退出选择态，否则宿主收到的 selectionUi 一直非空、工具栏永不消失。
         copyBlock shouldContain "if (copyCurrentSelection()) {"
         copyBlock shouldContain "clearSelection(notify = false)"
-        // 拖手柄必须用抓取偏移回到行底锚点，左右手柄共用同一探针，不能直接拿手指 y 命中。
-        src shouldContain "val anchorY = fingerY - dragGrabOffsetY"
-        src shouldContain "hitTestTextForDrag(anchorX, anchorY - 0.5f)"
-        // 短词/单字选区的中心点击不能被放大后的手柄热区截走：先认视觉握点，
-        // 落在高亮内且不在握点上的触摸必须返回 null 交给“再次点击选区复制整句”。
-        src shouldContain "val visualRadius = handleRadiusPx * 1.25f"
-        src shouldContain "if (tapInsideSelection(x, y)) return null"
+
+        // onCopySelection (the clipboard write in NovelReaderScreen) is invoked only from
+        // copyCurrentSelection's body; sentence selection and touch handling never call it.
+        val copyCurrent = src.substringAfter("private fun copyCurrentSelection(): Boolean {")
+            .substringBefore("\n    }")
+        copyCurrent shouldContain "val copy = onCopySelection ?: return false"
+        copyCurrent shouldContain "copy(text)"
+
+        // The copy path still copies only the current selection (no sentence expansion).
+        copyCurrent shouldContain "selectionBlocks(sel)"
+        copyCurrent shouldContain "NovelSelectionMath.copyText(blocks)"
     }
 
     @Test
-    fun `successful copy clears highlight handles and toolbar while keeping the copied hint`() {
+    fun `blank tap and stopping a fling suppress tap actions instead of selecting or copying`() {
         val src = viewSource()
-        // 两条成功复制路径（工具栏按钮、再次点击高亮整句）都以布尔结果确认复制完成，
-        // 并且只在成功时收起选择；用 notify = false 避免 onCleared 清掉 Copied 提示。
-        src shouldContain "private fun copyCurrentSelection(): Boolean {"
-        src shouldContain "private fun copySentenceFromSelection(): Boolean {"
-        src shouldContain "if (copySentenceFromSelection()) {"
-        src shouldContain "clearSelection(notify = false)"
-        (Regex("clearSelection\\(notify = false\\)").findAll(src).count() >= 2) shouldBe true
-        // 失败时不得伪装成成功（例如空白选区/宿主回调未安装时，不能悄悄清掉用户的选择）。
-        src shouldContain "val copy = onCopySelection ?: return false"
-        src shouldContain "return copyCurrentSelection()"
-        // clearSelection 自身负责清 selection、隐藏 UI 并 invalidate；notify 只影响 onCleared。
+        val down = downBlock(src)
+        down shouldContain "val stoppedInertia = flingActive"
+        down shouldContain "if (selection != null)"
+        down shouldContain "if (!stoppedInertia && hitTestText(event.x, event.y) != null)"
+        down shouldContain "suppressTapForTouch = true"
+        down shouldContain "if (stoppedInertia)"
+
+        val upStart = src.indexOf("MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->")
+        val up = src.substring(upStart, src.indexOf("// --- 文本选择与复制", upStart))
+        up shouldContain "!suppressTapForTouch"
+        up shouldContain "pendingSentenceSelection = false"
+        up shouldContain "suppressTapForTouch = false"
+    }
+
+    @Test
+    fun `long press requires a strict body glyph hit and visible attached view`() {
+        val src = viewSource()
+        val schedule = src.substringAfter("private fun scheduleSelectionLongPress(x: Float, y: Float) {")
+            .substringBefore("private fun cancelSelectionLongPress()")
+        schedule shouldContain "if (!isAttachedToWindow || windowVisibility != View.VISIBLE) return"
+        schedule shouldContain "if (hitTestText(x, y) == null) return"
+        schedule shouldContain
+            "if (dragging || !isAttachedToWindow || windowVisibility != View.VISIBLE) return@Runnable"
+        schedule shouldContain "val hit = hitTestText(x, y) ?: return@Runnable"
+        schedule shouldContain "wordSelectionAt(hit)"
+        schedule shouldNotContain "onCopySelection"
+    }
+
+    @Test
+    fun `selection hit test uses strict glyph bounds and clamps drags to the body prefix`() {
+        val src = viewSource()
+        val hitBlock = src.substringAfter("private fun hitInSegment(").substringBefore("private class TextHit")
+        hitBlock shouldContain "strict: Boolean"
+        hitBlock shouldContain "if (strict) {"
+        hitBlock shouldContain "localX < lineLeft || localX > lineRight"
+        hitBlock shouldContain "localY < baseline + paint.ascent() || localY > baseline + paint.descent()"
+        hitBlock shouldContain "NovelSelectionMath.isSelectableGlyphChar(layout.text, charIndex, seg.bodyStart)"
+        hitBlock shouldContain "seg.bodyStart.coerceAtMost(lineEnd)"
+        // The strict start path must not clamp a blank x/y into a nearby character.
+        src shouldContain "strict = true"
+        src shouldContain "strict = false"
+
+        val selectionBlocks = src.substringAfter(
+            "private fun selectionBlocks(",
+        ).substringBefore("private fun copyCurrentSelection")
+        selectionBlocks shouldContain "NovelSelectionMath.selectedBodyText(display, seg.bodyStart, from, to)"
+        selectionBlocks shouldNotContain "display.length - seg.rawText.length"
+
+        val selectAll = src.substringAfter(
+            "private fun selectAllText() {",
+        ).substringBefore("fun copySelectionToClipboard()")
+        selectAll shouldContain "selection = NovelSelection(firstIndex, firstSeg.bodyStart, lastIndex, lastText.length)"
+    }
+
+    @Test
+    fun `successful toolbar copy clears chrome without clearing the copied hint`() {
+        val src = viewSource()
         val clearBlock = src.substringAfter("private fun clearSelection(notify: Boolean = true) {")
             .substringBefore("\n    }")
         clearBlock shouldContain "selection = null"
         clearBlock shouldContain "onSelectionUiChanged?.invoke(null)"
         clearBlock shouldContain "if (notify) onSelectionCleared?.invoke()"
+
+        val dragBlock = src.substringAfter("private fun dragHandleTo(").substringBefore("private fun linkAt(")
+        dragBlock shouldContain "val anchorX = fingerX - dragGrabOffsetX"
+        dragBlock shouldContain "val anchorY = fingerY - dragGrabOffsetY"
+        dragBlock shouldContain "hitTestTextForDrag(anchorX, anchorY - 0.5f)"
     }
 }

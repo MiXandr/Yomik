@@ -2,6 +2,7 @@ package tachiyomi.domain.novel.service
 
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.preference.PreferenceStore
+import tachiyomi.core.common.preference.TriState
 import tachiyomi.core.common.preference.getEnum
 import tachiyomi.domain.novel.model.NovelDisplayMode
 import tachiyomi.domain.novel.model.NovelSort
@@ -91,6 +92,30 @@ class NovelLibraryPreferences(
     val sortAscendingOverride: Preference<String> = preferenceStore.getString(
         "pref_novel_sort_ascending_override",
         "",
+    )
+
+    /**
+     * 筛选：与漫画书库同一套三态语义（不过滤 / 只保留命中 / 排除命中），可同时组合。
+     * 旧实现是单选的 NovelLibraryCategory 会话状态，这里替换为持久化的独立筛选维度。
+     */
+    val filterFavorites: Preference<TriState> = preferenceStore.getEnum(
+        "pref_filter_novel_favorites",
+        TriState.DISABLED,
+    )
+
+    val filterUnread: Preference<TriState> = preferenceStore.getEnum(
+        "pref_filter_novel_unread",
+        TriState.DISABLED,
+    )
+
+    val filterReading: Preference<TriState> = preferenceStore.getEnum(
+        "pref_filter_novel_reading",
+        TriState.DISABLED,
+    )
+
+    val filterCompleted: Preference<TriState> = preferenceStore.getEnum(
+        "pref_filter_novel_completed",
+        TriState.DISABLED,
     )
 
     /**

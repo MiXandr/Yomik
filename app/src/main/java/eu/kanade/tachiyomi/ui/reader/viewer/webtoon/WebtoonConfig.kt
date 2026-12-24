@@ -98,7 +98,7 @@ class WebtoonConfig(
             .launchIn(scope)
     }
 
-    override var navigator: ViewerNavigation = defaultNavigation()
+    override var navigator: ViewerNavigation = DisabledNavigation()
         set(value) {
             field = value.also { it.invertMode = tappingInverted }
         }
@@ -108,14 +108,12 @@ class WebtoonConfig(
     }
 
     override fun updateNavigation(navigationMode: Int) {
-        this.navigator = when (navigationMode) {
-            0 -> defaultNavigation()
+        this.navigator = when (ReaderPreferences.normalizeTapZone(navigationMode)) {
             1 -> LNavigation()
             2 -> KindlishNavigation()
             3 -> EdgeNavigation()
             4 -> RightAndLeftNavigation()
-            5 -> DisabledNavigation()
-            else -> defaultNavigation()
+            else -> DisabledNavigation()
         }
         navigationModeChangedListener?.invoke()
     }

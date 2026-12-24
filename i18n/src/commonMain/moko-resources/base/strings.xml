@@ -26,7 +26,7 @@
     <string name="label_manga_source_local">Local</string>
     <string name="label_manga_source_server">Server</string>
     <string name="remote_server_none">No server added yet</string>
-    <string name="remote_server_none_message">Add a server that exposes a YACReader-compatible HTTP API to browse and read its comics here. Any host that runs one works - a NAS, a home server, a PC or a remote machine. The app tries the LAN address first and falls back to the remote address automatically.</string>
+    <string name="remote_server_none_message">Add a YACReader-compatible server to browse and read its comics.</string>
     <string name="remote_add_server">Add server</string>
     <string name="remote_edit_server">Edit server</string>
     <string name="remote_browse">Browse</string>
@@ -64,9 +64,9 @@
     <string name="remote_last_failures">Last failures:</string>
     <string name="remote_last_good">Last working endpoint:</string>
     <string name="pref_category_remote_server">Server</string>
-    <string name="pref_remote_server_summary">Manage the server connection (address, port, test connection, diagnostics)</string>
+    <string name="pref_remote_server_summary">Connection and access</string>
     <string name="pref_show_server_manga_in_navigation">Show server manga in navigation</string>
-    <string name="pref_show_server_manga_in_navigation_summary">Show the "Server manga" entry in the bottom navigation. Turning this off only hides the entry: the server feature keeps working and stays reachable from Settings.</string>
+    <string name="pref_show_server_manga_in_navigation_summary">Show the Server manga entry in the bottom navigation.</string>
     <string name="remote_server_reachable_unexpected">The server was reached, but its response is not what the app expects (HTTP error or incompatible protocol version).</string>
     <string name="remote_server_identity_mismatch">The server responding here does not match the saved one (library IDs differ). Make sure the address points to the same server; auto-updating was skipped.</string>
     <string name="remote_port_auto_updated">Auto-detected the server's new port: %1$s. Addresses were updated automatically.</string>
@@ -123,7 +123,7 @@
     <string name="remote_plaintext_warning">This server uses unencrypted HTTP. The access token, and everything you browse, can be read by anyone on the same network.</string>
     <string name="remote_access_token_label">Access token</string>
     <string name="remote_access_token_hint">The token you set in YACReader Library on the server</string>
-    <string name="remote_access_token_help">The server no longer accepts anonymous requests. Paste the access token from the server's settings here. Without it you can still browse servers that have not enabled authentication, but deletions will be refused.</string>
+    <string name="remote_access_token_help">Only needed when the server has an access token enabled. Servers without a token stay anonymous; the server itself decides what may be deleted.</string>
     <string name="remote_access_token_generate">Generate</string>
     <string name="remote_access_token_invalid_empty">Enter an access token.</string>
     <string name="remote_access_token_invalid_too_short">The token is too short (at least 16 characters).</string>
@@ -203,9 +203,7 @@
     <string name="novel_toc_expand">Expand</string>
     <string name="novel_toc_collapse">Collapse</string>
     <string name="novel_tap_page_turn">Tap sides to turn pages</string>
-    <string name="novel_tap_page_turn_summary">When enabled, tapping the left/right side of the reading area turns a page. When disabled, tapping no longer turns pages and only opens the controls.</string>
     <string name="novel_toolbar_swipe_auto_hide">Hide toolbar when scrolling</string>
-    <string name="novel_toolbar_swipe_auto_hide_summary">After you bring up the toolbar, scrolling the text hides it again. Turn this off to keep the toolbar while scrolling; it will still hide after a few seconds without interaction.</string>
     <string name="novel_settings">Reading settings</string>
     <string name="novel_font_size">Font size: %d</string>
     <string name="novel_line_height">Line spacing: %.1f</string>
@@ -226,6 +224,18 @@
     <string name="novel_text_align_left">Left</string>
     <string name="novel_text_align_justify">Justify</string>
     <string name="novel_text_align_center">Center</string>
+    <string name="novel_underline_style">Underline style</string>
+    <string name="novel_underline_none">None</string>
+    <string name="novel_underline_single">Single</string>
+    <string name="novel_underline_double">Double</string>
+    <string name="novel_underline_dashed">Dashed</string>
+    <string name="novel_underline_wavy">Wavy</string>
+ <string name="novel_chinese_conversion">Simplified / Traditional conversion</string>
+ <string name="novel_conversion_original">Original</string>
+ <string name="novel_conversion_simplified">Simplified</string>
+ <string name="novel_conversion_traditional">Traditional</string>
+    <string name="novel_pinyin_annotation">Pinyin annotation</string>
+    <string name="pref_category_novel_reading_aids">Reading aids</string>
     <string name="novel_auto_page">Auto page turn</string>
     <string name="novel_auto_scroll">Auto scroll</string>
     <string name="novel_theme_sepia">Sepia</string>
@@ -272,18 +282,10 @@
     <string name="novel_progress_jump_hint">0 – 100</string>
     <string name="novel_progress_jump_invalid">Enter a number between 0 and 100</string>
     <string name="novel_progress_jump_go">Jump</string>
-    <string name="novel_background_texture">Background texture</string>
-    <string name="novel_background_texture_summary">Fine woven grain on dark reading themes; disabled on light themes</string>
     <string name="label_settings">Settings</string>
     <string name="label_library">Library</string>
     <string name="label_recent_updates">Updates</string>
     <string name="label_upcoming">Upcoming</string>
-    <!-- 桌面长按快捷方式（App Shortcuts）的三个入口标签。 -->
-    <string name="shortcut_continue_reading">Continue reading</string>
-    <string name="shortcut_comic_shelf">Manga shelf</string>
-    <string name="shortcut_novel_shelf">Novel shelf</string>
-    <!-- 「继续阅读」快捷方式没有可恢复记录时的提示。 -->
-    <string name="shortcut_continue_reading_empty">No reading history to resume</string>
     <string name="label_recent_manga">History</string>
     <string name="label_sources">Sources</string>
     <string name="label_backup">Backup and restore</string>
@@ -325,6 +327,7 @@
     <string name="action_sort_date_added">Date added</string>
         <string name="action_sort_random">Random</string>
     <string name="action_search">Search</string>
+    <string name="action_back_to_top">Back to top</string>
     <string name="action_search_hint">Search…</string>
     <string name="action_search_settings">Search settings</string>
     <string name="action_global_search">Global search</string>
@@ -473,13 +476,18 @@
     <!-- Preferences -->
       <!-- Subsections -->
     <string name="pref_category_general">General</string>
-    <string name="pref_category_appearance">Appearance</string>
-    <string name="pref_category_library">Library</string>
+    <string name="pref_category_appearance">Reading appearance</string>
+    <string name="pref_category_library">Local library</string>
+    <string name="library_total_chapters">Total chapters: %1$d</string>
     <string name="pref_category_reader">Manga reader</string>
     <string name="pref_category_novel_reader">Novel reader</string>
     <string name="pref_novel_reader_summary">Font, layout, theme</string>
+    <string name="pref_reading_aids_summary">Underline, script conversion, pinyin</string>
         <string name="pref_category_advanced">Advanced</string>
     <string name="pref_category_about">About</string>
+    <string name="settings_section_reading">Appearance &amp; reading</string>
+    <string name="settings_section_content">Content &amp; data</string>
+    <string name="settings_section_system">System &amp; about</string>
 
     <string name="pref_appearance_summary">Theme, date &amp; time format</string>
     <string name="pref_library_summary">Categories, chapter swipe</string>

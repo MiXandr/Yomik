@@ -30,6 +30,7 @@ import eu.kanade.presentation.library.DiscoveredContentDialog
 import eu.kanade.presentation.library.components.LibraryLocateUi
 import eu.kanade.presentation.manga.components.LibraryBottomActionMenu
 import eu.kanade.presentation.novel.NovelLibraryScreen
+import eu.kanade.presentation.theme.ReadingCenterTheme
 import eu.kanade.presentation.util.Tab
 import eu.kanade.tachiyomi.data.library.HiddenSpaceTapDetector
 import eu.kanade.tachiyomi.data.library.LibraryLocate
@@ -63,7 +64,7 @@ data object NovelsTab : Tab {
 
         val scanState by viewModel.scanState.collectAsStateWithLifecycle()
         val novels by viewModel.novels.collectAsStateWithLifecycle()
-        val category by viewModel.categoryState.collectAsStateWithLifecycle()
+        val filters by viewModel.filters.collectAsStateWithLifecycle()
         val searchQuery by viewModel.searchQueryState.collectAsStateWithLifecycle()
         val displayMode by viewModel.displayMode.collectAsStateWithLifecycle()
         val sortMode by viewModel.sortMode.collectAsStateWithLifecycle()
@@ -135,10 +136,12 @@ data object NovelsTab : Tab {
             }
         }
 
+        // 与仪表盘、漫画书库共用同一个 ReadingCenter 背景主题，避免三者出现底色色差。
+        ReadingCenterTheme {
         NovelLibraryScreen(
             scanState = scanState,
             novels = novels,
-            category = category,
+            filters = filters,
             categories = categoryTabs,
             selectedCategoryId = selectedCategoryId,
             searchQuery = searchQuery,
@@ -149,7 +152,8 @@ data object NovelsTab : Tab {
             selection = selection,
             columnsPortrait = columnsPortrait,
             columnsLandscape = columnsLandscape,
-            onCategoryChange = viewModel::setCategory,
+            onToggleFilter = viewModel::toggleFilter,
+            onClearFilters = viewModel::clearFilters,
             onSelectCategory = viewModel::setSelectedCategoryId,
             onSearchQueryChange = viewModel::setSearchQuery,
             onDisplayModeChange = viewModel::setDisplayMode,
@@ -184,6 +188,7 @@ data object NovelsTab : Tab {
                 )
             },
         )
+        }
 
         when (val current = dialog) {
             null -> {}

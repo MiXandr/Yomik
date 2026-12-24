@@ -6,8 +6,8 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.Menu
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -25,7 +25,7 @@ import tachiyomi.presentation.core.i18n.stringResource
 import kotlin.time.Clock
 
 /**
- * 仪表盘顶部（轻量，不占大块）：标题「阅读中心」+ 搜索入口 + 「更多」入口。
+ * 仪表盘顶部（轻量，不占大块）：标题「阅读中心」+ 搜索入口 + 「设置」入口。
  *
  * ## 为什么不再显示日期
  *
@@ -36,13 +36,11 @@ import kotlin.time.Clock
  * 统计卡去掉标题行。日期本身不承载任何统计口径（口径全部来自 `GetReadingStats`），
  * 删除它不影响任何数字。
  *
- * ## 为什么「更多」在这里
+ * ## 设置入口
  *
- * 本轮按用户要求把底部导航固定为 **漫画 / 仪表盘 / 小说** 三项，底栏不再有「更多」。
- * 但「更多」页本身（分类 / 数据与储存 / 扩展 / 设置 / 关于）**仍然需要可达** ——
- * 用户明确要求把它移到仪表盘右上角。因此这里在搜索按钮右侧补一个「更多」图标按钮，
- * 与搜索按钮同一行、同一 `IconButton` 规格（48dp 触摸区、中性色 tint），
- * 保持与既有顶栏视觉一致，不引入新的按钮样式。
+ * 旧的 MoreScreen（分类 / 数据与储存 / 设置 / 关于）一级目录已经并入唯一的新版设置主页。
+ * 这个齿轮按钮现在直接打开 SettingsScreen；分类管理仍在设置的 Library 分类中，不再有
+ * “进入旧版设置后再点一次设置”的中间页。图标与搜索按钮同一行、同一 IconButton 规格。
  *
  * [onOpenMore] 为 null 时不渲染该按钮（保留"无入口"的调用场景，例如预览）。
  */
@@ -85,10 +83,8 @@ fun DashboardHeader(
         if (onOpenMore != null) {
             IconButton(onClick = onOpenMore) {
                 Icon(
-                    // 与底栏原先「更多」用的是同一个图标语义（Menu），
-                    // 用户从底栏位置迁移到右上角后仍能一眼认得。
-                    imageVector = Icons.Outlined.Menu,
-                    contentDescription = stringResource(MR.strings.label_more),
+                    imageVector = Icons.Outlined.Settings,
+                    contentDescription = stringResource(MR.strings.label_settings),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }

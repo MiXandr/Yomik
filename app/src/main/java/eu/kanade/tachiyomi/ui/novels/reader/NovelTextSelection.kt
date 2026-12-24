@@ -253,12 +253,29 @@ object NovelSelectionMath {
      *
      * @return 词有意义时返回完整词边界；纯标点/空白或无可用边界时回退到单字符。
      */
-    fun wordSelectionRange(text: CharSequence, offset: Int, boundaries: IntArray): IntRange {
+    fun wordSelectionRange(
+        text: CharSequence,
+        offset: Int,
+        boundaries: IntArray,
+        bodyStart: Int = 0,
+    ): IntRange {
         val length = text.length
         if (length <= 0) return 0 until 0
-        val candidate = wordRangeFromBoundaries(length, offset, boundaries)
-        if (isMeaningfulWord(text, candidate)) return candidate
-        val c = offset.coerceIn(0, length - 1)
+        val safeBody = bodyStart.coerceIn(0, length)
+        if (safeBody >= length) return length until length
+        val target = offset.coerceIn(safeBody, length - 1)
+        val candidate = wordRangeFromBoundaries(length, target, boundaries)
+        // The display text contains the layout prefix before bodyStart. ICU sees that prefix
+        // as whitespace and normally puts the boundary at bodyStart, but clamp explicitly so
+        // a word can never extend into the first-line indent/list marker.
+        val boundedStart = maxOf(candidate.first, safeBody)
+        val bounded = if (boundedStart <= candidate.last) {
+            boundedStart..candidate.last
+        } else {
+            IntRange.EMPTY
+        }
+        if (isMeaningfulWord(text, bounded)) return bounded
+        val c = target
         return c until (c + 1)
     }
 
@@ -294,6 +311,22 @@ object NovelSelectionMath {
     }
 
     /**
+     * Whether [text] at [index] is an actual, visible body glyph that may start a selection.
+     *
+     * Layout-only prefixes (first-line indent / list marker) live before [bodyStart] and are
+     * never selectable. Whitespace and format/control code units are not glyphs either: the
+     * indentation and paragraph gaps must not turn a long-press or sentence tap into selection.
+     * The raw text itself is deliberately not inspected or modified here.
+     */
+    fun isSelectableGlyphChar(text: CharSequence, index: Int, bodyStart: Int): Boolean {
+        if (index < bodyStart || index !in text.indices) return false
+        val ch = text[index]
+        if (ch.isWhitespace() || Character.isSpaceChar(ch) || Character.isISOControl(ch)) return false
+        val type = Character.getType(ch)
+        return type != Character.FORMAT.toInt()
+    }
+
+    /**
      * [offset] 所在的**整句**范围（闭开区间，`last + 1` 为独占结束下标）。
      *
      * 等价于把 `[offset, offset + 1)` 作为选区调用 [sentenceRangeForSelection]。
@@ -303,6 +336,39 @@ object NovelSelectionMath {
         if (length == 0) return 0 until 0
         val at = offset.coerceIn(0, length - 1)
         return sentenceRangeForSelection(text, at, at + 1)
+    }
+
+    /**
+     * Builds the selection for the complete sentence under the tapped body glyph.
+     *
+     * [display] is the laid-out text and [raw] its original paragraph text. [bodyStart] is the
+     * explicit boundary between the layout-only prefix and the raw paragraph (it is **not**
+     * inferred from whitespace). The returned offsets are in display coordinates and never
+     * include the prefix. The old selection is intentionally not consulted: tapping another
+     * sentence while text is already selected must move the selection to the tapped sentence.
+     *
+     * @return null when [displayOffset] is not on a real raw character or the sentence is empty.
+     */
+    fun sentenceSelectionAt(
+        segmentIndex: Int,
+        display: CharSequence,
+        raw: CharSequence,
+        bodyStart: Int,
+        displayOffset: Int,
+    ): NovelSelection? {
+        if (raw.isEmpty() || bodyStart !in 0..display.length) return null
+        if (bodyStart + raw.length > display.length) return null
+        val rawOffset = displayOffset - bodyStart
+        if (rawOffset !in raw.indices) return null
+        if (!isSelectableGlyphChar(display, displayOffset, bodyStart)) return null
+        val sentence = sentenceRange(raw, rawOffset)
+        if (sentence.isEmpty()) return null
+        // sentenceRange returns an inclusive IntRange. Convert its exclusive end, then shift
+        // back into display coordinates so drawing and handle dragging use the same coordinates.
+        val start = (bodyStart + sentence.first).coerceIn(bodyStart, display.length)
+        val end = (bodyStart + sentence.last + 1).coerceIn(start, display.length)
+        if (end <= start) return null
+        return NovelSelection(segmentIndex, start, segmentIndex, end)
     }
 
     /**
@@ -397,11 +463,17 @@ object NovelSelectionMath {
                 continue
             }
             if (isSentenceTerminatorAt(text, i)) {
-                // 连续句末标点（？！、……、...）全部属于同一句。
+                // 连续句末标点（？！、……、...）全部属于同一句。收尾引号/右括号之后还可能
+                // 再跟一个句末标点（“走吧。”！），所以标点与收尾符号在同一个循环里交替吞并，
+                // 而不是先吞完标点再只吞一次收尾符号。
                 var j = i + 1
-                while (j < length && isSentenceTerminatorAt(text, j)) j++
-                // 句末收尾引号/右括号并入本句。
-                while (j < length && text[j] in TRAILING_MARKS) j++
+                while (j < length) {
+                    when {
+                        isSentenceTerminatorAt(text, j) -> j++
+                        text[j] in TRAILING_MARKS -> j++
+                        else -> break
+                    }
+                }
                 append(sentenceStart, j)
                 i = j
                 sentenceStart = j
@@ -425,4 +497,90 @@ object NovelSelectionMath {
         .map { it.toString().trimEnd() }
         .filter { it.isNotEmpty() }
         .joinToString("\n")
+
+    /**
+     * 选区 [startInclusive, endExclusive) 对正文可复制文本的切片。
+     *
+     * 只跳过布局前缀 [bodyStart]（首行缩进与列表标记），不会把原文自身的字符、空格或换行
+     * 写回/改写。若选区完全落在布局前缀里则返回 null（应当根本没有这样的合法选区）。
+     */
+    fun selectedBodyText(
+        display: CharSequence,
+        bodyStart: Int,
+        startInclusive: Int,
+        endExclusive: Int,
+    ): CharSequence? {
+        if (bodyStart !in 0..display.length) return null
+        val from = maxOf(startInclusive, bodyStart).coerceIn(0, display.length)
+        val to = endExclusive.coerceIn(from, display.length)
+        if (to <= from) return null
+        return display.subSequence(from, to)
+    }
+}
+
+/**
+ * Pure horizontal geometry for the justified lines drawn by `NovelPagedView`.
+ *
+ * Justification advances each glyph by `width + step`, while `Layout.getPrimaryHorizontal`
+ * still reports natural positions. Hit-testing and selection handles must use the same
+ * positions as the renderer, otherwise the first-line indent looks blank but hits a body
+ * character (and vice versa). These helpers are Android-free so the mapping is unit-tested.
+ */
+object NovelGlyphGeometry {
+    /** Matches the drawing decision: a line is stretched only when it falls short by >= 0.5em. */
+    fun shouldStretch(
+        justify: Boolean,
+        layoutWidth: Int,
+        lineLeft: Float,
+        naturalWidth: Float,
+        textSize: Float,
+    ): Boolean = justify && layoutWidth - lineLeft - naturalWidth >= textSize * 0.5f
+
+    /** Extra gap inserted between adjacent glyphs on a stretched line. */
+    fun step(extra: Float, glyphCount: Int): Float = extra / (glyphCount - 1).coerceAtLeast(1)
+
+    /**
+     * `starts[0..glyphCount]` are the drawn left/right edges of [widths]. The last entry is
+     * the right edge of the last glyph; no inter-glyph gap is appended after it.
+     */
+    fun starts(lineLeft: Float, widths: FloatArray, step: Float): FloatArray {
+        val out = FloatArray(widths.size + 1)
+        out[0] = lineLeft
+        for (i in widths.indices) {
+            out[i + 1] = out[i] + widths[i] + if (i < widths.lastIndex) step else 0f
+        }
+        return out
+    }
+
+    /** Glyph index under [x]; a boundary belongs to the glyph on its right. */
+    fun charIndexAt(starts: FloatArray, x: Float): Int {
+        val count = starts.size - 1
+        if (count <= 0) return 0
+        if (x <= starts[0]) return 0
+        if (x >= starts[count]) return count - 1
+        var low = 0
+        var high = count - 1
+        while (low <= high) {
+            val mid = (low + high) ushr 1
+            if (x < starts[mid + 1]) high = mid - 1 else low = mid + 1
+        }
+        return low.coerceIn(0, count - 1)
+    }
+
+    /** Nearest drawn character boundary to [x], for mapping a selection handle. */
+    fun nearestBoundary(starts: FloatArray, x: Float): Int {
+        val count = starts.size - 1
+        if (count <= 0) return 0
+        if (x <= starts[0]) return 0
+        if (x >= starts[count]) return count
+        var low = 0
+        var high = count
+        while (low < high) {
+            val mid = (low + high) ushr 1
+            if (x < starts[mid]) high = mid else low = mid + 1
+        }
+        val right = low.coerceIn(1, count)
+        val left = right - 1
+        return if (x - starts[left] <= starts[right] - x) left else right
+    }
 }

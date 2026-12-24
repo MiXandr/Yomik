@@ -33,7 +33,6 @@ import eu.kanade.presentation.components.relativeDateText
 import eu.kanade.presentation.manga.components.MangaCover
 import eu.kanade.presentation.novel.NovelCover
 import eu.kanade.presentation.util.formatChapterNumber
-import eu.kanade.presentation.util.sharedCover
 import eu.kanade.tachiyomi.ui.dashboard.ContinueComic
 import eu.kanade.tachiyomi.ui.dashboard.ContinueNovel
 import tachiyomi.domain.novel.content.NovelProgress
@@ -237,13 +236,9 @@ private fun ContinueComicCard(
         Column {
             MangaCover.Book(
                 // MangaCover.Book 内部自带 aspectRatio(2/3)，这里只给宽度即可得到正确的竖版封面。
-                // 共享元素来源端：从「继续阅读」卡片进详情页时封面连续放大。
-                // 注意这里用的是 manga_<id>（**详情页**的 key），而不是小说那套 novel_<id>；
-                // 点击卡片进的是阅读器（Activity）而非详情页，因此这个 key 只有在
-                // 点封面进入 MangaScreen 时才会配对 —— 这正是需求里"按来源位置决定转场"的落点。
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .sharedCover("manga_${item.mangaId}"),
+                // 不再使用跨页面共享元素：首页 Pager 同时组合仪表盘与书库，同一封面会有
+                // 多个来源；返回时共享元素会重复绘制/飞向错误 Tab。导航只做普通 shared-axis。
+                modifier = Modifier.fillMaxWidth(),
                 data = item.cover,
                 contentDescription = item.title,
                 // **整个卡片（含封面）都直接恢复阅读**（0.0.2 需求 3）。
@@ -303,9 +298,6 @@ private fun ContinueNovelCard(
                     .fillMaxWidth()
                     .aspectRatio(MangaCover.Book.ratio)
                     .clip(MaterialTheme.shapes.medium)
-                    // 共享元素来源端：从仪表盘卡片进入小说详情页时封面连续放大。
-                    // key 与 NovelDetailScreen 的目标端一致（novel_<id>）。
-                    .sharedCover("novel_${item.novel.id}")
                     // **封面与卡片同一行为：直接恢复阅读**（0.0.2 需求 3）。
                     // 旧实现封面单独接详情页，而封面占了卡片一半以上的面积 ——
                     // 点「继续阅读」最常点到的地方反而是"进详情页"。

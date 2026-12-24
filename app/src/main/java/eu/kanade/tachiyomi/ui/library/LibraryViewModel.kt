@@ -111,31 +111,9 @@ class LibraryViewModel(
             }
             .launchIn(viewModelScope)
 
-        combine(
-            libraryPreferences.categoryTabs.changes(),
-            libraryPreferences.categoryNumberOfItems.changes(),
-            libraryPreferences.showContinueReadingButton.changes(),
-        ) { a, b, c -> arrayOf(a, b, c) }
-            .onEach { (showCategoryTabs, showMangaCount, showMangaContinueButton) ->
-                mutableState.update { state ->
-                    state.copy(
-                        showCategoryTabs = showCategoryTabs,
-                        showMangaCount = showMangaCount,
-                        showMangaContinueButton = showMangaContinueButton,
-                    )
-                }
-            }
-            .launchIn(viewModelScope)
-
         getLibraryItemPreferencesFlow()
             .map { prefs ->
-                listOf(
-                    prefs.filterUnread,
-                    prefs.filterStarted,
-                    prefs.filterBookmarked,
-                    prefs.filterCompleted,
-                    prefs.filterIntervalCustom,
-                )
+                listOf(prefs.filterUnread, prefs.filterStarted)
                     .any { it != TriState.DISABLED }
             }
             .distinctUntilChanged()
@@ -332,9 +310,6 @@ class LibraryViewModel(
         val skipOutsideReleasePeriod = preferences.skipOutsideReleasePeriod
         val filterUnread = preferences.filterUnread
         val filterStarted = preferences.filterStarted
-        val filterBookmarked = preferences.filterBookmarked
-        val filterCompleted = preferences.filterCompleted
-        val filterIntervalCustom = preferences.filterIntervalCustom
 
         val filterFnUnread: (LibraryItem) -> Boolean = {
             applyFilter(filterUnread) { it.libraryManga.unreadCount > 0 }
@@ -344,28 +319,9 @@ class LibraryViewModel(
             applyFilter(filterStarted) { it.libraryManga.hasStarted }
         }
 
-        val filterFnBookmarked: (LibraryItem) -> Boolean = {
-            applyFilter(filterBookmarked) { it.libraryManga.hasBookmarks }
-        }
-
-        val filterFnCompleted: (LibraryItem) -> Boolean = {
-            applyFilter(filterCompleted) { it.libraryManga.manga.status.toInt() == SManga.COMPLETED }
-        }
-
-        val filterFnIntervalCustom: (LibraryItem) -> Boolean = {
-            if (skipOutsideReleasePeriod) {
-                applyFilter(filterIntervalCustom) { it.libraryManga.manga.fetchInterval < 0 }
-            } else {
-                true
-            }
-        }
-
         return fastFilter {
             filterFnUnread(it) &&
-                filterFnStarted(it) &&
-                filterFnBookmarked(it) &&
-                filterFnCompleted(it) &&
-                filterFnIntervalCustom(it)
+                filterFnStarted(it)
         }
     }
 
@@ -416,9 +372,6 @@ class LibraryViewModel(
                 LibrarySort.Type.LastRead -> {
                     manga1.libraryManga.lastRead.compareTo(manga2.libraryManga.lastRead)
                 }
-                LibrarySort.Type.LastUpdate -> {
-                    manga1.libraryManga.manga.lastUpdate.compareTo(manga2.libraryManga.manga.lastUpdate)
-                }
                 LibrarySort.Type.UnreadCount -> when {
                     // Ensure unread content comes first
                     manga1.libraryManga.unreadCount == manga2.libraryManga.unreadCount -> 0
@@ -428,15 +381,6 @@ class LibraryViewModel(
                 }
                 LibrarySort.Type.TotalChapters -> {
                     manga1.libraryManga.totalChapters.compareTo(manga2.libraryManga.totalChapters)
-                }
-                LibrarySort.Type.LatestChapter -> {
-                    manga1.libraryManga.latestUpload.compareTo(manga2.libraryManga.latestUpload)
-                }
-                LibrarySort.Type.ChapterFetchDate -> {
-                    manga1.libraryManga.chapterFetchedAt.compareTo(manga2.libraryManga.chapterFetchedAt)
-                }
-                LibrarySort.Type.DateAdded -> {
-                    manga1.libraryManga.manga.dateAdded.compareTo(manga2.libraryManga.manga.dateAdded)
                 }
                 LibrarySort.Type.Random -> {
                     error("Why Are We Still Here? Just To Suffer?")
@@ -461,27 +405,14 @@ class LibraryViewModel(
 
     private fun getLibraryItemPreferencesFlow(): Flow<ItemPreferences> {
         return combine(
-            libraryPreferences.unreadBadge.changes(),
-            libraryPreferences.localBadge.changes(),
-            libraryPreferences.languageBadge.changes(),
             libraryPreferences.autoUpdateMangaRestrictions.changes(),
-
             libraryPreferences.filterUnread.changes(),
             libraryPreferences.filterStarted.changes(),
-            libraryPreferences.filterBookmarked.changes(),
-            libraryPreferences.filterCompleted.changes(),
-            libraryPreferences.filterIntervalCustom.changes(),
         ) {
             ItemPreferences(
-                unreadBadge = it[0] as Boolean,
-                localBadge = it[1] as Boolean,
-                languageBadge = it[2] as Boolean,
-                skipOutsideReleasePeriod = LibraryPreferences.MANGA_OUTSIDE_RELEASE_PERIOD in (it[3] as Set<*>),
-                filterUnread = it[4] as TriState,
-                filterStarted = it[5] as TriState,
-                filterBookmarked = it[6] as TriState,
-                filterCompleted = it[7] as TriState,
-                filterIntervalCustom = it[8] as TriState,
+                skipOutsideReleasePeriod = LibraryPreferences.MANGA_OUTSIDE_RELEASE_PERIOD in (it[0] as Set<*>),
+                filterUnread = it[1] as TriState,
+                filterStarted = it[2] as TriState,
             )
         }
     }
@@ -528,9 +459,8 @@ class LibraryViewModel(
             sourceName = source.name.lowercase(),
             sourceLanguage = source.lang,
             badges = LibraryItem.Badges(
-                unreadCount = if (preferences.unreadBadge) unreadCount else 0,
-                isLocal = if (preferences.localBadge) manga.isLocal() else false,
-                sourceLanguage = if (preferences.languageBadge) source.lang else "",
+                unreadCount = unreadCount,
+                isLocal = manga.isLocal(),
             ),
         )
     }
@@ -765,6 +695,12 @@ class LibraryViewModel(
         mutableState.update { it.copy(searchQuery = query) }
     }
 
+    /** 空态「取消筛选」：清除本地漫画书架当前启用的未读/阅读过筛选。 */
+    fun clearFilters() {
+        libraryPreferences.filterUnread.set(TriState.DISABLED)
+        libraryPreferences.filterStarted.set(TriState.DISABLED)
+    }
+
     /**
      * Prepare the local comic shelf for a "locate file" request coming from the global search.
      *
@@ -780,9 +716,6 @@ class LibraryViewModel(
         search(null)
         libraryPreferences.filterUnread.set(TriState.DISABLED)
         libraryPreferences.filterStarted.set(TriState.DISABLED)
-        libraryPreferences.filterBookmarked.set(TriState.DISABLED)
-        libraryPreferences.filterCompleted.set(TriState.DISABLED)
-        libraryPreferences.filterIntervalCustom.set(TriState.DISABLED)
     }
 
     fun updateActiveCategoryIndex(index: Int) {
@@ -928,16 +861,9 @@ class LibraryViewModel(
 
     @Immutable
     private data class ItemPreferences(
-        val unreadBadge: Boolean,
-        val localBadge: Boolean,
-        val languageBadge: Boolean,
         val skipOutsideReleasePeriod: Boolean,
-
         val filterUnread: TriState,
         val filterStarted: TriState,
-        val filterBookmarked: TriState,
-        val filterCompleted: TriState,
-        val filterIntervalCustom: TriState,
     )
 
     @Immutable
@@ -975,9 +901,6 @@ class LibraryViewModel(
         val searchQuery: String? = null,
         val selection: Set</* Manga */ Long> = setOf(),
         val hasActiveFilters: Boolean = false,
-        val showCategoryTabs: Boolean = false,
-        val showMangaCount: Boolean = false,
-        val showMangaContinueButton: Boolean = false,
         /**
          * 当前是否处于「漫画隐藏空间」独立界面。
          *
@@ -1005,7 +928,7 @@ class LibraryViewModel(
          * 隐藏空间是**独立书架**：它只有一个"页面"，显示页签行就等于把隐藏空间
          * 又变成"分类合集"，与需求「不进入分类合集页面」冲突。因此在隐藏空间里恒为 false。
          */
-        val showTabsRow: Boolean = showCategoryTabs && !hiddenSpaceMode
+        val showTabsRow: Boolean = !hiddenSpaceMode
 
         val coercedActiveCategoryIndex = activeCategoryIndex.coerceIn(
             minimumValue = 0,
@@ -1037,14 +960,13 @@ class LibraryViewModel(
             return groupedFavorites[category].orEmpty().mapNotNull { libraryData.favoritesById[it] }
         }
 
-        /** 分类内的条目数（不受 showMangaCount 影响，专供 isEmpty 判定使用）。 */
+        /** 分类内的条目数（专供 isEmpty 判定使用）。 */
         fun getItemCountForCategoryRaw(category: Category): Int {
             return groupedFavorites[category]?.size ?: 0
         }
 
-        fun getItemCountForCategory(category: Category): Int? {
-            return if (showMangaCount || !searchQuery.isNullOrEmpty()) groupedFavorites[category]?.size else null
-        }
+        fun getItemCountForCategory(category: Category): Int? =
+            if (!searchQuery.isNullOrEmpty()) groupedFavorites[category]?.size else null
 
         fun getToolbarTitle(
             defaultTitle: String,
@@ -1054,12 +976,7 @@ class LibraryViewModel(
         ): LibraryToolbarTitle {
             // 隐藏空间是独立书架：标题恒为「隐藏空间」，不跟随分类切换。
             if (hiddenSpaceMode) {
-                val count = if (showMangaCount) {
-                    displayedCategories.sumOf { getItemCountForCategoryRaw(it) }
-                } else {
-                    null
-                }
-                return LibraryToolbarTitle(hiddenSpaceTitle, count)
+                return LibraryToolbarTitle(hiddenSpaceTitle)
             }
             val category = displayedCategories.getOrNull(page) ?: return LibraryToolbarTitle(defaultTitle)
             val categoryName = category.let {
@@ -1069,16 +986,8 @@ class LibraryViewModel(
                     else -> it.name
                 }
             }
-            val title = if (showCategoryTabs) defaultTitle else categoryName
-            val count = when {
-                !showMangaCount -> null
-                !showCategoryTabs -> getItemCountForCategory(category)
-                // Whole library count：只累加**当前可见的分类页签**，而不是原始 favorites。
-                // 隐藏空间里的漫画也在 favorites 里，但不出现在任何普通页签中，
-                // 直接用 favorites.size 会把它们算进"整个书库"的数量。
-                else -> displayedCategories.sumOf { getItemCountForCategoryRaw(it) }
-            }
-            return LibraryToolbarTitle(title, count)
+            // 分类页签始终显示（标签显示开关已删除）；作品数/各分类计数不再展示。
+            return LibraryToolbarTitle(defaultTitle)
         }
     }
 }

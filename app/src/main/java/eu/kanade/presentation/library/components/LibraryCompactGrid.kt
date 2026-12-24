@@ -62,12 +62,6 @@ internal fun LibraryCompactGrid(
                     coverBadgeStart = {
                         UnreadBadge(count = libraryItem.badges.unreadCount)
                     },
-                    coverBadgeEnd = {
-                        LanguageBadge(
-                            isLocalFolder = manga.isLocalFolderComic(),
-                            sourceLanguage = libraryItem.badges.sourceLanguage,
-                        )
-                    },
                     onLongClick = { onLongClick(libraryItem.libraryManga) },
                     onClick = { onClick(libraryItem.libraryManga) },
                     onClickContinueReading = if (onClickContinueReading != null && libraryItem.unreadCount > 0) {

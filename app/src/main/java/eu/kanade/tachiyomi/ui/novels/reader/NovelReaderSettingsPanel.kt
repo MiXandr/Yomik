@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -55,9 +56,11 @@ import androidx.compose.ui.unit.dp
 import eu.kanade.tachiyomi.R
 import kotlinx.coroutines.launch
 import tachiyomi.domain.novel.content.TextEncodingDetector
+import tachiyomi.domain.novel.service.NovelConversionMode
 import tachiyomi.domain.novel.service.NovelReaderTheme
 import tachiyomi.domain.novel.service.NovelTextAlign
 import tachiyomi.domain.novel.service.NovelTypography
+import tachiyomi.domain.novel.service.NovelUnderlineStyle
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.material.AppControlDefaults
 import tachiyomi.presentation.core.i18n.stringResource
@@ -132,7 +135,9 @@ internal fun NovelReaderSettingsPanel(
     autoScroll: Boolean,
     autoScrollSpeed: Int,
     tapPageTurn: Boolean,
-    backgroundTexture: Boolean,
+    underlineStyle: NovelUnderlineStyle,
+    conversionMode: NovelConversionMode,
+    pinyinAnnotation: Boolean,
     /** 「滑动自动隐藏工具栏」开关（0.0.2 需求 7 补充）。 */
     toolbarSwipeAutoHide: Boolean,
     /** 用户手动指定的编码名；`null` = 自动检测。 */
@@ -156,7 +161,9 @@ internal fun NovelReaderSettingsPanel(
     onAutoScrollChange: (Boolean) -> Unit,
     onAutoScrollSpeedChange: (Int) -> Unit,
     onTapPageTurnChange: (Boolean) -> Unit,
-    onBackgroundTextureChange: (Boolean) -> Unit,
+    onUnderlineStyleChange: (NovelUnderlineStyle) -> Unit,
+    onConversionModeChange: (NovelConversionMode) -> Unit,
+    onPinyinAnnotationChange: (Boolean) -> Unit,
     onToolbarSwipeAutoHideChange: (Boolean) -> Unit,
     onEncodingOverrideChange: (String?) -> Unit,
 ) {
@@ -245,7 +252,9 @@ internal fun NovelReaderSettingsPanel(
                         autoScroll = autoScroll,
                         autoScrollSpeed = autoScrollSpeed,
                         tapPageTurn = tapPageTurn,
-                        backgroundTexture = backgroundTexture,
+                        underlineStyle = underlineStyle,
+                        conversionMode = conversionMode,
+                        pinyinAnnotation = pinyinAnnotation,
                         toolbarSwipeAutoHide = toolbarSwipeAutoHide,
                         encodingOverride = encodingOverride,
                         effectiveEncoding = effectiveEncoding,
@@ -266,7 +275,9 @@ internal fun NovelReaderSettingsPanel(
                         onAutoScrollChange = onAutoScrollChange,
                         onAutoScrollSpeedChange = onAutoScrollSpeedChange,
                         onTapPageTurnChange = onTapPageTurnChange,
-                        onBackgroundTextureChange = onBackgroundTextureChange,
+                        onUnderlineStyleChange = onUnderlineStyleChange,
+                        onConversionModeChange = onConversionModeChange,
+                        onPinyinAnnotationChange = onPinyinAnnotationChange,
                         onToolbarSwipeAutoHideChange = onToolbarSwipeAutoHideChange,
                         onEncodingOverrideChange = onEncodingOverrideChange,
                     )
@@ -374,7 +385,9 @@ private fun SettingsBody(
     autoScroll: Boolean,
     autoScrollSpeed: Int,
     tapPageTurn: Boolean,
-    backgroundTexture: Boolean,
+    underlineStyle: NovelUnderlineStyle,
+    conversionMode: NovelConversionMode,
+    pinyinAnnotation: Boolean,
     toolbarSwipeAutoHide: Boolean,
     encodingOverride: String?,
     effectiveEncoding: String?,
@@ -395,7 +408,9 @@ private fun SettingsBody(
     onAutoScrollChange: (Boolean) -> Unit,
     onAutoScrollSpeedChange: (Int) -> Unit,
     onTapPageTurnChange: (Boolean) -> Unit,
-    onBackgroundTextureChange: (Boolean) -> Unit,
+    onUnderlineStyleChange: (NovelUnderlineStyle) -> Unit,
+    onConversionModeChange: (NovelConversionMode) -> Unit,
+    onPinyinAnnotationChange: (Boolean) -> Unit,
     onToolbarSwipeAutoHideChange: (Boolean) -> Unit,
     onEncodingOverrideChange: (String?) -> Unit,
 ) {
@@ -415,6 +430,59 @@ private fun SettingsBody(
             valueRange = 12f..32f,
             colors = AppControlDefaults.sliderColors(),
         )
+
+        Text(
+            text = stringResource(MR.strings.novel_underline_style),
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.padding(top = 8.dp),
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+        ) {
+            NovelUnderlineStyle.entries.forEach { option ->
+                FilterChip(
+                    colors = AppControlDefaults.filterChipColors(),
+                    selected = underlineStyle == option,
+                    onClick = { onUnderlineStyleChange(option) },
+                    label = { Text(stringResource(option.labelRes())) },
+                    modifier = Modifier.padding(end = 6.dp),
+                )
+            }
+        }
+        Text(
+            text = stringResource(MR.strings.novel_chinese_conversion),
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.padding(top = 8.dp),
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(top = 4.dp),
+        ) {
+            NovelConversionMode.entries.forEach { option ->
+                FilterChip(
+                    colors = AppControlDefaults.filterChipColors(),
+                    selected = conversionMode == option,
+                    onClick = { onConversionModeChange(option) },
+                    label = { Text(stringResource(option.labelRes())) },
+                    modifier = Modifier.padding(end = 6.dp),
+                )
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = stringResource(MR.strings.novel_pinyin_annotation),
+                modifier = Modifier.weight(1f),
+            )
+            Switch(
+                checked = pinyinAnnotation,
+                onCheckedChange = onPinyinAnnotationChange,
+                colors = AppControlDefaults.switchColors(),
+            )
+        }
 
         // 行距：只控制**同一段落内部**相邻行的距离。拖动时正文实时跟随（见 TypographySlider）。
         // 值为逻辑刻度 1.0 .. 4.0（基准 1.0 = 最左 = 最小，步进 0.1）；实际倍数由 NovelTypography 映射，
@@ -609,40 +677,15 @@ private fun SettingsBody(
             )
         }
 
-        // 滑动自动隐藏工具栏（0.0.2 需求 7 的补充开关）。
-        //
-        // 样式与上面几行完全一致（同一 Row + Text(weight 1f) + Switch），
-        // 因此不会在设置面板里引入新的控件风格。带一行说明是因为"关闭后仍然保留
-        // 延时自动隐藏"这一点无法从开关名称看出来，需要明确告知。
+        // 滑动自动隐藏工具栏：只保留开关本身，不显示冗长说明。
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(stringResource(MR.strings.novel_toolbar_swipe_auto_hide))
-                Text(
-                    text = stringResource(MR.strings.novel_toolbar_swipe_auto_hide_summary),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            Text(
+                text = stringResource(MR.strings.novel_toolbar_swipe_auto_hide),
+                modifier = Modifier.weight(1f),
+            )
             Switch(
                 checked = toolbarSwipeAutoHide,
                 onCheckedChange = onToolbarSwipeAutoHideChange,
-                colors = AppControlDefaults.switchColors(),
-            )
-        }
-
-        // 背景纹理：深色主题下的细密织物颗粒（浅色/护眼主题自动不生效，见 NovelBackgroundTexture）。
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(stringResource(MR.strings.novel_background_texture))
-                Text(
-                    text = stringResource(MR.strings.novel_background_texture_summary),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            Switch(
-                checked = backgroundTexture,
-                onCheckedChange = onBackgroundTextureChange,
                 colors = AppControlDefaults.switchColors(),
             )
         }
@@ -896,6 +939,22 @@ private fun NovelTextAlign.labelRes() = when (this) {
     NovelTextAlign.LEFT -> MR.strings.novel_text_align_left
     NovelTextAlign.JUSTIFY -> MR.strings.novel_text_align_justify
     NovelTextAlign.CENTER -> MR.strings.novel_text_align_center
+}
+
+/** Underline decoration labels shared by the in-reader panel and the global novel settings page. */
+internal fun NovelUnderlineStyle.labelRes() = when (this) {
+    NovelUnderlineStyle.NONE -> MR.strings.novel_underline_none
+    NovelUnderlineStyle.SINGLE -> MR.strings.novel_underline_single
+    NovelUnderlineStyle.DOUBLE -> MR.strings.novel_underline_double
+    NovelUnderlineStyle.DASHED -> MR.strings.novel_underline_dashed
+    NovelUnderlineStyle.WAVY -> MR.strings.novel_underline_wavy
+}
+
+/** Display-script labels shared by the in-reader panel and the global novel settings page. */
+internal fun NovelConversionMode.labelRes() = when (this) {
+    NovelConversionMode.ORIGINAL -> MR.strings.novel_conversion_original
+    NovelConversionMode.SIMPLIFIED -> MR.strings.novel_conversion_simplified
+    NovelConversionMode.TRADITIONAL -> MR.strings.novel_conversion_traditional
 }
 
 /**

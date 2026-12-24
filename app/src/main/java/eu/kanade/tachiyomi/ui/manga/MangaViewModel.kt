@@ -361,12 +361,17 @@ class MangaViewModel(
     fun fetchAllFromSource(manualFetch: Boolean = true) {
         viewModelScope.launch {
             updateSuccessState { it.copy(isRefreshingData = true) }
-            fetchAllFromSource(
-                manualFetch = manualFetch,
-                fetchDetails = true,
-                fetchChapters = true,
-            )
-            updateSuccessState { it.copy(isRefreshingData = false) }
+            try {
+                fetchAllFromSource(
+                    manualFetch = manualFetch,
+                    fetchDetails = true,
+                    fetchChapters = true,
+                )
+            } finally {
+                // Errors are converted into a snackbar by fetchAllFromSource; finally guarantees
+                // the pull-to-refresh indicator can never stay stuck even on cancellation.
+                updateSuccessState { it.copy(isRefreshingData = false) }
+            }
         }
     }
 

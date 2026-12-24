@@ -84,7 +84,6 @@ class PreferenceAllowlistCoverageTest {
         "pref_novel_keep_screen_on",
         "pref_novel_fullscreen",
         "pref_novel_tap_page_turn",
-        "pref_novel_background_texture",
         "pref_novel_auto_page",
         "pref_novel_auto_page_interval",
         "pref_novel_auto_scroll",
@@ -92,12 +91,7 @@ class PreferenceAllowlistCoverageTest {
         // 书架显示
         "pref_library_columns_portrait_key",
         "pref_library_columns_landscape_key",
-        "display_unread_badge",
-        "display_local_badge",
-        "display_language_badge",
         "library_show_updates_count",
-        "display_category_tabs",
-        "display_number_of_items",
         "categorized_display",
         "pref_novel_columns_portrait",
         "pref_novel_columns_landscape",
@@ -156,7 +150,7 @@ class PreferenceAllowlistCoverageTest {
         val namespaces = listOf(
             "pref_novel_font_size", // pref_
             "reader_theme", // reader_
-            "display_unread_badge", // display_
+            "pref_display_mode_library", // pref_ 书架显示
             "backup_interval", // backup_
             "webtoon_side_padding", // webtoon_
         )

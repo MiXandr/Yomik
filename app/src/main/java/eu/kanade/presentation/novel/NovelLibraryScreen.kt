@@ -23,7 +23,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -37,18 +36,19 @@ import eu.kanade.presentation.library.components.LibraryLocateUi
 import eu.kanade.presentation.library.components.LibraryToolbar
 import eu.kanade.presentation.library.components.LibraryToolbarTitle
 import eu.kanade.tachiyomi.data.novel.NovelLibraryState
-import eu.kanade.tachiyomi.ui.novels.NovelLibraryCategory
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import tachiyomi.domain.category.model.Category
 import tachiyomi.domain.novel.model.Novel
 import tachiyomi.domain.novel.model.NovelDisplayMode
+import tachiyomi.domain.novel.model.NovelLibraryFilter
+import tachiyomi.domain.novel.model.NovelLibraryFilters
 import tachiyomi.domain.novel.model.NovelSort
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.material.LocalBottomNavContentPadding
 import tachiyomi.presentation.core.components.material.PullRefresh
+import tachiyomi.presentation.core.components.material.rememberRefreshIndicator
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.components.material.TabText
 import tachiyomi.presentation.core.components.material.padding
@@ -57,7 +57,6 @@ import tachiyomi.presentation.core.screens.EmptyScreen
 import tachiyomi.presentation.core.screens.EmptyScreenAction
 import tachiyomi.presentation.core.screens.LoadingScreen
 import tachiyomi.presentation.core.theme.active
-import kotlin.time.Duration.Companion.seconds
 
 /** 上次已完成封面预热的（rootUri, 封面签名）——Tab 重进时跳过重复预热与整表 rebind（本轮性能优化）。 */
 @Volatile private var lastWarmedRoot: String? = null
@@ -116,7 +115,7 @@ private fun novelCoverSignature(rootUri: String, novels: List<Novel>): String {
 fun NovelLibraryScreen(
     scanState: NovelLibraryState,
     novels: List<Novel>,
-    category: NovelLibraryCategory,
+    filters: NovelLibraryFilters,
     categories: List<Category>,
     selectedCategoryId: Long?,
     searchQuery: String,
@@ -127,7 +126,8 @@ fun NovelLibraryScreen(
     selection: Set<Long>,
     columnsPortrait: Int = 0,
     columnsLandscape: Int = 0,
-    onCategoryChange: (NovelLibraryCategory) -> Unit,
+    onToggleFilter: (NovelLibraryFilter) -> Unit,
+    onClearFilters: () -> Unit,
     onSelectCategory: (Long?) -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onDisplayModeChange: (NovelDisplayMode) -> Unit,
@@ -173,20 +173,13 @@ fun NovelLibraryScreen(
         }
     }
 
-    // 下拉刷新状态与本地漫画书架（LibraryContent）保持同一模式：扫描通常瞬间完成（几毫秒），
-    // 若 refreshing 直接只跟 scanState，转圈刚出现就收回，用户几乎看不到反馈。这里在下拉/点刷新
-    // 触发后强制让指示器至少显示 1 秒（minRefreshHold），与漫画侧 delay(1.seconds) 的最小展示时长一致。
-    val refreshScope = rememberCoroutineScope()
-    var minRefreshHold by remember { mutableStateOf(false) }
-    val refreshing = scanState is NovelLibraryState.Scanning || minRefreshHold
-    val onPullRefresh: () -> Unit = {
-        onScan()
-        refreshScope.launch {
-            minRefreshHold = true
-            delay(1.seconds)
-            minRefreshHold = false
-        }
-    }
+    // Shared minimum-display controller: the hold starts before onScan() so an instant/failed
+    // scan cannot flash the indicator; a longer real scan still keeps it visible.
+    val refreshIndicator = rememberRefreshIndicator(
+        externalRefreshing = scanState is NovelLibraryState.Scanning,
+        onRefresh = onScan,
+        minDisplayMillis = 1_000L,
+    )
 
     val focusManager = LocalFocusManager.current
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -200,7 +193,7 @@ fun NovelLibraryScreen(
     BackHandler(enabled = searchActive) { exitSearch() }
 
     val selectionMode = selection.isNotEmpty()
-    val hasActiveFilters = category != NovelLibraryCategory.ALL || selectedCategoryId != null
+    val hasActiveFilters = filters.isActive || selectedCategoryId != null
 
     /**
      * 是否显示分类页签行。与漫画 `State.showTabsRow` 同一判定：
@@ -355,11 +348,11 @@ fun NovelLibraryScreen(
                                         // 给一条明确的退路，避免用户卡在空分类里。
                                         listOf(
                                             EmptyScreenAction(
-                                                MR.strings.novel_category_all,
+                                                MR.strings.action_filter_empty,
                                                 Icons.Outlined.ClearAll,
                                                 {
                                                     onSelectCategory(null)
-                                                    onCategoryChange(NovelLibraryCategory.ALL)
+                                                    onClearFilters()
                                                 },
                                             ),
                                         )
@@ -376,9 +369,9 @@ fun NovelLibraryScreen(
                             } else {
                                 // 共用下拉刷新组件：与本地漫画书架同款（图标/转圈、无文字）。
                                 PullRefresh(
-                                    refreshing = refreshing,
+                                    refreshing = refreshIndicator.refreshing,
                                     enabled = !selectionMode,
-                                    onRefresh = onPullRefresh,
+                                    onRefresh = refreshIndicator.onRefresh,
                                     modifier = Modifier.fillMaxSize(),
                                 ) {
                                     // 注意：**没有任何 header item**。「继续阅读」区域已按要求移除，
@@ -431,11 +424,11 @@ fun NovelLibraryScreen(
     if (showSettingsDialog) {
         NovelLibrarySettingsDialog(
             onDismissRequest = { showSettingsDialog = false },
-            category = category,
+            filters = filters,
             sortMode = sortMode,
             sortAscending = sortAscending,
             displayMode = displayMode,
-            onCategoryChange = onCategoryChange,
+            onToggleFilter = onToggleFilter,
             onSortModeChange = onSortModeChange,
             onToggleSortDirection = onToggleSortDirection,
             onDisplayModeChange = onDisplayModeChange,
@@ -491,14 +484,6 @@ private fun NovelCategoryTabs(
             )
         }
     }
-}
-
-internal fun NovelLibraryCategory.labelRes() = when (this) {
-    NovelLibraryCategory.ALL -> MR.strings.novel_category_all
-    NovelLibraryCategory.FAVORITES -> MR.strings.novel_category_favorites
-    NovelLibraryCategory.UNREAD -> MR.strings.novel_category_unread
-    NovelLibraryCategory.READING -> MR.strings.novel_category_reading
-    NovelLibraryCategory.COMPLETED -> MR.strings.novel_category_completed
 }
 
 internal fun NovelSort.labelRes() = when (this) {

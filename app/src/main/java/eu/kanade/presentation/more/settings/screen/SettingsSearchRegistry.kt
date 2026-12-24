@@ -81,7 +81,6 @@ object SettingsSearchRegistry {
         "SettingsAppearanceScreen" to mapOf(
             "应用主题" to listOf("主题", "深色", "暗色", "浅色", "夜间", "配色", "颜色", "dark", "light", "theme"),
             "纯黑深色模式" to listOf("纯黑", "amoled", "黑色背景", "pure black"),
-            "应用语言" to listOf("语言", "简体中文", "中文", "English", "language", "locale"),
             "平板界面" to listOf("平板", "平板模式", "双栏", "tablet", "tablet ui"),
             "日期格式" to listOf("日期", "时间格式", "date format"),
             "相对时间戳" to listOf("相对时间", "相对日期", "多久前", "relative time"),

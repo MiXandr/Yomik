@@ -390,11 +390,14 @@ class YacReaderApi(
      * 返回按 HTTP 状态码分类的结果；**400/404/412 属服务端明确语义，不触发端点失效
      *（不调用 [onNetworkError]）**——只有连接层异常才标记端点失效。
      *
-     * ## F-01：破坏性操作在**发出请求之前**就要求凭据
+     * ## 授权由服务器决定；本地只负责不泄露凭据
      *
-     * 未配置凭据时直接返回 [RemoteDeleteResult.Unauthorized]，**不发送任何 HTTP 请求**。
-     * 这与"服务端会拒绝"是两回事：客户端必须保证自己绝不会在无凭据状态下删除用户文件，
-     * 不能依赖对端行为（旧版服务端根本没有鉴权）。
+     * - 未配置令牌：请求不带 `Authorization` 发出，由服务器决定是否允许匿名删除。
+     *   YACReader 未配置 `[access] token` 时明确允许；启用认证的服务器会返回 401/403，
+     *   客户端映射为 [RemoteDeleteResult.Unauthorized]。旧实现在本地直接拒绝，会把匿名
+     *   服务器上本来允许的删除误报成"未授权"。
+     * - 已配置令牌：令牌不能经明文 HTTP 传输，除非用户为该服务器显式接受风险，
+     *   否则本地返回 [RemoteDeleteResult.InsecureTransport] 且不发送请求。
      */
     suspend fun deleteComic(
         baseUrl: String,
@@ -403,14 +406,8 @@ class YacReaderApi(
         credential: RemoteCredential = RemoteCredential.NONE,
         allowInsecureTransport: Boolean = false,
     ): RemoteDeleteResult {
-        if (!RemoteAuthorizationGuard.canPerformDestructiveOperation(credential)) {
-            logcat(LogPriority.WARN) {
-                "Remote: refusing DELETE comic/$comicId — no credential configured (F-01 fail-closed)"
-            }
-            return RemoteDeleteResult.Unauthorized
-        }
-        // P0-3: a token that can delete files must not cross the wire unencrypted unless the user
-        // explicitly accepted that for this server. Nothing is sent in the refusing case.
+        // P0-3: 只有真的会携带令牌时才需要传输层授权；匿名请求没有可泄露的密钥，
+        // 直接交给服务器按其访问控制判定。
         if (!RemoteAuthorizationGuard.canPerformDestructiveOperation(
                 credential = credential,
                 secureTransport = RemoteAuthorizationGuard.isSecureTransport(baseUrl),
@@ -432,7 +429,7 @@ class YacReaderApi(
 
     /**
      * 递归删除整个文件夹及其全部内容（电脑磁盘真实文件）+ FK 级联移除索引子树。
-     * 状态码语义同 [deleteComic]。凭据要求同样在发请求前生效（F-01）。
+     * 授权语义同 [deleteComic]：匿名请求由服务器判定，携带令牌时不允许明文泄露。
      */
     suspend fun deleteFolder(
         baseUrl: String,
@@ -441,12 +438,6 @@ class YacReaderApi(
         credential: RemoteCredential = RemoteCredential.NONE,
         allowInsecureTransport: Boolean = false,
     ): RemoteDeleteResult {
-        if (!RemoteAuthorizationGuard.canPerformDestructiveOperation(credential)) {
-            logcat(LogPriority.WARN) {
-                "Remote: refusing DELETE folder/$folderId — no credential configured (F-01 fail-closed)"
-            }
-            return RemoteDeleteResult.Unauthorized
-        }
         if (!RemoteAuthorizationGuard.canPerformDestructiveOperation(
                 credential = credential,
                 secureTransport = RemoteAuthorizationGuard.isSecureTransport(baseUrl),
@@ -493,13 +484,8 @@ class YacReaderApi(
         credential: RemoteCredential = RemoteCredential.NONE,
     ) {
         if (lines.isEmpty()) return
-        // F-01：覆写远程进度是写操作，同样要求凭据（旧实现完全匿名，任何主机都能改）。
-        if (!RemoteAuthorizationGuard.canPerformDestructiveOperation(credential)) {
-            logcat(LogPriority.WARN) {
-                "Remote: refusing POST /v2/sync — no credential configured (F-01 fail-closed)"
-            }
-            return
-        }
+        // 匿名服务器（服务器端未配置令牌）允许同步进度；配置了令牌的服务器由它自己
+        // 返回 401/403。客户端不再仅因本地没有令牌就拒绝写操作。
         val body = lines.joinToString("\n").toRequestBody("text/plain; charset=utf-8".toMediaType())
         val request = Request.Builder()
             .url("$baseUrl/v2/sync")

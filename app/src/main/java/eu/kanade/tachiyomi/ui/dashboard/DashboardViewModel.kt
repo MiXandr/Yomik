@@ -8,6 +8,7 @@ import eu.kanade.tachiyomi.data.library.HiddenSpaceFilter
 import eu.kanade.tachiyomi.data.novel.NovelLibraryScanner
 import eu.kanade.tachiyomi.data.novel.NovelLibraryState
 import eu.kanade.tachiyomi.data.novel.NovelLibraryStore
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -219,8 +220,17 @@ class DashboardViewModel(
             mutableState.update { current ->
                 (current as? DashboardState.Success)?.copy(refreshing = true) ?: DashboardState.Loading
             }
-            val content = loadContent()
-            mutableState.value = content.copy(refreshing = false)
+            try {
+                val content = loadContent()
+                mutableState.value = content.copy(refreshing = false)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logcat(LogPriority.ERROR, e) { "Dashboard: refresh failed" }
+                mutableState.update { current ->
+                    (current as? DashboardState.Success)?.copy(refreshing = false) ?: current
+                }
+            }
         }
     }
 
@@ -230,13 +240,22 @@ class DashboardViewModel(
             mutableState.update { current ->
                 (current as? DashboardState.Success)?.copy(refreshing = true) ?: DashboardState.Loading
             }
-            // 扫描器自身保证并发去重与异常不抛出（失败经 state 暴露）。
-            runCatching { comicScanner.scan(silent = false) }
-                .onFailure { logcat(LogPriority.ERROR, it) { "Dashboard: comic rescan failed" } }
-            runCatching { novelScanner.scan() }
-                .onFailure { logcat(LogPriority.ERROR, it) { "Dashboard: novel rescan failed" } }
-            val content = loadContent()
-            mutableState.value = content.copy(refreshing = false)
+            try {
+                // 扫描器自身保证并发去重与异常不抛出（失败经 state 暴露）。
+                runCatching { comicScanner.scan(silent = false) }
+                    .onFailure { logcat(LogPriority.ERROR, it) { "Dashboard: comic rescan failed" } }
+                runCatching { novelScanner.scan() }
+                    .onFailure { logcat(LogPriority.ERROR, it) { "Dashboard: novel rescan failed" } }
+                val content = loadContent()
+                mutableState.value = content.copy(refreshing = false)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logcat(LogPriority.ERROR, e) { "Dashboard: rescan failed" }
+                mutableState.update { current ->
+                    (current as? DashboardState.Success)?.copy(refreshing = false) ?: current
+                }
+            }
         }
     }
 

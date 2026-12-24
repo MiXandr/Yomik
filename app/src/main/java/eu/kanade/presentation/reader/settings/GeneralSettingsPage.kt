@@ -67,7 +67,7 @@ internal fun ColumnScope.GeneralPage(viewModel: ReaderSettingsViewModel) {
     val verticalNavigatorModes by viewModel.preferences.verticalNavigator.collectAsState()
 
     SettingsChipRow(MR.strings.pref_vertical_navigator) {
-        ReadingMode.entries.filter { it != ReadingMode.DEFAULT }.forEach { mode ->
+        ReadingMode.entries.forEach { mode ->
             FilterChip(
                 colors = AppControlDefaults.filterChipColors(),
                 selected = verticalNavigatorModes.contains(mode),

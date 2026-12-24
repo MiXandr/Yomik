@@ -25,7 +25,6 @@ import eu.kanade.presentation.library.components.LocateHighlightBox
 import eu.kanade.presentation.library.components.MangaComfortableGridItemWithCover
 import eu.kanade.presentation.library.components.MangaListItemWithCover
 import eu.kanade.presentation.manga.components.MangaCover
-import eu.kanade.presentation.util.sharedCover
 import tachiyomi.domain.novel.model.Novel
 import tachiyomi.domain.novel.model.NovelDisplayMode
 import tachiyomi.presentation.core.components.FastScrollLazyColumn
@@ -180,8 +179,6 @@ private fun NovelCoverInMangaShape(
             .fillMaxWidth()
             .aspectRatio(MangaCover.Book.ratio)
             .clip(MaterialTheme.shapes.extraSmall)
-            // 共享元素（小说封面 → 小说详情页）的来源端；key 与 NovelDetailScreen 一致。
-            .sharedCover("novel_${novel.id}")
             .alpha(if (isSelected) 0.76f else 1f),
     ) {
         NovelCover(

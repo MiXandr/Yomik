@@ -90,15 +90,26 @@ class RemoteAuthenticationTest {
     // ------------------------------------------------ 2. 破坏性操作 fail-closed
 
     @Test
-    fun `destructive operations are refused when no credential is configured`() {
-        // 这是本修复最关键的行为：客户端**自己**拒绝发请求，不依赖服务端行为
-        // （旧版服务端根本没有鉴权）。
-        RemoteAuthorizationGuard.canPerformDestructiveOperation(RemoteCredential.NONE) shouldBe false
+    fun `anonymous delete is attempted without a credential and left to the server`() {
+        // 0.0.4-5 修复：未配置令牌 ≠ 无权限。YACReader 未启用令牌时明确允许匿名删除；
+        // 旧实现在本地直接拒绝，把这种合法删除误报成「服务器未授权」。
+        RemoteAuthorizationGuard.carriesCredential(RemoteCredential.NONE) shouldBe false
+        RemoteAuthorizationGuard.canPerformDestructiveOperation(
+            credential = RemoteCredential.NONE,
+            secureTransport = false,
+            allowInsecureTransport = false,
+        ) shouldBe true
     }
 
     @Test
-    fun `destructive operations are allowed once a credential is configured`() {
-        RemoteAuthorizationGuard.canPerformDestructiveOperation(RemoteCredential.generate()) shouldBe true
+    fun `a configured credential is sent and remains transport-gated`() {
+        val credential = RemoteCredential.generate()
+        RemoteAuthorizationGuard.carriesCredential(credential) shouldBe true
+        RemoteAuthorizationGuard.canPerformDestructiveOperation(
+            credential = credential,
+            secureTransport = true,
+            allowInsecureTransport = false,
+        ) shouldBe true
     }
 
     @Test

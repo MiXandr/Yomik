@@ -1,76 +1,102 @@
 package tachiyomi.presentation.core.components.material
 
-import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /**
- * 悬浮胶囊式底部导航容器。
+ * Floating bottom navigation bar with the existing light, neutral capsule-era design language.
  *
- * ## 形态
+ * The outer container is now a **rounded rectangle** (matching the inner selection slabs), while
+ * keeping the same floating inset/shadow/background treatment. The bar can be dragged
+ * horizontally: the highlight follows the finger continuously, [onDragPosition] reports that
+ * fractional position so the host can move the pager by the same continuous offset (no nearest-
+ * page jump), and releasing calls [onSettle] for the final page. A simple tap still selects an
+ * item through the regular click handler.
  *
- * 一条横向圆角胶囊，**左右留边**、**底部避开系统导航区**，因此视觉上脱离屏幕边缘，
- * 呈现"悬浮"而不是传统贴边工具栏。圆角半径取高度的一半，形成完整胶囊轮廓，
- * 而不是"大圆角矩形"。
- *
- * ## 尺寸依据（不是照搬参考图）
- *
- * - 高度 [FloatingNavigationBarDefaults.Height]（68dp）：介于 M3 `NavigationBar`
- *   的 80dp 与传统 48dp 工具栏之间。本项目底栏只有图标、没有文字标签，
- *   68dp 在 360dp 宽的手机上是"舒适而不臃肿"的值。
- * - 左右留边 20dp：在 360dp 屏幕上约占 5.5%，既明显悬浮又不浪费可用宽度。
- * - 选中高亮 56×44dp：明显大于图标（22dp），同时给相邻项目留出空隙。
- *
- * ## 与系统导航模式的适配
- *
- * 容器自身调用 [navigationBarsPadding]：手势导航（底部 inset ≈ 24dp）与三键导航
- * （≈48dp）都会自动把胶囊抬到系统导航区之上，不需要任何分支判断。
- *
- * 因为整个槽位高度（含 inset）都由 Scaffold 参与测量，页面内容会被自动抬升，
- * **不会**被胶囊遮挡。
+ * `selectedPosition` may be fractional (for example `PagerState.currentPage + offsetFraction`),
+ * so a page swipe on the content and a drag on this bar share the same moving highlight.
  */
 @Composable
 fun FloatingNavigationBar(
+    itemCount: Int,
+    selectedIndex: Int,
+    selectedPosition: Float,
+    onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier,
     height: Dp = FloatingNavigationBarDefaults.Height,
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHigh,
-    content: @Composable RowScope.() -> Unit,
+    contentColor: Color = MaterialTheme.colorScheme.onSurface,
+    inactiveContentColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    onDragPosition: (Float) -> Unit = {},
+    onSettle: (Int) -> Unit = onSelect,
+    content: @Composable RowScope.(index: Int, selected: Boolean) -> Unit,
 ) {
-    val capsuleShape = RoundedCornerShape(percent = FloatingNavigationBarDefaults.CAPSULE_CORNER_PERCENT)
+    if (itemCount <= 0) return
+    val lastIndex = (itemCount - 1).toFloat()
+    val shape = RoundedCornerShape(FloatingNavigationBarDefaults.ContainerCornerRadius)
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
+    val paddingPx = with(density) { FloatingNavigationBarDefaults.ContentHorizontalPadding.toPx() }
+
+    val position = remember { mutableFloatStateOf(selectedPosition.coerceIn(0f, lastIndex)) }
+    var dragging by remember { mutableStateOf(false) }
+    var settling by remember { mutableStateOf(false) }
+    var animationJob by remember { mutableStateOf<Job?>(null) }
+
+    // Content-driven swipes (and click animations) drive the highlight with no extra lag.
+    // During a bar drag or its short settle animation the finger-owned position wins.
+    LaunchedEffect(selectedPosition, dragging, settling) {
+        if (!dragging && !settling) {
+            position.floatValue = selectedPosition.coerceIn(0f, lastIndex)
+        }
+    }
 
     Box(
         modifier = modifier
             .fillMaxWidth()
-            // 系统导航区（手势 / 三键）由这里各自消化，见 KDoc。
             .navigationBarsPadding()
             .padding(
                 start = FloatingNavigationBarDefaults.HorizontalInset,
@@ -79,166 +105,226 @@ fun FloatingNavigationBar(
             ),
         contentAlignment = Alignment.Center,
     ) {
-        Row(
+        BoxWithConstraints(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(height)
-                // 阴影很浅：只用来把胶囊从页面背景里"抬"起来一点，不做夸张投影。
-                .shadow(elevation = 8.dp, shape = capsuleShape)
-                .clip(capsuleShape)
-                // 半透明材质：内容从胶囊下方穿过时能透出来一点，强化"悬浮"而不是"贴底栏"。
-                .background(containerColor.copy(alpha = FloatingNavigationBarDefaults.CONTAINER_ALPHA))
-                .selectableGroup()
-                .padding(horizontal = FloatingNavigationBarDefaults.ContentHorizontalPadding),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically,
-            content = content,
-        )
-    }
-}
-
-/**
- * 胶囊内的单个导航项目。
- *
- * 选中态是**独立的圆角高亮块**（不是 Material3 的 `NavigationBarItem` 指示器）：
- * 后者依赖 M3 `NavigationBar` 提供的布局参数，脱离它之后只剩图标换色、没有位移动画。
- * 这里直接用 [Box] 画背景，因此选中块的大小、圆角、颜色都能精确控制，
- * 也就能满足"高亮块不能过小、又不能和相邻项目挤在一起"的要求。
- *
- * ## 动画
- *
- * 高亮块颜色与图标颜色各自独立做 `tween`/`spring` 过渡，图标再轻微缩放。
- * 三者都是单值动画，不参与布局测量（缩放走 `graphicsLayer`），因此切换时
- * **不会**引起胶囊重新布局，也不会掉帧。
- */
-@Composable
-fun RowScope.FloatingNavigationBarItem(
-    selected: Boolean,
-    onClick: () -> Unit,
-    icon: @Composable () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val highlightColor = animateColorAsState(
-        targetValue = if (selected) {
-            MaterialTheme.colorScheme.onSurface.copy(alpha = FloatingNavigationBarDefaults.HIGHLIGHT_ALPHA)
-        } else {
-            Color.Transparent
-        },
-        animationSpec = androidx.compose.animation.core.tween(
-            durationMillis = FloatingNavigationBarDefaults.COLOR_TRANSITION_MILLIS,
-        ),
-        label = "navHighlightColor",
-    )
-    val contentColor = animateColorAsState(
-        targetValue = if (selected) {
-            MaterialTheme.colorScheme.onSurface
-        } else {
-            MaterialTheme.colorScheme.onSurfaceVariant
-        },
-        animationSpec = androidx.compose.animation.core.tween(
-            durationMillis = FloatingNavigationBarDefaults.COLOR_TRANSITION_MILLIS,
-        ),
-        label = "navIconColor",
-    )
-    val iconScale by animateFloatAsState(
-        targetValue = if (selected) 1f else 0.94f,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-        label = "navIconScale",
-    )
-    val interactionSource = remember { MutableInteractionSource() }
-
-    // 高亮块始终参与测量（只有颜色变化），因此切换时不会引起布局跳动。
-    // 左右各有 [FloatingNavigationBarDefaults.HighlightSlotGap] 的间距：
-    // 高亮块比槽位窄，所以即便相邻项同时进入选中态也不会贴在一起。
-    Box(
-        modifier = modifier
-            .weight(1f)
-            .height(FloatingNavigationBarDefaults.HighlightHeight)
-            .padding(horizontal = FloatingNavigationBarDefaults.HighlightSlotGap)
-            .clip(RoundedCornerShape(percent = FloatingNavigationBarDefaults.HIGHLIGHT_CORNER_PERCENT))
-            .background(highlightColor.value)
-            .clickable(
-                interactionSource = interactionSource,
-                indication = ripple(
-                    bounded = true,
-                    color = MaterialTheme.colorScheme.onSurface,
-                ),
-                role = Role.Tab,
-                onClick = onClick,
-            ),
-        contentAlignment = Alignment.Center,
-    ) {
-        androidx.compose.runtime.CompositionLocalProvider(
-            androidx.compose.material3.LocalContentColor provides contentColor.value,
+                .pointerInput(itemCount, paddingPx) {
+                    fun indexAt(x: Float): Int {
+                        val usable = (size.width - paddingPx * 2f).coerceAtLeast(1f)
+                        val fraction = ((x - paddingPx) / usable * itemCount - 0.5f)
+                            .coerceIn(0f, lastIndex)
+                        return fraction.roundToInt()
+                    }
+                    detectHorizontalDragGestures(
+                        onDragStart = { offset ->
+                            if (itemCount <= 1) return@detectHorizontalDragGestures
+                            animationJob?.cancel()
+                            dragging = true
+                            settling = false
+                            val usable = (size.width - paddingPx * 2f).coerceAtLeast(1f)
+                            position.floatValue = (
+                                ((offset.x - paddingPx) / usable * itemCount - 0.5f)
+                                    .coerceIn(0f, lastIndex)
+                                )
+                            onDragPosition(position.floatValue)
+                        },
+                        onHorizontalDrag = { change, _ ->
+                            if (!dragging) return@detectHorizontalDragGestures
+                            change.consume()
+                            val usable = (size.width - paddingPx * 2f).coerceAtLeast(1f)
+                            position.floatValue = (
+                                ((change.position.x - paddingPx) / usable * itemCount - 0.5f)
+                                    .coerceIn(0f, lastIndex)
+                                )
+                            onDragPosition(position.floatValue)
+                        },
+                        onDragEnd = {
+                            if (!dragging) return@detectHorizontalDragGestures
+                            dragging = false
+                            val target = position.floatValue.roundToInt().coerceIn(0, itemCount - 1)
+                            onSettle(target)
+                            animationJob = scope.launch {
+                                settling = true
+                                try {
+                                    val start = position.floatValue
+                                    Animatable(start).animateTo(
+                                        targetValue = target.toFloat(),
+                                        animationSpec = spring(
+                                            stiffness = Spring.StiffnessMediumLow,
+                                            dampingRatio = Spring.DampingRatioNoBouncy,
+                                        ),
+                                    ) {
+                                        position.floatValue = value.coerceIn(0f, lastIndex)
+                                    }
+                                } finally {
+                                    settling = false
+                                }
+                            }
+                        },
+                        onDragCancel = {
+                            if (dragging) {
+                                dragging = false
+                                // The host has been moving the pager with our fractional position;
+                                // snap it back to the nearest page when this gesture is cancelled.
+                                onSettle(selectedIndex.coerceIn(0, itemCount - 1))
+                                animationJob = scope.launch {
+                                    settling = true
+                                    try {
+                                        Animatable(position.floatValue).animateTo(
+                                            targetValue = selectedPosition.coerceIn(0f, lastIndex),
+                                            animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                                        ) {
+                                            position.floatValue = value.coerceIn(0f, lastIndex)
+                                        }
+                                    } finally {
+                                        settling = false
+                                    }
+                                }
+                            }
+                        },
+                    )
+                }
+                // 8dp shadow keeps the bar visibly lifted without a heavy card shadow.
+                .shadow(elevation = 8.dp, shape = shape)
+                .clip(shape)
+                .background(containerColor.copy(alpha = FloatingNavigationBarDefaults.CONTAINER_ALPHA)),
         ) {
+            val contentWidth = (maxWidth - FloatingNavigationBarDefaults.ContentHorizontalPadding * 2)
+                .coerceAtLeast(1.dp)
+            val slotWidth = contentWidth / itemCount
+            val highlightWidth = (slotWidth - FloatingNavigationBarDefaults.HighlightSlotGap * 2)
+                .coerceAtLeast(1.dp)
+            val highlightBasePx = with(density) {
+                (FloatingNavigationBarDefaults.ContentHorizontalPadding +
+                    FloatingNavigationBarDefaults.HighlightSlotGap).toPx()
+            }
+            val slotWidthPx = with(density) { slotWidth.toPx() }
+
+            // One moving slab instead of three independently animating backgrounds. It is drawn
+            // before the icons and translated in graphicsLayer, so drag frames don't relayout.
             Box(
-                modifier = Modifier.graphicsLayer {
-                    scaleX = iconScale
-                    scaleY = iconScale
-                },
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .graphicsLayer {
+                        translationX = highlightBasePx + slotWidthPx * position.floatValue
+                    }
+                    .width(highlightWidth)
+                    .height(FloatingNavigationBarDefaults.HighlightHeight)
+                    .clip(RoundedCornerShape(FloatingNavigationBarDefaults.HighlightCornerRadius))
+                    .background(contentColor.copy(alpha = FloatingNavigationBarDefaults.HIGHLIGHT_ALPHA)),
+            )
+
+            Row(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = FloatingNavigationBarDefaults.ContentHorizontalPadding),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                icon()
+                val rowScope = this
+                repeat(itemCount) { index ->
+                    val interactionSource = remember(index) { MutableInteractionSource() }
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                            // No bounded ripple here. Each item fills a full third of the bar, so
+                            // the default ripple paints a large rectangular slab that reads as a
+                            // stray three-part frame over the dashboard's continue-reading cards.
+                            // Selection feedback is already the moving highlight slab + icon
+                            // emphasis; click semantics and drag handling stay untouched.
+                            .clickable(
+                                interactionSource = interactionSource,
+                                indication = null,
+                                role = Role.Tab,
+                                onClick = { onSelect(index) },
+                            )
+                            .semantics {
+                                selected = index == selectedIndex
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        // Crossfade two statically tinted icon layers in the draw phase. Reading
+                        // position here avoids recomposing/re-tinting icons on every pointer move.
+                        Box(
+                            modifier = Modifier.graphicsLayer {
+                                val emphasis = (1f - abs(position.floatValue - index)).coerceIn(0f, 1f)
+                                alpha = 1f - emphasis
+                                val scale = 0.92f + 0.08f * emphasis
+                                scaleX = scale
+                                scaleY = scale
+                            },
+                        ) {
+                            androidx.compose.runtime.CompositionLocalProvider(
+                                androidx.compose.material3.LocalContentColor provides inactiveContentColor,
+                            ) {
+                                content(rowScope, index, false)
+                            }
+                        }
+                        Box(
+                            modifier = Modifier.graphicsLayer {
+                                val emphasis = (1f - abs(position.floatValue - index)).coerceIn(0f, 1f)
+                                alpha = emphasis
+                                val scale = 0.92f + 0.08f * emphasis
+                                scaleX = scale
+                                scaleY = scale
+                            },
+                        ) {
+                            androidx.compose.runtime.CompositionLocalProvider(
+                                androidx.compose.material3.LocalContentColor provides contentColor,
+                            ) {
+                                content(rowScope, index, true)
+                            }
+                        }
+                    }
+                }
             }
         }
     }
 }
 
 /**
- * 悬浮胶囊导航的尺寸常量。
- *
- * 集中放在这里是为了让"高度 / 留边 / 高亮块"这三个**互相耦合**的值只在一处定义：
- * 高亮块的高度必须小于胶囊高度，左右留边必须大于 0，改任何一个都要一起看。
+ * Shared geometry of the floating bar. The outer and inner corners are rounded rectangles with
+ * coordinated radii (not 50% pill corners); insets, height and padding stay centralized so the
+ * inner slabs always distribute evenly across the container.
  */
 object FloatingNavigationBarDefaults {
 
-    /** 胶囊高度。不含系统导航 inset（那部分由 [navigationBarsPadding] 另行叠加）。 */
+    /** Outer container height, excluding the system navigation inset. */
     val Height: Dp = 64.dp
 
-    /** 胶囊左右与屏幕边缘的距离。 */
+    /** Distance from the screen edges; preserves the existing floating placement. */
     val HorizontalInset: Dp = 20.dp
 
-    /**
-     * 胶囊底部与系统导航区之间的距离（纯悬浮呼吸距离）。
-     *
-     * 用户反馈「太靠底」，因此从 10dp 提到 16dp：胶囊离手势条更远，悬浮感更强，
-     * 同时内容仍能从胶囊下方正常显示（这里不是 Scaffold 预留的高度）。
-     */
+    /** Gap between the bar and the system navigation area. */
     val BottomMargin: Dp = 16.dp
 
-    /** 胶囊内部的额外左右内边距，让高亮块不会贴到胶囊圆角上。 */
-    val ContentHorizontalPadding: Dp = 10.dp
+    /** Padding inside the rounded-rectangle container. */
+    val ContentHorizontalPadding: Dp = 8.dp
 
-    /** 选中高亮块：明显大于图标，但给相邻项目留出空隙。 */
-    val HighlightHeight: Dp = 44.dp
+    /** Moving selection slab inside each equal-width slot. */
+    val HighlightHeight: Dp = 48.dp
 
-    /**
-     * 高亮块与槽位边缘的水平间距。
-     *
-     * 1080px 宽的屏幕上每个槽位约 308px（102dp），去掉两侧 12dp 后高亮块约 78dp，
-     * 与相邻高亮块之间保留 24dp —— 选中的"方块"能看清，又不会和邻居挤在一起。
-     */
-    val HighlightSlotGap: Dp = 12.dp
+    /** Breathing room between the slab and its slot edges. */
+    val HighlightSlotGap: Dp = 6.dp
 
-    /** 导航图标尺寸。 */
+    /** Navigation icon size, unchanged from the previous capsule design. */
     val IconSize: Dp = 24.dp
 
-    /** 圆角百分比：50% = 完整胶囊轮廓。 */
-    const val CAPSULE_CORNER_PERCENT: Int = 50
+    /** Outer container corner radius: visibly rounded, but no longer a full pill. */
+    val ContainerCornerRadius: Dp = 22.dp
 
-    /** 高亮块圆角百分比（44dp 高时约 17dp 观感）。 */
-    const val HIGHLIGHT_CORNER_PERCENT: Int = 40
+    /** Inner slab corner radius, visually coordinated with the outer rectangle. */
+    val HighlightCornerRadius: Dp = 16.dp
 
-    /** 高亮块透明度：用 `onSurface` 的低透明度做中性高亮，深/浅主题都协调，且不鲜艳。 */
+    /** Neutral selection fill; works in both light and dark themes. */
     const val HIGHLIGHT_ALPHA: Float = 0.10f
 
     /**
-     * 胶囊底色透明度。
-     *
-     * 半透明是"悬浮"的关键：内容从胶囊下方滚过时能隐约透出，胶囊才像浮在内容之上，
-     * 而不是又一条贴在底部的实心栏。深/浅主题都用同一比例（底色本身已随主题变化）。
+     * Opaque floating surface. The old 0.92 alpha let the dashboard's bright continue-reading
+     * covers bleed through the bar as three large rounded rectangles with smaller cover shapes
+     * inside them. The bar still floats above content and keeps its rounded shape/shadow, but
+     * nothing behind it is visible any more.
      */
-    const val CONTAINER_ALPHA: Float = 0.92f
-
-    /** 颜色过渡时长。轻量、有反馈，但不拖沓。 */
-    const val COLOR_TRANSITION_MILLIS: Int = 180
+    const val CONTAINER_ALPHA: Float = 1f
 }

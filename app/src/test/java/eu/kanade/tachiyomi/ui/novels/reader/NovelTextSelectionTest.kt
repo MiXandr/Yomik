@@ -86,6 +86,20 @@ class NovelTextSelectionTest {
         assertEquals(2 until 3, NovelSelectionMath.wordSelectionRange(text, 2, boundaries))
     }
 
+    @Test
+    fun `word selection can never extend into the layout-only indent`() {
+        // 　　北京欢迎你  → layout prefix [0,2), body [2,7).
+        val text = "　　北京欢迎你"
+        // Deliberately supply a boundary that starts at 0 (worst case); the body clamp wins.
+        val boundaries = intArrayOf(0, 2, 4, 6, 7)
+        assertEquals(2 until 4, NovelSelectionMath.wordSelectionRange(text, 2, boundaries, bodyStart = 2))
+        assertEquals(2 until 4, NovelSelectionMath.wordSelectionRange(text, 3, boundaries, bodyStart = 2))
+        // Even a stale offset in the prefix is clamped to the first real glyph.
+        assertEquals(2 until 4, NovelSelectionMath.wordSelectionRange(text, 0, boundaries, bodyStart = 2))
+        // No valid body character -> empty instead of selecting whitespace.
+        assertEquals(7 until 7, NovelSelectionMath.wordSelectionRange(text, 2, boundaries, bodyStart = 7))
+    }
+
     // ---- 整句 ------------------------------------------------------------------
 
     @Test
@@ -178,7 +192,7 @@ class NovelTextSelectionTest {
         assertEquals(0 until 0, NovelSelectionMath.clampRange(1, 4, 0))
     }
 
-    // ---- 整句快捷复制：以“当前选区”为基准（不是点击坐标） ----------------------
+    // ---- 整句范围：覆盖给定选区（保留底层纯函数能力） ----------------------------
 
     private fun sentenceAroundSelection(text: String, selected: String, occurrence: Int = 0): String {
         var at = -1
@@ -324,5 +338,154 @@ class NovelTextSelectionTest {
         val after = NovelSelectionDragMath.update(before, NovelSelectionHandle.START, 3, 5)
         assertEquals(NovelSelection(2, 4, 3, 5), after.selection)
         assertEquals(NovelSelectionHandle.END, after.handle)
+    }
+
+    // ---- 选中态再点文字：点击位置所在整句，且不含布局前缀 ------------------------
+
+    @Test
+    fun `sentence selection is based on the tapped glyph and keeps the indent out`() {
+        val raw = "今天天气很好。我决定出去散步，顺便买一些东西。晚上再回来。"
+        val display = "　　$raw"
+        val bodyStart = 2
+
+        fun selectedAt(needle: String): String {
+            val rawAt = raw.indexOf(needle) + needle.length / 2
+            val selection = NovelSelectionMath.sentenceSelectionAt(
+                segmentIndex = 7,
+                display = display,
+                raw = raw,
+                bodyStart = bodyStart,
+                displayOffset = bodyStart + rawAt,
+            )!!
+            assertEquals(7, selection.startSegment)
+            assertEquals(7, selection.endSegment)
+            assertTrue(selection.startOffset >= bodyStart)
+            return display.subSequence(selection.startOffset, selection.endOffset).toString()
+        }
+
+        assertEquals("我决定出去散步，顺便买一些东西。", selectedAt("决定"))
+        assertEquals("晚上再回来。", selectedAt("晚上"))
+        assertEquals("今天天气很好。", selectedAt("天气"))
+    }
+
+    @Test
+    fun `sentence selection at another sentence replaces rather than copies the old one`() {
+        val raw = "第一句。第二句？第三句！"
+        val display = "　$raw"
+        val second = NovelSelectionMath.sentenceSelectionAt(0, display, raw, 1, 1 + raw.indexOf("二"))!!
+        assertEquals("第二句？", display.subSequence(second.startOffset, second.endOffset).toString())
+        val third = NovelSelectionMath.sentenceSelectionAt(0, display, raw, 1, 1 + raw.indexOf("三"))!!
+        assertEquals("第三句！", display.subSequence(third.startOffset, third.endOffset).toString())
+        // The new selection is independent of the previous object; there is no copy side effect.
+        assertEquals(second, second.normalized())
+        assertTrue(second != third)
+    }
+
+    @Test
+    fun `sentence selection keeps terminal quotes brackets and trailing punctuation together`() {
+        val text = "他说：“真的吗？！”（随后离开。）下一句。"
+        fun sentenceAt(needle: String): String {
+            val range = NovelSelectionMath.sentenceRange(text, text.indexOf(needle))
+            return text.substring(range.first, range.last + 1)
+        }
+        assertEquals("他说：“真的吗？！”", sentenceAt("真的吗"))
+        assertEquals("（随后离开。）", sentenceAt("随后"))
+        assertEquals("下一句。", sentenceAt("下一句"))
+
+        val mixed = "“走吧。”！他走了。"
+        val first = NovelSelectionMath.sentenceRange(mixed, mixed.indexOf("走"))
+        assertEquals("“走吧。”！", mixed.substring(first.first, first.last + 1))
+        val second = NovelSelectionMath.sentenceRange(mixed, mixed.indexOf("他"))
+        assertEquals("他走了。", mixed.substring(second.first, second.last + 1))
+    }
+
+    @Test
+    fun `sentence selection rejected for layout prefix whitespace and out of range offsets`() {
+        val raw = "正文。"
+        val display = "　　$raw"
+        assertTrue(NovelSelectionMath.sentenceSelectionAt(0, display, raw, 2, 0) == null)
+        assertTrue(NovelSelectionMath.sentenceSelectionAt(0, display, raw, 2, 1) == null)
+        assertTrue(NovelSelectionMath.sentenceSelectionAt(0, display, raw, 2, display.length) == null)
+        assertTrue(NovelSelectionMath.sentenceSelectionAt(0, display, raw, 2, -1) == null)
+        assertTrue(NovelSelectionMath.sentenceSelectionAt(0, display, "", 2, 2) == null)
+    }
+
+    // ---- 首行缩进：布局前缀不是可选文字，也不是复制内容 --------------------------
+
+    @Test
+    fun `layout prefix whitespace and control characters are not selectable glyphs`() {
+        val display = "　　Hello world.\n"
+        assertFalse(NovelSelectionMath.isSelectableGlyphChar(display, 0, bodyStart = 2))
+        assertFalse(NovelSelectionMath.isSelectableGlyphChar(display, 1, bodyStart = 2))
+        assertTrue(NovelSelectionMath.isSelectableGlyphChar(display, 2, bodyStart = 2))
+        assertTrue(NovelSelectionMath.isSelectableGlyphChar(display, display.indexOf('H'), bodyStart = 2))
+        assertFalse(NovelSelectionMath.isSelectableGlyphChar(display, display.indexOf(' '), bodyStart = 2))
+        assertFalse(NovelSelectionMath.isSelectableGlyphChar(display, display.indexOf('\n'), bodyStart = 2))
+        assertFalse(NovelSelectionMath.isSelectableGlyphChar("a\u200Bb", 1, bodyStart = 0))
+        assertFalse(NovelSelectionMath.isSelectableGlyphChar("", 0, bodyStart = 0))
+    }
+
+    @Test
+    fun `clipboard slices only remove the explicit layout prefix`() {
+        val raw = "　　原文自带缩进。"
+        val display = "　　　　$raw"
+        val bodyStart = 4
+        // A legal selection that starts exactly at the first body glyph.
+        assertEquals(
+            raw,
+            NovelSelectionMath.selectedBodyText(display, bodyStart, bodyStart, display.length).toString(),
+        )
+        // Even a legacy/overflowing range that starts inside the layout prefix is clamped to
+        // the body; the original file's own leading full-width spaces remain intact.
+        assertEquals(
+            raw,
+            NovelSelectionMath.selectedBodyText(display, bodyStart, 0, display.length).toString(),
+        )
+        assertEquals(
+            "原文",
+            NovelSelectionMath.selectedBodyText(display, bodyStart, bodyStart + 2, bodyStart + 4).toString(),
+        )
+        assertTrue(NovelSelectionMath.selectedBodyText(display, bodyStart, 0, 3) == null)
+    }
+
+    // ---- 两端对齐时的真实 glyph 落点 ---------------------------------------------
+
+    @Test
+    fun `justified glyph positions include the uniform gap`() {
+        val widths = floatArrayOf(10f, 10f, 10f)
+        val starts = NovelGlyphGeometry.starts(lineLeft = 100f, widths = widths, step = 5f)
+        assertEquals(100f, starts[0])
+        assertEquals(115f, starts[1])
+        assertEquals(130f, starts[2])
+        assertEquals(140f, starts[3])
+        assertEquals(0, NovelGlyphGeometry.charIndexAt(starts, 99f))
+        assertEquals(0, NovelGlyphGeometry.charIndexAt(starts, 100f))
+        assertEquals(0, NovelGlyphGeometry.charIndexAt(starts, 114.9f))
+        assertEquals(1, NovelGlyphGeometry.charIndexAt(starts, 115f))
+        assertEquals(1, NovelGlyphGeometry.charIndexAt(starts, 129.9f))
+        assertEquals(2, NovelGlyphGeometry.charIndexAt(starts, 130f))
+        assertEquals(2, NovelGlyphGeometry.charIndexAt(starts, 999f))
+    }
+
+    @Test
+    fun `justified nearest boundary maps handle drags to real glyph edges`() {
+        val starts = NovelGlyphGeometry.starts(0f, floatArrayOf(10f, 10f, 10f), 5f)
+        assertEquals(0, NovelGlyphGeometry.nearestBoundary(starts, -2f))
+        assertEquals(0, NovelGlyphGeometry.nearestBoundary(starts, 7f))
+        assertEquals(1, NovelGlyphGeometry.nearestBoundary(starts, 8f))
+        assertEquals(1, NovelGlyphGeometry.nearestBoundary(starts, 22f))
+        assertEquals(2, NovelGlyphGeometry.nearestBoundary(starts, 23f))
+        assertEquals(3, NovelGlyphGeometry.nearestBoundary(starts, 41f))
+    }
+
+    @Test
+    fun `justify stretch threshold matches the renderer half em rule`() {
+        assertTrue(NovelGlyphGeometry.shouldStretch(true, 300, 0f, 250f, 50f))
+        assertTrue(NovelGlyphGeometry.shouldStretch(true, 300, 0f, 274.9f, 50f))
+        assertTrue(NovelGlyphGeometry.shouldStretch(true, 300, 0f, 275f, 50f))
+        assertFalse(NovelGlyphGeometry.shouldStretch(true, 300, 0f, 275.1f, 50f))
+        assertFalse(NovelGlyphGeometry.shouldStretch(false, 300, 0f, 100f, 50f))
+        assertEquals(5f, NovelGlyphGeometry.step(extra = 10f, glyphCount = 3))
+        assertEquals(10f, NovelGlyphGeometry.step(extra = 10f, glyphCount = 1))
     }
 }

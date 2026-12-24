@@ -32,21 +32,52 @@ object LineGeometry {
      * 用 `roundToInt` 而不是 `toInt`：长段落里每段截断 1px，一章 200 段就会让整章矮 200px，
      * 表现为"调完行距后滚动位置莫名往下跳"。四舍五入把误差控制在 ±0.5px/段以内。
      */
-    fun scaledHeight(naturalHeight: Int, mult: Float): Int {
+    fun scaledHeight(
+        naturalHeight: Int,
+        mult: Float,
+        extraPerLine: Float = 0f,
+        lineCount: Int = 0,
+    ): Int {
         if (naturalHeight <= 0) return 0
-        if (mult <= 0f || mult.isNaN()) return naturalHeight
-        return (naturalHeight * mult).roundToInt().coerceAtLeast(1)
+        val m = if (mult <= 0f || mult.isNaN()) 1f else mult
+        val extra = if (extraPerLine > 0f && !extraPerLine.isNaN()) extraPerLine else 0f
+        // The first line keeps its original top/baseline. Pinyin bands are inserted only
+        // *between* body lines, so a one-line paragraph has exactly the same height as without
+        // pinyin and toggling the annotation on never moves the first line of a paragraph.
+        return (naturalHeight * m + extra * (lineCount - 1).coerceAtLeast(0)).roundToInt().coerceAtLeast(1)
     }
 
-    /** 自然行顶 → 实际行顶。 */
-    fun scaledLineTop(naturalTop: Int, mult: Float): Float {
-        if (mult <= 0f || mult.isNaN()) return naturalTop.toFloat()
-        return naturalTop * mult
+    /**
+     * 自然行顶 → 实际行顶。
+     *
+     * When the pinyin band is enabled, every line **after the first** owns an extra annotation
+     * band above its glyphs: line `i` starts at `naturalTop * mult + i * extraPerLine`. Line 0
+     * is deliberately left untouched: its annotation sits in the paragraph's existing top gap
+     * and the first body baseline stays exactly where it was before pinyin was enabled. The
+     * segment height is `naturalHeight * mult + (lineCount - 1) * extraPerLine`; the first line
+     * therefore never shifts down and a one-line paragraph does not grow at all. With the
+     * default 0 this is exactly the original geometry used by all existing callers/tests.
+     */
+    fun scaledLineTop(
+        naturalTop: Int,
+        mult: Float,
+        extraPerLine: Float = 0f,
+        line: Int = 0,
+    ): Float {
+        val m = if (mult <= 0f || mult.isNaN()) 1f else mult
+        val extra = if (extraPerLine > 0f && !extraPerLine.isNaN()) extraPerLine else 0f
+        return naturalTop * m + extra * line.coerceAtLeast(0)
     }
 
     /** 自然 baseline → 实际 baseline（行内偏移不随 mult 变化）。 */
-    fun scaledBaseline(naturalTop: Int, naturalBaseline: Int, mult: Float): Float =
-        scaledLineTop(naturalTop, mult) + (naturalBaseline - naturalTop)
+    fun scaledBaseline(
+        naturalTop: Int,
+        naturalBaseline: Int,
+        mult: Float,
+        extraPerLine: Float = 0f,
+        line: Int = 0,
+    ): Float =
+        scaledLineTop(naturalTop, mult, extraPerLine, line) + (naturalBaseline - naturalTop)
 
     /**
      * 视口内的实际 y 偏移 → 自然坐标系 y（用于按行号裁剪与命中测试）。

@@ -12,13 +12,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import eu.kanade.presentation.components.TabbedDialog
 import eu.kanade.presentation.components.TabbedDialogPaddings
-import eu.kanade.tachiyomi.ui.novels.NovelLibraryCategory
 import tachiyomi.domain.novel.model.NovelDisplayMode
+import tachiyomi.domain.novel.model.NovelLibraryFilter
+import tachiyomi.domain.novel.model.NovelLibraryFilters
 import tachiyomi.domain.novel.model.NovelSort
 import tachiyomi.i18n.MR
-import tachiyomi.presentation.core.components.RadioItem
 import tachiyomi.presentation.core.components.SettingsChipRow
 import tachiyomi.presentation.core.components.SortItem
+import tachiyomi.presentation.core.components.TriStateItem
 import tachiyomi.presentation.core.components.material.AppControlDefaults
 import tachiyomi.presentation.core.i18n.stringResource
 
@@ -32,11 +33,11 @@ import tachiyomi.presentation.core.i18n.stringResource
 @Composable
 fun NovelLibrarySettingsDialog(
     onDismissRequest: () -> Unit,
-    category: NovelLibraryCategory,
+    filters: NovelLibraryFilters,
     sortMode: NovelSort,
     sortAscending: Boolean,
     displayMode: NovelDisplayMode,
-    onCategoryChange: (NovelLibraryCategory) -> Unit,
+    onToggleFilter: (NovelLibraryFilter) -> Unit,
     onSortModeChange: (NovelSort) -> Unit,
     onToggleSortDirection: () -> Unit,
     onDisplayModeChange: (NovelDisplayMode) -> Unit,
@@ -56,8 +57,8 @@ fun NovelLibrarySettingsDialog(
         ) {
             when (page) {
                 0 -> FilterPage(
-                    selected = category,
-                    onSelect = onCategoryChange,
+                    filters = filters,
+                    onToggleFilter = onToggleFilter,
                 )
                 1 -> SortPage(
                     sortMode = sortMode,
@@ -76,14 +77,22 @@ fun NovelLibrarySettingsDialog(
 
 @Composable
 private fun ColumnScope.FilterPage(
-    selected: NovelLibraryCategory,
-    onSelect: (NovelLibraryCategory) -> Unit,
+    filters: NovelLibraryFilters,
+    onToggleFilter: (NovelLibraryFilter) -> Unit,
 ) {
-    NovelLibraryCategory.entries.forEach { option ->
-        RadioItem(
-            label = stringResource(option.labelRes()),
-            selected = option == selected,
-            onClick = { onSelect(option) },
+    // 与漫画书库筛选页同一个 TriStateItem 组件、同一三态交互与排列：
+    // 收藏 / 未读 / 阅读中 / 已完成 是小说自己的筛选维度，不照搬漫画的选项。
+    NovelLibraryFilter.entries.forEach { filter ->
+        val labelRes = when (filter) {
+            NovelLibraryFilter.FAVORITES -> MR.strings.novel_category_favorites
+            NovelLibraryFilter.UNREAD -> MR.strings.novel_category_unread
+            NovelLibraryFilter.READING -> MR.strings.novel_category_reading
+            NovelLibraryFilter.COMPLETED -> MR.strings.novel_category_completed
+        }
+        TriStateItem(
+            label = stringResource(labelRes),
+            state = filters.stateOf(filter),
+            onClick = { onToggleFilter(filter) },
         )
     }
 }

@@ -9,6 +9,7 @@ import cafe.adriel.voyager.navigator.Navigator
 import cafe.adriel.voyager.navigator.tab.LocalTabNavigator
 import cafe.adriel.voyager.navigator.tab.TabOptions
 import eu.kanade.presentation.util.Tab
+import eu.kanade.presentation.theme.ReadingCenterTheme
 import eu.kanade.tachiyomi.R
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -56,10 +57,14 @@ data object LibraryTab : Tab {
         // remember：`Channel.receiveAsFlow()` 每个 Channel 只允许取一次，重组时重复取会抛异常。
         val searchEvents = remember { queryEvent.receiveAsFlow() }
         val settingsSheetEvents = remember { requestSettingsSheetEvent.receiveAsFlow() }
-        ComicLibraryPage(
-            searchEvents = searchEvents,
-            settingsSheetEvents = settingsSheetEvents,
-        )
+        // 与仪表盘共用同一套页面底色（深色下为 #0C0D0F，AMOLED 下为纯黑）；
+        // 书库页不再单独使用主题 background，避免与仪表盘/小说之间出现色差。
+        ReadingCenterTheme {
+            ComicLibraryPage(
+                searchEvents = searchEvents,
+                settingsSheetEvents = settingsSheetEvents,
+            )
+        }
     }
 
     // For invoking search from other screen

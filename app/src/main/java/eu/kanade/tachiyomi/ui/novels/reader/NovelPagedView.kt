@@ -33,10 +33,16 @@ import logcat.LogPriority
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.novel.content.NovelChapterTitles
 import tachiyomi.domain.novel.content.NovelTitleParts
+import tachiyomi.domain.novel.service.NovelConversionMode
+import tachiyomi.domain.novel.service.NovelUnderlineStyle
 import tachiyomi.domain.novel.service.NovelTypography
 import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.math.roundToInt
+import kotlin.math.sin
+
+/** Pinyin glyphs are ~45% of the corresponding Han font, leaving a clear line-height band. */
+private const val PinyinSizeRatio = 0.45f
 
 /**
  * A renderable text run; laid out once into a [StaticLayout] for its own style/paint/width.
@@ -47,7 +53,7 @@ import kotlin.math.roundToInt
  * exact paragraph even when the reader is indenting or the block has a list marker.
  */
 class TextSegment(
-    val text: CharSequence,
+    var text: CharSequence,
     val rawText: CharSequence = text,
 ) {
     /**
@@ -101,6 +107,24 @@ class TextSegment(
 
     /** 当前段实际使用的行距倍数（决定 [height] 与绘制时的几何换算）。 */
     var lineSpacingMult: Float = 1f
+
+    /** Reading-display pinyin aligned 1:1 with layout.text; null entries are non-Han/prefix. */
+    var pinyin: Array<String?>? = null
+    var pinyinSizePx: Float = 0f
+
+    /** Extra band above every line after the first; zero when pinyin is off. */
+    var pinyinLineExtraPx: Float = 0f
+
+    /** Decoration-only underline; never represented as text marks/annotations. */
+    var underlineStyle: NovelUnderlineStyle = NovelUnderlineStyle.NONE
+
+    /**
+     * First layout offset that belongs to actual body text; everything before it is the
+     * layout-only list marker + first-line indent prefix. Decorations, text hit-testing,
+     * selection expansion and clipboard slicing all use this explicit boundary instead of
+     * inferring "whitespace = indentation" or relying on display/raw length differences.
+     */
+    var bodyStart: Int = 0
 
     /**
      * 本书 CSS 声明的 line-height 倍数（无声明时为 1）。
@@ -515,11 +539,15 @@ class ChapterDoc {
          */
         titleTopInsetPx: Int,
         density: Float,
+        underlineStyle: NovelUnderlineStyle = NovelUnderlineStyle.NONE,
+        conversionMode: NovelConversionMode = NovelConversionMode.ORIGINAL,
+        pinyinEnabled: Boolean = false,
     ) {
         beginBuild(
             spec, basePaint, contentWidth, viewWidth, viewportHeight, paragraphSpacing,
             headingSpacing, lineSpacingMult, defaultAlignment, firstLineIndentCount,
             background, foreground, startSpacerPx, endSpacerPx, titleTopInsetPx, density,
+            underlineStyle, conversionMode, pinyinEnabled,
         )
         // 不设预算上限：一次排完（与历史行为一致）。
         buildStep(Long.MAX_VALUE)
@@ -543,6 +571,9 @@ class ChapterDoc {
         val endSpacerPx: Int,
         val titleTopInsetPx: Int,
         val density: Float,
+        val underlineStyle: NovelUnderlineStyle,
+        val conversionMode: NovelConversionMode,
+        val pinyinEnabled: Boolean,
     )
 
     private var buildJob: BuildJob? = null
@@ -577,11 +608,15 @@ class ChapterDoc {
         endSpacerPx: Int,
         titleTopInsetPx: Int,
         density: Float,
+        underlineStyle: NovelUnderlineStyle = NovelUnderlineStyle.NONE,
+        conversionMode: NovelConversionMode = NovelConversionMode.ORIGINAL,
+        pinyinEnabled: Boolean = false,
     ) {
         buildJob = BuildJob(
             spec, basePaint, contentWidth, viewWidth, viewportHeight, paragraphSpacing,
             headingSpacing, lineSpacingMult, defaultAlignment, firstLineIndentCount,
             background, foreground, startSpacerPx, endSpacerPx, titleTopInsetPx, density,
+            underlineStyle, conversionMode, pinyinEnabled,
         )
         segments.clear()
         images.clear()
@@ -681,6 +716,9 @@ class ChapterDoc {
         val contentWidth = job.contentWidth
         val viewWidth = job.viewWidth
         val viewportHeight = job.viewportHeight
+        val conversionMode = job.conversionMode
+        val pinyinEnabled = job.pinyinEnabled
+        val underlineStyle = job.underlineStyle
         while (cursorBlock < spec.blocks.size) {
             if (!budgetLeft()) {
                 // 预算用完：把当前几何作为"到此为止"的有效文档（可绘制、可滚动），
@@ -758,8 +796,10 @@ class ChapterDoc {
                         SpannableStringBuilder().append(prefix).append(block.text)
                     }
                     val prefixLen = display.length - block.text.length
+                    // assigned to the segment once it is created below
 
                     val seg = TextSegment(display, block.text)
+                    seg.bodyStart = prefixLen
                     seg.isHeading = block.isHeading
                     seg.headingLevel = block.headingLevel
                     seg.isChapterHead = blockIndex in chapterHeadIndices
@@ -818,6 +858,22 @@ class ChapterDoc {
                     segPaint.color = readableColor(block.style.colorArgb, background, foreground)
                     seg.paint = segPaint
 
+                    // Display-only transformations happen after the block's paint exists (pinyin
+                    // scales with this block's real font size) and before StaticLayout is built.
+                    // rawText stays the ORIGINAL parser text for search/selection semantics.
+                    val decorated = NovelTextDecorator.decorate(
+                        display = display,
+                        prefixLen = prefixLen,
+                        mode = conversionMode,
+                        pinyinEnabled = pinyinEnabled,
+                        pinyinSizePx = segPaint.textSize * PinyinSizeRatio,
+                    )
+                    seg.text = decorated.text
+                    seg.pinyin = decorated.pinyin
+                    seg.pinyinSizePx = decorated.pinyinSizePx
+                    seg.pinyinLineExtraPx = decorated.pinyinLineExtraPx
+                    seg.underlineStyle = underlineStyle
+
                     val layoutWidth = (contentWidth - seg.indentLeftPx).coerceAtLeast(1)
                     val segAlignment = when (block.style.textAlign) {
                         "center" -> Layout.Alignment.ALIGN_CENTER
@@ -835,7 +891,7 @@ class ChapterDoc {
                     // 本书 CSS 的 line-height 是"这本书的排版语义"，同样只是一个倍数；它和用户
                     // 行距相乘后一并作用于几何，因此**不需要**分别进 StaticLayout（那样会重复放大）。
                     val naturalLayout = StaticLayout.Builder
-                        .obtain(display, 0, display.length, segPaint, layoutWidth)
+                        .obtain(seg.text, 0, seg.text.length, segPaint, layoutWidth)
                         .setLineSpacing(0f, 1f)
                         .setAlignment(segAlignment)
                         .setIncludePad(false)
@@ -849,7 +905,12 @@ class ChapterDoc {
                     seg.cssLineHeightRatio = block.style.lineHeightRatio ?: 1f
                     val effectiveMult = lineSpacingMult * seg.cssLineHeightRatio
                     seg.lineSpacingMult = effectiveMult
-                    seg.height = scaledLineHeight(naturalGeo.naturalHeight, effectiveMult)
+                    seg.height = scaledLineHeight(
+                        naturalGeo.naturalHeight,
+                        effectiveMult,
+                        seg.pinyinLineExtraPx,
+                        naturalGeo.lineCount,
+                    )
                     // 记录断行几何：后台渐进重排（字号变化）时需要据此精确重算本段高度，
                     // 避免"整章一次性重排"。
                     seg.maxCssGapPx = maxCssGapPx
@@ -931,8 +992,12 @@ class ChapterDoc {
      * 换算口径统一在 [LineGeometry]（纯函数、有 JVM 单测），这里只做转发，避免"绘制用一套、
      * 布局用另一套"导致文字错位。
      */
-    private fun scaledLineHeight(naturalHeight: Int, mult: Float): Int =
-        LineGeometry.scaledHeight(naturalHeight, mult)
+    private fun scaledLineHeight(
+        naturalHeight: Int,
+        mult: Float,
+        extraPerLine: Float = 0f,
+        lineCount: Int = 0,
+    ): Int = LineGeometry.scaledHeight(naturalHeight, mult, extraPerLine, lineCount)
 
     /**
      * **只重算垂直几何，不重新测量任何文字。**
@@ -978,7 +1043,12 @@ class ChapterDoc {
                     // 与 build 相同：用户行距 × 本书 CSS 行高。
                     val effectiveMult = lineSpacingMult * seg.cssLineHeightRatio
                     seg.lineSpacingMult = effectiveMult
-                    seg.height = scaledLineHeight(seg.natural!!.naturalHeight, effectiveMult)
+                    seg.height = scaledLineHeight(
+                        seg.natural!!.naturalHeight,
+                        effectiveMult,
+                        seg.pinyinLineExtraPx,
+                        seg.natural!!.lineCount,
+                    )
                     seg.docY = y
                     y += seg.height
                     // 底部空白：与 build 完全同源（bottomGapFor），并同样按 maxCssGapPx 截断。
@@ -1243,6 +1313,22 @@ class ChapterDoc {
     }
 
     /**
+     * 下划线只影响绘制，不参与断行或行高。切换样式时直接更新已经排好的正文段，
+     * 下一次 `invalidate()` 即生效；不重建 StaticLayout、不清选择、不动滚动位置。
+     * 标题行不参与正文下划线，保持原样。
+     */
+    fun updateUnderlineStyle(style: NovelUnderlineStyle): Boolean {
+        var changed = false
+        for (seg in segments) {
+            if (seg.underlineStyle != style) {
+                seg.underlineStyle = style
+                changed = true
+            }
+        }
+        return changed
+    }
+
+    /**
      * Scroll offset for a within-content fraction (0..1); transitions excluded.
      *
      * A chapter that fits entirely on screen has no scroll range, so the fraction cannot be
@@ -1301,6 +1387,34 @@ class ChapterDoc {
  * in continuously, and releasing past the threshold (or with a fast flick) plays a spatial chapter
  * transition; releasing below it springs back. At the first/last chapter the boundary only bounces.
  */
+
+/**
+ * Maps a scaled Y offset back to a line without assuming a uniform line height. Pinyin adds a
+ * per-line band above glyphs, so the old `offset / mult` inverse is no longer valid when pinyin
+ * is on. Binary search is O(log lines) and is shared by drawing, anchors, hit-testing and links.
+ */
+private fun lineAtScaledOffset(
+    layout: Layout,
+    mult: Float,
+    extraPerLine: Float,
+    scaledOffset: Float,
+): Int {
+    val lastLine = (layout.lineCount - 1).coerceAtLeast(0)
+    var low = 0
+    var high = lastLine
+    while (low < high) {
+        val mid = (low + high + 1) ushr 1
+        val top = LineGeometry.scaledLineTop(
+            layout.getLineTop(mid),
+            mult,
+            extraPerLine,
+            mid,
+        )
+        if (top <= scaledOffset) low = mid else high = mid - 1
+    }
+    return low.coerceIn(0, lastLine)
+}
+
 class NovelPagedView(
     context: Context,
     private val onPositionChange: (index: Int, fraction: Float) -> Unit,
@@ -1313,6 +1427,10 @@ class NovelPagedView(
     private var currentSpec: ChapterSpec? = null
     private var prevSpec: ChapterSpec? = null
     private var nextSpec: ChapterSpec? = null
+
+    private var underlineStyle: NovelUnderlineStyle = NovelUnderlineStyle.NONE
+    private var conversionMode: NovelConversionMode = NovelConversionMode.ORIGINAL
+    private var pinyinEnabled: Boolean = false
 
     private val docs = mutableMapOf<Int, ChapterDoc>()
 
@@ -1370,8 +1488,6 @@ class NovelPagedView(
         val oldFraction: Float,
     )
 
-    /** Background texture toggle (reader preference); see [setBackgroundTexture]. */
-    private var backgroundTextureEnabled: Boolean = true
 
     /** 用户纹理背景主题（[NovelReaderTheme.TEXTURE]）；独占背景绘制。 */
     private var themeBackdrop: Boolean = false
@@ -1525,6 +1641,16 @@ class NovelPagedView(
     private var pullHapticFired = false
 
     private val paint = TextPaint().apply { isAntiAlias = true }
+    private val pinyinPaint = TextPaint().apply {
+        isAntiAlias = true
+        textAlign = Paint.Align.CENTER
+    }
+    private val underlinePaint = Paint().apply {
+        isAntiAlias = true
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+        strokeJoin = Paint.Join.ROUND
+    }
     private val imagePaint = Paint().apply {
         isAntiAlias = true
         isFilterBitmap = true
@@ -1562,10 +1688,17 @@ class NovelPagedView(
     private var longPressConsumed = false
 
     /**
-     * ACTION_DOWN 落在选区内时置 true：表示"这次抬手是一次选区点击"，
-     * 由 ACTION_UP 复制整句（见 ACTION_DOWN 的说明）；每次 ACTION_DOWN 先复位。
+     * 已有选区时，ACTION_DOWN 落在实际正文文字上：抬手若仍是一次没有移动的轻点，
+     * 就把选区切换到**点击位置**对应的完整句子。它只改选区，绝不调用复制回调。
+     * 每次 ACTION_DOWN 先复位。
      */
-    private var pendingSentenceCopy = false
+    private var pendingSentenceSelection = false
+
+    /**
+     * 本次触摸只用于停止惯性/收起旧选区，不得在 ACTION_UP 继续解释成翻页或控制栏点击。
+     * 每次 ACTION_DOWN 复位。
+     */
+    private var suppressTapForTouch = false
 
     /** 本次 ACTION_DOWN 是否已判定为长按（用于 ACTION_UP 时区分"点击"与"长按结束"）。 */
     private var longPressFired = false
@@ -1888,6 +2021,13 @@ class NovelPagedView(
         layoutPumpActive = false
         stopFling()
         cancelGesture()
+        cancelSelectionLongPress()
+        draggingHandle = null
+        dragging = false
+        longPressConsumed = false
+        longPressFired = false
+        pendingSentenceSelection = false
+        suppressTapForTouch = false
         velocityTracker?.recycle()
         velocityTracker = null
     }
@@ -1906,6 +2046,14 @@ class NovelPagedView(
             removeCallbacks(layoutPumpRunnable)
             layoutPumpActive = false
             stopFling()
+            cancelSelectionLongPress()
+            // A view that became invisible cannot receive the matching ACTION_UP/CANCEL.
+            // Drop the transient touch state instead of letting a stale callback select later.
+            draggingHandle = null
+            pendingSentenceSelection = false
+            suppressTapForTouch = false
+            longPressConsumed = false
+            longPressFired = false
         }
     }
 
@@ -2207,7 +2355,9 @@ class NovelPagedView(
         append(justifyText).append('|')
         append(firstLineIndentCount).append('|')
         append(lineSpacingMult).append('|')
-        append(paragraphSpacingPx)
+        append(paragraphSpacingPx).append('|')
+        append(conversionMode.name).append('|')
+        append(pinyinEnabled)
         // 注意：**不要**把 background / foreground 放进指纹。
         // 颜色只影响绘制（readableColor 的对比度门控与 blend 装饰），不影响 StaticLayout 的
         // 断行与行高。放进来会让"切换主题"变成三章全量重建 —— 现在改由 setContent 的
@@ -2269,7 +2419,7 @@ class NovelPagedView(
             spec, paint, cw, width, vh,
             paragraphSpacingScaled, headingSpacing, mult, alignment,
             firstLineIndentCount, background, foreground, startSpacer, endSpacer,
-            titleTopInset, gestureDensity,
+            titleTopInset, gestureDensity, underlineStyle, conversionMode, pinyinEnabled,
         )
         doc.layoutToken = token ?: layoutTokenFor(spec)
         // 立刻推进一小片：让首帧就有一批可画的块，同时保证不占用太多主线程时间。
@@ -2347,6 +2497,7 @@ class NovelPagedView(
             if (segBottom <= viewTop) continue
             val layout = natural.layout
             val mult = seg.lineSpacingMult.coerceAtLeast(0.01f)
+            val extra = seg.pinyinLineExtraPx
 
             if (seg.docY > viewTop) {
                 // 视口顶部落在两段之间的空白里：这一段的第 0 行就是屏幕上的第一行文字。
@@ -2356,12 +2507,10 @@ class NovelPagedView(
             // 段顶在视口之上：找到第一条**行顶不高于视口顶之下**的完整行。
             // 用 getLineForVertical 配合逐个回退更稳：natY 恰好落在行间空白时，
             // getLineForVertical 会返回**上一行**，直接拿来当锚点会整体偏一行。
-            val natY = ((viewTop - seg.docY) / mult).toInt()
-                .coerceIn(0, (natural.naturalHeight - 1).coerceAtLeast(0))
-            var line = layout.getLineForVertical(natY)
+            var line = lineAtScaledOffset(layout, mult, extra, (viewTop - seg.docY).toFloat())
             // 跳过所有"行底仍在视口顶之上"的行（即完全滚出屏幕的行）。
             while (line < natural.lineCount - 1 &&
-                LineGeometry.scaledLineTop(layout.getLineBottom(line), mult) + seg.docY <= viewTop
+                LineGeometry.scaledLineTop(layout.getLineBottom(line), mult, extra, line) + seg.docY <= viewTop
             ) {
                 line++
             }
@@ -2377,7 +2526,12 @@ class NovelPagedView(
         val natural = seg.natural ?: return null
         val layout = natural.layout
         val safeLine = line.coerceIn(0, (natural.lineCount - 1).coerceAtLeast(0))
-        val lineTopScaled = LineGeometry.scaledLineTop(layout.getLineTop(safeLine), seg.lineSpacingMult)
+        val lineTopScaled = LineGeometry.scaledLineTop(
+            layout.getLineTop(safeLine),
+            seg.lineSpacingMult,
+            seg.pinyinLineExtraPx,
+            safeLine,
+        )
         return ReadingAnchor(
             segmentIndex = index,
             charOffset = layout.getLineStart(safeLine),
@@ -2461,7 +2615,12 @@ class NovelPagedView(
         val targetLine = layout.getLineForOffset(
             anchor.charOffset.coerceIn(0, layout.text.length),
         )
-        val newLineTop = LineGeometry.scaledLineTop(layout.getLineTop(targetLine), seg.lineSpacingMult)
+        val newLineTop = LineGeometry.scaledLineTop(
+            layout.getLineTop(targetLine),
+            seg.lineSpacingMult,
+            seg.pinyinLineExtraPx,
+            targetLine,
+        )
         chapterScrolls[activeIndex] = ReadingAnchorMath.restoreScroll(
             newSegmentDocY = seg.docY,
             newLineTop = newLineTop,
@@ -2511,6 +2670,9 @@ class NovelPagedView(
         initialFraction: Float?,
         initialAnchor: String?,
         initialLanding: SegmentLanding? = null,
+        underlineStyle: NovelUnderlineStyle = NovelUnderlineStyle.NONE,
+        conversionMode: NovelConversionMode = NovelConversionMode.ORIGINAL,
+        pinyinEnabled: Boolean = false,
     ) {
         val chapterChanged = contentId != this.contentId
         this.contentId = contentId
@@ -2522,11 +2684,19 @@ class NovelPagedView(
         val fontChanged = textPaint.textSize != lastTextSize ||
             fontFamilyName != fontFamilyKey ||
             typefaceKeyOf(textPaint.typeface) != typefaceKeyOf(lastTypeface)
+        val underlineChanged = underlineStyle != this.underlineStyle
+        val pinyinChanged = pinyinEnabled != this.pinyinEnabled
+        val conversionChanged = conversionMode != this.conversionMode
+        val colorChanged = backgroundColor != background || textColor != foreground
+        // 下划线是纯绘制装饰：正常情况下不进入重排判定。只有当前章已有一份旧下划线样式的
+        // 屏幕外重排在进行时，才退回完整重排路径，避免稍后换入的新文档把样式改回旧值。
+        val underlineNeedsRelayout = underlineChanged && pendingRelayout.isArmed
         val paramsChanged = fontChanged || horizontalPadding != hPad || topPadding != topPad ||
             bottomPadding != bottomPad || lineSpacingMultiple != lineSpacingMult ||
             paragraphSpacing != paragraphSpacingPx || alignment != this.alignment ||
             firstLineIndentCount != this.firstLineIndentCount ||
-            letterSpacingEm != this.letterSpacingEm
+            letterSpacingEm != this.letterSpacingEm ||
+            underlineNeedsRelayout || pinyinChanged || conversionChanged
 
         // ---------------------------------------------------------------
         // **判定是否只需重算几何**（必须在下面把新参数写进字段之前算，否则会变成"自己和自己比"，
@@ -2541,7 +2711,8 @@ class NovelPagedView(
             horizontalPadding != hPad ||
             alignment != this.alignment ||
             firstLineIndentCount != this.firstLineIndentCount ||
-            letterSpacingEm != this.letterSpacingEm
+            letterSpacingEm != this.letterSpacingEm ||
+            pinyinChanged || conversionChanged || underlineChanged
         val lineSpacingChanged = lineSpacingMultiple != this.lineSpacingMult
         val paragraphSpacingChanged = paragraphSpacing != paragraphSpacingPx
         // 颜色（主题/自定义前景背景）只影响绘制，不影响断行 —— 单独识别出来走"只重着色"路径。
@@ -2551,7 +2722,8 @@ class NovelPagedView(
             bottomPadding == bottomPad && !lineSpacingChanged && !paragraphSpacingChanged &&
             alignment == this.alignment &&
             firstLineIndentCount == this.firstLineIndentCount &&
-            letterSpacingEm == this.letterSpacingEm
+            letterSpacingEm == this.letterSpacingEm &&
+            !pinyinChanged && !conversionChanged
         val specs = listOfNotNull(prev, current, next)
         // 用与单测同一套判据（TypographyChangeKind），避免这里手写的条件与测试脱节。
         val changeKind = TypographyChangeKind.classify(
@@ -2605,6 +2777,9 @@ class NovelPagedView(
         this.fontFamilyKey = fontFamilyName
         this.paragraphSpacingPx = paragraphSpacing
         this.firstLineIndentCount = firstLineIndentCount
+        this.underlineStyle = underlineStyle
+        this.conversionMode = conversionMode
+        this.pinyinEnabled = pinyinEnabled
         // 对齐方式必须写回字段：参数与同名字段重名，参数在函数体内遮蔽字段，漏掉这一行会让
         // 排版路径（buildDoc / startDocLayout 都读字段）永远停在 ALIGN_NORMAL ——
         // 用户选「居中」完全无效，并且因为 `alignment != this.alignment` 恒为 true，
@@ -2643,6 +2818,28 @@ class NovelPagedView(
                 deferredInitialFraction = initialFraction
                 deferredInitialAnchor = initialAnchor
                 deferredInitialLanding = initialLanding
+            }
+            invalidate()
+            return
+        }
+
+        // ---------------------------------------------------------------
+        // **快速路径：只变下划线样式和/或颜色 → 纯绘制更新，不重排任何文字**
+        //
+        // 下划线由 drawUnderlineSegment 在正文基线下方绘制，不参与 StaticLayout 的断行、
+        // 行高和阅读锚点。以前把 underlineChanged 放进 paramsChanged 会触发三章重排；
+        // 现在直接刷新已排好正文段的 seg.underlineStyle，同一帧 invalidate 即显示，
+        // 阅读位置、选区、滚动偏移都保持原样。
+        // ---------------------------------------------------------------
+        val drawOnlyChange = !paramsChanged && !chapterChanged &&
+            current?.index == activeIndex && prev == prevSpec && next == nextSpec &&
+            specs.none { it.index !in docs || it.index in staleDocs }
+        if (drawOnlyChange && (colorChanged || underlineChanged)) {
+            if (colorChanged) {
+                for (doc in docs.values) doc.recolor(background, foreground)
+            }
+            if (underlineChanged) {
+                for (doc in docs.values) doc.updateUnderlineStyle(underlineStyle)
             }
             invalidate()
             return
@@ -2907,7 +3104,7 @@ class NovelPagedView(
             spec, paint, cw, width, vh,
             paragraphSpacingScaled, headingSpacing, mult, alignment,
             firstLineIndentCount, background, foreground, startSpacer, endSpacer,
-            titleTopInset, gestureDensity,
+            titleTopInset, gestureDensity, underlineStyle, conversionMode, pinyinEnabled,
         )
     }
 
@@ -2998,17 +3195,12 @@ class NovelPagedView(
     }
 
     /**
-     * Paints the page background: the flat theme colour, or — on dark themes with the texture
-     * preference on — the seamless woven tile tiled at 1:1 physical pixels.
-     *
-     * The texture only ever modulates the *background*: the tile is re-centred on the theme colour
-     * by a ColorMatrix (see [NovelBackgroundTexture]), text is drawn on top by [drawDoc] with its
-     * own fully opaque paint, and the per-frame cost is a single fillRect through a cached
-     * BitmapShader (no allocation, no scaling, no filtering).
+     * Paints the page background from the selected theme only: a flat theme colour, or a
+     * full-bleed picture for the TEXTURE theme. There is no independent grain overlay toggle;
+     * background styling is controlled exclusively by the theme setting.
      */
     private fun drawBackground(canvas: Canvas) {
-        // 用户自绘纹理主题优先：它是一整张等比铺满的图片，不是可叠加的色调调制，
-        // 因此独占背景绘制（不与 setBackgroundTexture 的细密颗粒叠加，避免两套纹理打架）。
+        // 用户自绘纹理主题：一整张等比铺满的图片，由主题设置选中时才生效。
         if (themeBackdrop) {
             val coverPaint = NovelThemeBackdrop.paintFor(resources, width, height)
             if (coverPaint != null) {
@@ -3019,34 +3211,15 @@ class NovelPagedView(
             canvas.drawColor(NovelThemeBackdrop.FALLBACK_BACKGROUND)
             return
         }
-        if (backgroundTextureEnabled && NovelBackgroundTexture.isDarkBackground(background)) {
-            val texturePaint = NovelBackgroundTexture.paintFor(resources, background)
-            if (texturePaint != null) {
-                canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), texturePaint)
-                return
-            }
-            // Asset failed to decode: fall through to the flat colour rather than leaving the
-            // reading surface unpainted.
-        }
         canvas.drawColor(background)
     }
 
     /**
      * 切换到「用户纹理背景」主题（[NovelReaderTheme.TEXTURE]）。
-     *
-     * 与 [setBackgroundTexture] 的区别：后者是在纯色暗色主题上叠加一层细密颗粒；前者是整张
-     * 图片铺满。两者互斥——启用本模式时忽略 [backgroundTextureEnabled]。
      */
     fun setThemeBackdrop(enabled: Boolean) {
         if (themeBackdrop == enabled) return
         themeBackdrop = enabled
-        invalidate()
-    }
-
-    /** Sets the background-texture preference (dark themes only; no-op on light/sepia themes). */
-    fun setBackgroundTexture(enabled: Boolean) {
-        if (backgroundTextureEnabled == enabled) return
-        backgroundTextureEnabled = enabled
         invalidate()
     }
 
@@ -3184,6 +3357,230 @@ class NovelPagedView(
     /** 两端对齐行的字符宽度复用缓冲（见 [drawJustifiedLine]）。仅主线程访问。 */
     private var justifiedWidthsBuf: FloatArray = FloatArray(128)
 
+    /**
+     * Draws one laid-out body line and its optional reading decorations.
+     *
+     * Justification and decoration share the same per-glyph run so underline lengths and pinyin
+     * centres follow the *actual* stretched positions, not the natural (unstretched) layout. When
+     * both options are off this has exactly the original drawText path.
+     */
+    private fun drawBodyLine(
+        canvas: Canvas,
+        layout: Layout,
+        line: Int,
+        start: Int,
+        end: Int,
+        baseline: Float,
+        lineTop: Float,
+        paint: TextPaint,
+        seg: TextSegment,
+        justify: Boolean,
+    ) {
+        val text = layout.text
+        var last = end
+        while (last > start && (text[last - 1] == '\n' || text[last - 1] == ' ')) last--
+        if (last <= start) {
+            canvas.drawText(text, start, end, layout.getLineLeft(line), baseline, paint)
+            return
+        }
+        val naturalWidth = paint.measureText(text, start, last)
+        val extra = layout.width - layout.getLineLeft(line) - naturalWidth
+        // Keep this decision identical to justifiedGlyphStarts()/NovelGlyphGeometry so the
+        // renderer, hit-testing, selection rectangles and handles share one glyph geometry.
+        val stretch = NovelGlyphGeometry.shouldStretch(
+            justify = justify,
+            layoutWidth = layout.width,
+            lineLeft = layout.getLineLeft(line),
+            naturalWidth = naturalWidth,
+            textSize = paint.textSize,
+        )
+
+        if (!stretch) {
+            canvas.drawText(text, start, end, layout.getLineLeft(line), baseline, paint)
+            drawDecorationsByLayout(
+                canvas, layout, line, maxOf(start, seg.bodyStart), last, baseline, lineTop, paint, seg,
+            )
+            return
+        }
+
+        val count = last - start
+        val step = NovelGlyphGeometry.step(extra, count)
+        if (justifiedWidthsBuf.size < count) {
+            justifiedWidthsBuf = FloatArray(count.coerceAtLeast(128))
+        }
+        paint.getTextWidths(text, start, last, justifiedWidthsBuf)
+        var x = layout.getLineLeft(line)
+        var i = start
+        var w = 0
+        while (i < last) {
+            val charWidth = justifiedWidthsBuf[w]
+            canvas.drawText(text, i, i + 1, x, baseline, paint)
+            if (i >= seg.bodyStart) {
+                val cp = text[i].code
+                drawInlineDecoration(
+                    canvas = canvas,
+                    seg = seg,
+                    paint = paint,
+                    codePoint = cp,
+                    startX = x,
+                    endX = x + charWidth,
+                    baseline = baseline,
+                    lineTop = lineTop,
+                    pinyin = seg.pinyin?.getOrNull(i),
+                )
+            }
+            x += charWidth + step
+            i++
+            w++
+        }
+    }
+
+    private fun drawDecorationsByLayout(
+        canvas: Canvas,
+        layout: Layout,
+        line: Int,
+        start: Int,
+        last: Int,
+        baseline: Float,
+        lineTop: Float,
+        paint: TextPaint,
+        seg: TextSegment,
+    ) {
+        val pinyin = seg.pinyin
+        val style = seg.underlineStyle
+        if (pinyin == null && style == NovelUnderlineStyle.NONE) return
+        val text = layout.text
+        val lineEnd = layout.getLineEnd(line)
+        var i = start
+        while (i < last) {
+            val cp = Character.codePointAt(text, i)
+            val n = Character.charCount(cp)
+            val a = layout.getPrimaryHorizontal(i)
+            val next = (i + n).coerceAtMost(text.length)
+            // At a wrapping boundary `getPrimaryHorizontal(next)` is the start of the NEXT
+            // line (x = 0), not the right edge of this character. Using it as `b` once drew
+            // the last syllable and underline across the whole line (spotted on-device).
+            // For that one character the natural advance from the paint is the correct edge.
+            val b = if (next >= lineEnd) {
+                a + paint.measureText(text, i, next)
+            } else {
+                layout.getPrimaryHorizontal(next)
+            }
+            drawInlineDecoration(
+                canvas = canvas,
+                seg = seg,
+                paint = paint,
+                codePoint = cp,
+                startX = minOf(a, b),
+                endX = maxOf(a, b),
+                baseline = baseline,
+                lineTop = lineTop,
+                pinyin = pinyin?.getOrNull(i),
+            )
+            i += n
+        }
+    }
+
+    private fun drawInlineDecoration(
+        canvas: Canvas,
+        seg: TextSegment,
+        paint: TextPaint,
+        codePoint: Int,
+        startX: Float,
+        endX: Float,
+        baseline: Float,
+        lineTop: Float,
+        pinyin: String?,
+    ) {
+        if (pinyin != null) {
+            pinyinPaint.textSize = seg.pinyinSizePx
+            pinyinPaint.typeface = paint.typeface
+            pinyinPaint.color = withAlpha(paint.color, 0.80f)
+            // The scaled line top includes this line's annotation band for lines after the
+            // first (see LineGeometry); the band spans the space just ABOVE lineTop, so draw
+            // the syllable there, never over the Han glyph. Line 0 uses the paragraph's top
+            // gap; its body baseline is unchanged, so toggling pinyin never shifts the text.
+            val pinyinBaseline = lineTop - seg.pinyinLineExtraPx + seg.pinyinSizePx
+            canvas.drawText(pinyin, (startX + endX) / 2f, pinyinBaseline, pinyinPaint)
+        }
+        val style = seg.underlineStyle
+        if (style == NovelUnderlineStyle.NONE || Character.isWhitespace(codePoint) ||
+            Character.isSpaceChar(codePoint)
+        ) {
+            return
+        }
+        val width = endX - startX
+        if (width <= 0.01f) return
+        drawUnderlineSegment(canvas, startX, endX, baseline, paint.textSize, style)
+    }
+
+    private fun drawUnderlineSegment(
+        canvas: Canvas,
+        startX: Float,
+        endX: Float,
+        baseline: Float,
+        textSize: Float,
+        style: NovelUnderlineStyle,
+    ) {
+        // 根因（0.0.4-3）：这里从未给 underlinePaint 设色，Paint() 默认纯黑。
+        // 深色/纹理/自定义主题下黑线与背景同色 → 所有下划线样式都"切换无效"。
+        // 下划线属于当前正文段，必须跟随该段实际字色（含可读性对比度门控后的 paint.color）。
+        underlinePaint.color = withAlpha(paint.color, 0.88f)
+        // 0.0.4-4 geometry (all values are physical px; textSize is already scaled by density):
+        // - was 1.2px / 0.034em: hairline-thin on a 3x phone. Scale with the glyph and keep a
+        //   minimum that is still readable at the smallest font.
+        // - drop the line slightly below the baseline (0.11em -> 0.17em) so it clears the glyph
+        //   ink while staying inside the paragraph's leading.
+        // - each *character* gets its own horizontal inset. Round caps would otherwise extend
+        //   back to the character boundary and merge adjacent underlines into one solid rule.
+        val stroke = maxOf(1.8f, textSize * 0.055f)
+        val y = baseline + textSize * 0.17f
+        val rawInset = maxOf(1.4f, textSize * 0.065f)
+        val width = endX - startX
+        val inset = minOf(rawInset, width * 0.24f)
+        val left = startX + inset
+        val right = endX - inset
+        if (right - left <= 0.5f) return
+        underlinePaint.strokeWidth = stroke
+        when (style) {
+            NovelUnderlineStyle.NONE -> return
+            NovelUnderlineStyle.SINGLE -> canvas.drawLine(left, y, right, y, underlinePaint)
+            NovelUnderlineStyle.DOUBLE -> {
+                // Centre-to-centre gap must be > stroke; the old 0.85×stroke made the two
+                // rules overlap into a single thick blob. 1.7×stroke (at least 0.10em) gives
+                // a stable, clearly separated pair at every font size.
+                val gap = maxOf(stroke * 1.7f, textSize * 0.10f)
+                canvas.drawLine(left, y - gap, right, y - gap, underlinePaint)
+                canvas.drawLine(left, y + gap, right, y + gap, underlinePaint)
+            }
+            NovelUnderlineStyle.DASHED -> {
+                val dash = maxOf(stroke * 2.8f, textSize * 0.18f)
+                val gap = maxOf(stroke * 1.7f, textSize * 0.10f)
+                var x = left
+                while (x < right) {
+                    canvas.drawLine(x, y, minOf(x + dash, right), y, underlinePaint)
+                    x += dash + gap
+                }
+            }
+            NovelUnderlineStyle.WAVY -> {
+                val period = maxOf(stroke * 4f, textSize * 0.34f)
+                val amplitude = maxOf(stroke * 0.9f, textSize * 0.05f)
+                val step = maxOf(1.5f, textSize * 0.045f)
+                // Reset the phase at each character's inset edge so every wave starts and
+                // ends on the same baseline; combined with the gap this keeps glyphs distinct.
+                var x = left
+                var prevY = y
+                while (x < right) {
+                    val nextX = minOf(x + step, right)
+                    val nextY = y + sin(((nextX - left) / period) * (2.0 * kotlin.math.PI)).toFloat() * amplitude
+                    canvas.drawLine(x, prevY, nextX, nextY, underlinePaint)
+                    x = nextX
+                    prevY = nextY
+                }
+            }
+        }
+    }
+
     /** Draws one chapter document with its content scrolled to [viewTop] (may be negative). */
     private fun drawDoc(canvas: Canvas, d: ChapterDoc, viewTop: Int) {
         val vh = viewportHeight()
@@ -3245,19 +3642,20 @@ class NovelPagedView(
             val segPaint = seg.paint ?: paint
             val leftEdge = hPad + seg.indentLeftPx
             val mult = seg.lineSpacingMult
-            // 视口映射到"自然坐标"（换算口径见 LineGeometry，与布局/命中测试共用同一套）。
-            val natTop = LineGeometry.naturalFromScaled(
+            val extra = seg.pinyinLineExtraPx
+            // 视口行窗口必须按带 pinyin band 的真实几何反查，不能再用 offset / mult 的旧逆运算。
+            val first = lineAtScaledOffset(
+                layout,
+                mult,
+                extra,
                 (viewTop - seg.docY).toFloat(),
-                mult,
-                natural.naturalHeight,
             )
-            val natBottom = LineGeometry.naturalFromScaled(
+            val last = lineAtScaledOffset(
+                layout,
+                mult,
+                extra,
                 (viewTop - seg.docY + vh).toFloat(),
-                mult,
-                natural.naturalHeight,
             )
-            val first = layout.getLineForVertical(natTop)
-            val last = layout.getLineForVertical(natBottom)
             // 真实 overscan：视口上下各多画约 2 行（用真实行数，而不是估算像素）。
             val lines = LineGeometry.overscanLineRange(
                 first,
@@ -3280,23 +3678,26 @@ class NovelPagedView(
                     layout.getLineTop(line),
                     layout.getLineBaseline(line),
                     mult,
+                    extra,
+                    line,
                 )
+                val lineTop = LineGeometry.scaledLineTop(layout.getLineTop(line), mult, extra, line)
                 // 两端对齐：段落**最后一行**不拉伸（那是段尾，本来就该短），其余行拉满列宽。
                 val isLastLine = layout.getLineEnd(line) >= layout.text.length ||
                     layout.getLineStart(line + 1) >= layout.text.length ||
                     layout.text.getOrNull((layout.getLineEnd(line) - 1).coerceAtLeast(0)) == '\n'
-                if (justifyText && !isLastLine) {
-                    drawJustifiedLine(canvas, layout, line, ls, le, baseline, segPaint)
-                } else {
-                    canvas.drawText(
-                        layout.text,
-                        ls,
-                        le,
-                        layout.getLineLeft(line),
-                        baseline,
-                        segPaint,
-                    )
-                }
+                drawBodyLine(
+                    canvas = canvas,
+                    layout = layout,
+                    line = line,
+                    start = ls,
+                    end = le,
+                    baseline = baseline,
+                    lineTop = lineTop,
+                    paint = segPaint,
+                    seg = seg,
+                    justify = justifyText && !isLastLine,
+                )
             }
             canvas.restore()
             // Heading divider: kept for genuine *content* headings (a scene title inside the
@@ -3732,6 +4133,11 @@ class NovelPagedView(
                 // A new touch restarts the pull measurement from the boundary (a returning spring
                 // is cancelled), so sub-threshold pulls never accumulate across touches.
                 if (gesture.interruptSpring()) invalidate()
+                // Remember whether this DOWN is stopping a coasting fling *before* cancelling it.
+                // That touch belongs to the scroll gesture: it may stop the inertia (or start a
+                // new drag), but it must never turn into a long-press selection, sentence tap or
+                // page-turn on its own. A fresh touch after the fling is a new gesture.
+                val stoppedInertia = flingActive
                 stopFling()
                 lastY = event.y
                 downX = event.x
@@ -3743,16 +4149,16 @@ class NovelPagedView(
                 pullHapticFired = false
                 longPressFired = false
                 longPressConsumed = false
-                pendingSentenceCopy = false
-                // 已有选择时的按下处理（需求 5 的核心互斥点）：
+                pendingSentenceSelection = false
+                suppressTapForTouch = false
+                // 已有选择时的按下处理：
                 //
                 //  - 按在手柄上   → 立即进入拖手柄模式（上面已提前处理）；
-                //  - 按在**选区内** → **不能立刻清掉选择**！否则 ACTION_UP 里"点选区复制整句"
-                //    的分支永远看不到选择，等于"再次点击选中区域"这条需求完全失效
-                //    （实测确认：按下即清空 → 抬手时 selection == null → 复制分支被跳过）。
-                //    正确做法是把"是否收起选择"推迟到 ACTION_UP：若抬手判定为点击且落在
-                //    选区内，就复制整句；否则再收起选择。
-                //  - 按在选区外   → 立刻收起选择并走正常阅读手势（点选区外就是要取消选择）。
+                //  - 按在实际正文文字上（无论旧选区内外）→ 保留旧选区到 ACTION_UP；若抬手
+                //    仍是无移动的轻点，就把选区切换到**点击位置**的完整句子，不复制。
+                //  - 按在空白/非文字区域 → 收起旧选区；本次抬手被抑制，不翻页、不复制、
+                //    不做句子选择。若随后拖动，MOVE 分支照常滚动。
+                //  - 正在停止惯性 fling → 只停止滚动，不把同一次触摸重新解释为选择/翻页。
                 if (selection != null) {
                     val handle = handleAt(event.x, event.y)
                     if (handle != null) {
@@ -3773,21 +4179,31 @@ class NovelPagedView(
                         publishSelectionUi(show = false)
                         return true
                     }
-                    if (tapInsideSelection(event.x, event.y)) {
-                        // 按在选区内：保留选择，抬手时再决定复制还是收起。
-                        // 仍然不启用长按识别（用户是在操作已有选择，不是要重新选词）。
-                        pendingSentenceCopy = true
+                    if (!stoppedInertia && hitTestText(event.x, event.y) != null) {
+                        // 已有选区时，点击实际文字只准备“选整句”。复制只能由工具栏的主动
+                        // 「复制」动作触发（见 copySelectionToClipboard）。
+                        pendingSentenceSelection = true
                         cancelSelectionLongPress()
                         velocityTracker?.recycle()
                         velocityTracker = VelocityTracker.obtain().apply { addMovement(event) }
                         return true
                     }
                     clearSelection()
+                    suppressTapForTouch = true
+                    velocityTracker?.recycle()
+                    velocityTracker = VelocityTracker.obtain().apply { addMovement(event) }
+                    return true
                 }
                 velocityTracker?.recycle()
                 velocityTracker = VelocityTracker.obtain().apply { addMovement(event) }
-                // 长按选词：按住不动到系统长按时长就进入选择模式（移动超过 slop 会取消）。
-                scheduleSelectionLongPress(event.x, event.y)
+                if (stoppedInertia) {
+                    // 这一次触摸只负责停下惯性；抬手不得再翻页或切换控制栏。
+                    suppressTapForTouch = true
+                } else {
+                    // 长按选词：按住不动到系统长按时长才进入选择；只接受实际正文 glyph 的
+                    // 起点。移动超过 touchSlop（任一方向）都会取消，见 ACTION_MOVE。
+                    scheduleSelectionLongPress(event.x, event.y)
+                }
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
@@ -3796,11 +4212,16 @@ class NovelPagedView(
                 lastY = event.y
                 // 长按已经选中了文字：本次触摸剩下的移动都属于选择，不再滚动。
                 if (longPressConsumed) return true
-                if (!dragging && abs(event.y - downY) > touchSlop) {
+                val moveDx = event.x - downX
+                val moveDy = event.y - downY
+                if (!dragging && moveDx * moveDx + moveDy * moveDy > touchSlop * touchSlop) {
                     dragging = true
                     stopFling()
                     // 开始滚动 → 这明显不是长按选词，取消尚未触发的长按识别。
                     cancelSelectionLongPress()
+                    pendingSentenceSelection = false
+                    // 从选区开始拖动就是滚动阅读，不应留下旧的句子高亮/工具栏追着内容走。
+                    if (selection != null) clearSelection()
                 }
                 if (!dragging) return true
                 if (gesture.state == ChapterGestureState.DRAGGING ||
@@ -3908,21 +4329,12 @@ class NovelPagedView(
                     // "不要让单击、长按、拖动、再次点击之间产生操作冲突"。
                     if (longPressFired) {
                         longPressFired = false
-                    } else if (!cancelled && !isLongPress && selection?.isEmpty == false &&
-                        // 按下时落在选区内（pendingSentenceCopy == true）：这一下抬手就是
-                        // "再次点击高亮选区" → 以当前选区为基准复制完整句子。
-                        // 不需要再判一次 tapInsideSelection：按下时已经判过，且这次触摸没有
-                        // 拖动（dragging == false），位置没有变化。
-                        pendingSentenceCopy
-                    ) {
-                        if (copySentenceFromSelection()) {
-                            // 整句快捷复制成功后与工具栏「复制」保持一致：收起高亮、手柄和
-                            // 工具栏。传 notify = false 是为了不触发宿主的 onCleared，让
-                            // 「已复制」轻提示仍能显示 2 秒（只有用户取消选择才立即收起提示）。
-                            clearSelection(notify = false)
-                        }
-                        return true
-                    } else if (!cancelled && !isLongPress) {
+                    } else if (!cancelled && !isLongPress && pendingSentenceSelection) {
+                        // 已选中文字后的轻点：切换/建立点击位置对应的完整句子。
+                        // 注意这里没有 onCopySelection 调用：复制只能由用户主动点「复制」。
+                        selectSentenceAt(event.x, event.y)
+                        pendingSentenceSelection = false
+                    } else if (!cancelled && !isLongPress && !suppressTapForTouch) {
                         // XHTML internal links take precedence over tap-to-turn / control toggling:
                         // tapping a clickable range navigates instead of turning the page.
                         val linkHref = linkAt(event.x, event.y)
@@ -3949,9 +4361,18 @@ class NovelPagedView(
                 kickLayoutPump()
                 cancelSelectionLongPress()
                 longPressConsumed = false
+                pendingSentenceSelection = false
+                suppressTapForTouch = false
                 velocityTracker?.recycle()
                 velocityTracker = null
                 dragging = false
+                return true
+            }
+            MotionEvent.ACTION_POINTER_DOWN -> {
+                // A second finger makes this a multi-touch gesture, not a text selection.
+                cancelSelectionLongPress()
+                pendingSentenceSelection = false
+                suppressTapForTouch = true
                 return true
             }
             else -> return true
@@ -3961,16 +4382,73 @@ class NovelPagedView(
     // --- 文本选择与复制：几何 / 绘制 / 命中（0.0.2 需求 5）----------------------
 
     /**
-     * 命中测试：屏幕坐标 [x], [y] 落在哪一段的哪个**显示文本字符**。
+     * The same "is this the paragraph's last line" test the renderer uses before justifying.
+     * Mirrored here so selection geometry and drawn glyph positions cannot drift apart.
+     */
+    private fun isParagraphLastLine(layout: Layout, line: Int): Boolean {
+        val end = layout.getLineEnd(line)
+        return end >= layout.text.length ||
+            layout.getLineStart(line + 1) >= layout.text.length ||
+            layout.text.getOrNull((end - 1).coerceAtLeast(0)) == '\n'
+    }
+
+    /** Trailing spaces/newlines are not drawn as glyphs on a stretched line. */
+    private fun lineLastDrawableIndex(layout: Layout, line: Int): Int {
+        val start = layout.getLineStart(line)
+        var last = layout.getLineEnd(line)
+        while (last > start && (layout.text[last - 1] == '\n' || layout.text[last - 1] == ' ')) last--
+        return last
+    }
+
+    /**
+     * Drawn glyph edges for a justified, actually-stretched line; null for a normal line.
      *
-     * 与 [linkAt] 共用同一套坐标换算（行距倍数、段左缩进、自然坐标映射），
-     * 因此选择高亮的位置与文字、链接点击的位置三者严格一致。
+     * `drawBodyLine` places each glyph at `left + sum(width + step)` when a non-final line
+     * falls short by at least half an em. `Layout.getPrimaryHorizontal` keeps returning the
+     * *natural* positions in that case, which would make the enlarged first-line indent look
+     * selectable/blank in one coordinate system and body text in the other. This is the single
+     * source used by hit-testing, selection rectangles and handle positions for such lines.
+     */
+    private fun justifiedGlyphStarts(seg: TextSegment, layout: Layout, line: Int): FloatArray? {
+        if (!justifyText) return null
+        val paint = seg.paint ?: return null
+        if (isParagraphLastLine(layout, line)) return null
+        val start = layout.getLineStart(line)
+        val last = lineLastDrawableIndex(layout, line)
+        if (last <= start) return null
+        val naturalWidth = paint.measureText(layout.text, start, last)
+        val lineLeft = layout.getLineLeft(line)
+        if (!NovelGlyphGeometry.shouldStretch(
+                justify = true,
+                layoutWidth = layout.width,
+                lineLeft = lineLeft,
+                naturalWidth = naturalWidth,
+                textSize = paint.textSize,
+            )
+        ) {
+            return null
+        }
+        val extra = layout.width - lineLeft - naturalWidth
+        val count = last - start
+        val widths = FloatArray(count)
+        paint.getTextWidths(layout.text, start, last, widths)
+        return NovelGlyphGeometry.starts(
+            lineLeft = lineLeft,
+            widths = widths,
+            step = NovelGlyphGeometry.step(extra, count),
+        )
+    }
+
+    /**
+     * 严格命中测试：屏幕坐标 [x], [y] 是否压在某段正文**实际绘制的字形**上。
      *
-     * [TextHit.boundaryOffset] 是光标边界（拖选择手柄时使用），[TextHit.charIndex]
-     * 是手指实际压住的字符（长按组词时使用）。二者不可混用：`getOffsetForHorizontal`
-     * 返回的是最近边界，压在汉字正中时它通常会指到右侧字，直接拿去组词就会串词。
+     * 与 [linkAt] 共用同一套行距/段左缩进坐标换算，并额外使用 [justifiedGlyphStarts] 还原
+     * 两端对齐拉伸后的 glyph 落点。首行缩进/列表前缀（`bodyStart` 之前）、空白字符、
+     * 行间空隙、拼音带、段间距和行左右空白都返回 null；只有这里非 null 才允许长按启动
+     * 选择，或在已有选区时轻点选整句。
      *
-     * @return null 表示该点不在任何文字段上（空白、图片、章末）。
+     * [TextHit.boundaryOffset] 是最近的光标边界（拖选择手柄用），[TextHit.charIndex]
+     * 是手指实际压住的字符（组词/整句用）。二者不能混用。
      */
     private fun hitTestText(x: Float, y: Float): TextHit? {
         val d = activeDoc() ?: return null
@@ -3982,7 +4460,7 @@ class NovelPagedView(
             if (segBottom <= viewTop || seg.docY >= viewTop + vh) continue
             val screenY = topPad + seg.docY - viewTop
             if (y < screenY || y > screenY + seg.height) continue
-            return hitInSegment(
+            val hit = hitInSegment(
                 segmentIndex = index,
                 seg = seg,
                 layout = natural.layout,
@@ -3990,7 +4468,9 @@ class NovelPagedView(
                 screenY = screenY.toFloat(),
                 x = x,
                 y = y,
+                strict = true,
             )
+            if (hit != null) return hit
         }
         return null
     }
@@ -4038,10 +4518,20 @@ class NovelPagedView(
             screenY = bestTop,
             x = x,
             y = bestY,
+            strict = false,
         )
     }
 
-    /** 屏幕点 [x], [y] 落在已知文本段 [seg] 的哪一行/哪个字符。 */
+    /**
+     * 屏幕点 [x], [y] 落在已知文本段 [seg] 的哪一行/哪个字符。
+     *
+     * [strict] is used for starting a selection (long-press / tapping a sentence): the point
+     * must be inside the line box, inside the character's actual drawn advance, inside the
+     * font's glyph band (not the line-spacing or pinyin gap), and on a real body character
+     * after [TextSegment.bodyStart]. No clamping of x/y is allowed in this mode. Handle dragging
+     * passes `strict = false`: while adjusting an existing selection it is deliberately
+     * forgiving and snaps to the nearest body character boundary.
+     */
     private fun hitInSegment(
         segmentIndex: Int,
         seg: TextSegment,
@@ -4050,37 +4540,87 @@ class NovelPagedView(
         screenY: Float,
         x: Float,
         y: Float,
-    ): TextHit {
-        val naturalHeight = seg.natural?.naturalHeight ?: layout.height
-        val natY = LineGeometry.naturalFromScaled(
-            (y - screenY),
+        strict: Boolean,
+    ): TextHit? {
+        val line = lineAtScaledOffset(
+            layout,
             seg.lineSpacingMult,
-            naturalHeight,
+            seg.pinyinLineExtraPx,
+            y - screenY,
         )
-        val line = layout.getLineForVertical(natY)
         val lineLeft = layout.getLineLeft(line)
         val lineRight = layout.getLineRight(line)
-        // 点在行的左右空白里（例如居中/左对齐段落的右侧）：夹到最近的字，
-        // 而不是判成"没点中文字" —— 用户长按段尾空白时仍期望选中该行末尾。
-        val clampedX = (x - leftEdge).coerceIn(lineLeft, lineRight)
+        val localX = x - leftEdge
+        val localY = y - screenY
         val lineStart = layout.getLineStart(line)
         var lineEnd = layout.getLineEnd(line)
         while (lineEnd > lineStart && (layout.text[lineEnd - 1] == '\n' || layout.text[lineEnd - 1] == '\r')) {
             lineEnd--
         }
-        val rawBoundary = layout.getOffsetForHorizontal(line, clampedX)
-            .coerceIn(lineStart, lineEnd)
-        val boundaryX = layout.getPrimaryHorizontal(rawBoundary)
-        val charIndex = NovelSelectionMath.characterIndexAtPosition(
-            boundaryOffset = rawBoundary,
-            boundaryX = boundaryX,
-            touchX = clampedX,
-            lineStart = lineStart,
-            lineEndExclusive = lineEnd,
-        )
+        val stretched = justifiedGlyphStarts(seg, layout, line)
+        val rawBoundary: Int
+        val charIndex: Int
+        if (stretched != null) {
+            charIndex = lineStart + NovelGlyphGeometry.charIndexAt(stretched, localX)
+            rawBoundary = lineStart + NovelGlyphGeometry.nearestBoundary(stretched, localX)
+        } else {
+            val clampedX = localX.coerceIn(lineLeft, lineRight)
+            rawBoundary = layout.getOffsetForHorizontal(line, clampedX)
+                .coerceIn(lineStart, lineEnd)
+            val boundaryX = layout.getPrimaryHorizontal(rawBoundary)
+            charIndex = NovelSelectionMath.characterIndexAtPosition(
+                boundaryOffset = rawBoundary,
+                boundaryX = boundaryX,
+                touchX = clampedX,
+                lineStart = lineStart,
+                lineEndExclusive = lineEnd,
+            )
+        }
+        if (strict) {
+            // Horizontal whitespace outside the line / after its last glyph.
+            if (localX < lineLeft || localX > lineRight) return null
+            val paint = seg.paint ?: return null
+            // Vertical glyph band: line-spacing, pinyin band and paragraph gaps are excluded.
+            val baseline = LineGeometry.scaledBaseline(
+                layout.getLineTop(line),
+                layout.getLineBaseline(line),
+                seg.lineSpacingMult,
+                seg.pinyinLineExtraPx,
+                line,
+            )
+            if (localY < baseline + paint.ascent() || localY > baseline + paint.descent()) return null
+            // Layout-only indentation/list prefix and whitespace/control characters are not
+            // selectable. The raw paragraph is left untouched; only the hit is rejected.
+            if (!NovelSelectionMath.isSelectableGlyphChar(layout.text, charIndex, seg.bodyStart)) return null
+            // Exact horizontal glyph advance. This is the critical check for indentation:
+            // getOffsetForHorizontal() would happily return the nearest boundary for a blank
+            // point; an indent gap must instead be rejected outright.
+            if (stretched != null) {
+                val k = charIndex - lineStart
+                if (k < 0 || k + 1 >= stretched.size) return null
+                if (localX < stretched[k] || localX > stretched[k + 1]) return null
+            } else {
+                val glyphLeft = layout.getPrimaryHorizontal(charIndex)
+                val glyphRight = if (charIndex + 1 < lineEnd) {
+                    layout.getPrimaryHorizontal(charIndex + 1)
+                } else {
+                    // getPrimaryHorizontal(lineEnd) can be the next line's x=0 at a soft wrap.
+                    lineRight
+                }
+                if (localX < minOf(glyphLeft, glyphRight) - 0.01f ||
+                    localX > maxOf(glyphLeft, glyphRight) + 0.01f
+                ) {
+                    return null
+                }
+            }
+        }
+        // Selection coordinates may never enter the layout-only body prefix, even while a
+        // forgiving handle drag sweeps through the indent. Clamp to the first body boundary.
+        val minOffset = maxOf(lineStart, seg.bodyStart.coerceAtMost(lineEnd))
+        val bodyBoundary = rawBoundary.coerceIn(minOffset, lineEnd)
         return TextHit(
             segmentIndex = segmentIndex,
-            boundaryOffset = rawBoundary,
+            boundaryOffset = bodyBoundary,
             charIndex = charIndex,
             layout = layout,
             segment = seg,
@@ -4112,18 +4652,26 @@ class NovelPagedView(
      */
     private fun wordSelectionAt(hit: TextHit): NovelSelection {
         val text = hit.layout.text
-        val range = wordRangeAt(text, hit.charIndex)
-        return NovelSelection(hit.segmentIndex, range.first, hit.segmentIndex, range.last + 1)
+        val range = wordRangeAt(text, hit.charIndex, hit.segment.bodyStart)
+        // ICU word boundaries are computed over display text, which starts with the layout
+        // prefix. Clamp the word so a boundary can never make the indent/marker selectable.
+        val start = maxOf(range.first, hit.segment.bodyStart).coerceAtMost(text.length)
+        val end = maxOf(range.last + 1, start).coerceAtMost(text.length)
+        if (end <= start || hit.charIndex !in start until end) {
+            val c = hit.charIndex.coerceIn(hit.segment.bodyStart, (text.length - 1).coerceAtLeast(hit.segment.bodyStart))
+            return NovelSelection(hit.segmentIndex, c, hit.segmentIndex, (c + 1).coerceAtMost(text.length))
+        }
+        return NovelSelection(hit.segmentIndex, start, hit.segmentIndex, end)
     }
 
     /** 取 [text] 中 [offset] 所在词的范围（闭开区间 `until`，调用方用 `last + 1` 作 end）。 */
-    private fun wordRangeAt(text: CharSequence, offset: Int): IntRange {
+    private fun wordRangeAt(text: CharSequence, offset: Int, bodyStart: Int): IntRange {
         val length = text.length
         if (length == 0) return 0..0
         val boundaries = wordBoundaries(text)
         // 返回的是闭开区间（until）；调用方 wordSelectionAt 用 `last + 1` 作为 end 偏移。
         // 纯标点/空白/无边界回退单字符的逻辑统一在 wordSelectionRange 里（可单测）。
-        return NovelSelectionMath.wordSelectionRange(text, offset, boundaries)
+        return NovelSelectionMath.wordSelectionRange(text, offset, boundaries, bodyStart)
     }
 
     /**
@@ -4183,8 +4731,8 @@ class NovelPagedView(
      * 把选择范围转成**屏幕矩形列表**（用于绘制高亮）。
      *
      * 每段内按行拆分：跨行选择必须逐行画矩形，否则一个整段的大矩形会把行间空隙
-     * 也涂上色（视觉上像"选中了一整块背景"）。行矩形严格按 `getLineLeft/Right`
-     * 与 `getPrimaryHorizontal` 取，因此高亮与字形边缘对齐。
+     * 也涂上色（视觉上像"选中了一整块背景"）。行矩形使用与绘制器相同的 glyph 几何：
+     * 普通行取 `Layout` 坐标，两端对齐的拉伸行取 [justifiedGlyphStarts] 的真实逐字落点。
      */
     private fun selectionRects(sel: NovelSelection): List<RectF> {
         val d = activeDoc() ?: return emptyList()
@@ -4200,13 +4748,17 @@ class NovelPagedView(
             if (segBottom <= viewTop || seg.docY >= viewTop + vh) continue
             val layout = natural.layout
             val range = sel.rangeIn(index) ?: continue
-            val from = range.first.coerceIn(0, layout.text.length)
+            // Intermediate paragraphs report rangeIn(..) from offset 0. Clamp each segment
+            // to its own explicit body boundary so a cross-paragraph selection never paints
+            // the layout-created indentation even though the logical range spans the block.
+            val from = maxOf(range.first, seg.bodyStart).coerceIn(0, layout.text.length)
             val to = (range.last + 1).coerceIn(0, layout.text.length)
             if (to <= from) continue
             val firstLine = layout.getLineForOffset(from)
             val lastLine = layout.getLineForOffset((to - 1).coerceAtLeast(0))
             val leftEdge = (hPad + seg.indentLeftPx).toFloat()
             val mult = seg.lineSpacingMult
+            val extra = seg.pinyinLineExtraPx
             for (line in firstLine..lastLine) {
                 val lineStart = layout.getLineStart(line)
                 val lineEnd = layout.getLineEnd(line)
@@ -4217,12 +4769,25 @@ class NovelPagedView(
                 var visualEnd = selEnd
                 while (visualEnd > selStart && layout.text[visualEnd - 1] == '\n') visualEnd--
                 if (visualEnd <= selStart) continue
-                val x1 = layout.getPrimaryHorizontal(selStart)
-                val x2 = layout.getPrimaryHorizontal(visualEnd)
+                val stretched = justifiedGlyphStarts(seg, layout, line)
+                fun boundaryX(offset: Int): Float {
+                    if (stretched != null) {
+                        val start = layout.getLineStart(line)
+                        val end = start + stretched.size - 1
+                        return stretched[offset.coerceIn(start, end) - start]
+                    }
+                    // At a soft wrap getPrimaryHorizontal(lineEnd) reports the next line's
+                    // x=0; the right edge of this line is lineRight (same fix as underline).
+                    if (offset >= lineEnd) return layout.getLineRight(line)
+                    return layout.getPrimaryHorizontal(offset)
+                }
+                val x1 = boundaryX(selStart)
+                val x2 = boundaryX(visualEnd)
+                if (abs(x2 - x1) <= 0.01f) continue
                 val yTop = topPad + seg.docY - viewTop +
-                    LineGeometry.scaledLineTop(layout.getLineTop(line), mult)
+                    LineGeometry.scaledLineTop(layout.getLineTop(line), mult, extra, line)
                 val yBottom = topPad + seg.docY - viewTop +
-                    LineGeometry.scaledLineTop(layout.getLineBottom(line), mult)
+                    LineGeometry.scaledLineTop(layout.getLineBottom(line), mult, extra, line)
                 out.add(
                     RectF(
                         leftEdge + minOf(x1, x2),
@@ -4252,13 +4817,24 @@ class NovelPagedView(
             // 否则终点落在下一行行首时，手柄会画到下一行的左边。
             val probe = if (isStart) off else (off - 1).coerceAtLeast(0)
             val line = layout.getLineForOffset(probe)
-            val x = if (isStart) {
-                layout.getPrimaryHorizontal(off.coerceIn(layout.getLineStart(line), layout.getLineEnd(line)))
-            } else {
-                layout.getPrimaryHorizontal(off.coerceIn(layout.getLineStart(line), layout.getLineEnd(line)))
+            val lineStart = layout.getLineStart(line)
+            val lineEnd = layout.getLineEnd(line)
+            val stretched = justifiedGlyphStarts(seg, layout, line)
+            val x = when {
+                stretched != null -> {
+                    val lastBoundary = lineStart + stretched.size - 1
+                    stretched[off.coerceIn(lineStart, lastBoundary) - lineStart]
+                }
+                off >= lineEnd -> layout.getLineRight(line)
+                else -> layout.getPrimaryHorizontal(off.coerceIn(lineStart, lineEnd))
             }
             val y = topPad + seg.docY - viewTop +
-                LineGeometry.scaledLineTop(layout.getLineBottom(line), seg.lineSpacingMult)
+                LineGeometry.scaledLineTop(
+                    layout.getLineBottom(line),
+                    seg.lineSpacingMult,
+                    seg.pinyinLineExtraPx,
+                    line,
+                )
             return PointF((hPad + seg.indentLeftPx) + x, y)
         }
 
@@ -4309,15 +4885,10 @@ class NovelPagedView(
             val from = range.first.coerceIn(0, display.length)
             val to = (range.last + 1).coerceIn(0, display.length)
             if (to <= from) continue
-            val picked = display.subSequence(from, to)
-            // 去掉列表符号/首行缩进等**排版前缀**：复制出去的必须是正文。
-            // 前缀长度 = 显示文本长度 − 原文长度（见 TextSegment 的 rawText 契约）。
-            val prefixLen = (display.length - seg.rawText.length).coerceAtLeast(0)
-            val trimmed = if (from < prefixLen) {
-                picked.subSequence((prefixLen - from).coerceAtMost(picked.length), picked.length)
-            } else {
-                picked
-            }
+            // Remove only the explicit layout prefix (first-line indent / list marker).
+            // Raw text, including any whitespace that belongs to the book itself, is copied
+            // unchanged; no display→raw length guessing and no write-back to the source.
+            val trimmed = NovelSelectionMath.selectedBodyText(display, seg.bodyStart, from, to) ?: continue
             blocks += trimmed
         }
         return blocks
@@ -4340,48 +4911,31 @@ class NovelPagedView(
     }
 
     /**
-     * 再次点击高亮选区时的**整句快捷复制**。
+     * 已有选区时，轻点实际文字 → 把选区切换到**点击位置所在**的完整句子。
      *
-     * 以当前选区（而不是点击位置）为基准：把选区映射回段落的正文文本，覆盖选区起止的
-     * 完整句子（首句句首 .. 末句句尾），保留逗号/分号等句内标点。选区跨多段时每段
-     * 各取其覆盖的整句并换行连接；绝不以点击坐标重新选一个无关的词/句。
-     *
-     * 若句子边界无法得到任何非空范围（例如只选中空白），回退复制"当前选区本身"——
-     * 安全、范围可预期，不会复制相邻句子。
+     * 与旧行为的关键区别：
+     *  - 基准是本次点击的 glyph（不是旧选区），所以点另一句话会切换过去；
+     *  - 只修改 [selection]，绝不调用 [onCopySelection]；复制只能由工具栏主动触发；
+     *  - 句子在 raw 正文坐标中计算，再按 [TextSegment.bodyStart] 映射回显示坐标，因此
+     *    首行缩进和列表标记不会进入选区/复制结果；
+     *  - 点击空白在 [hitTestText] 已返回 null，调用方也会在 ACTION_UP 前丢弃这份 pending。
      */
-    private fun copySentenceFromSelection(): Boolean {
-        val sel = selection?.normalized() ?: return false
-        if (sel.isEmpty) return false
-        val d = activeDoc() ?: return false
-        val blocks = ArrayList<CharSequence>(sel.endSegment - sel.startSegment + 1)
-        for (index in sel.startSegment..sel.endSegment) {
-            val seg = d.segments.getOrNull(index) ?: continue
-            val range = sel.rangeIn(index) ?: continue
-            val display = seg.text
-            val raw = seg.rawText
-            if (raw.isEmpty()) continue
-            val from = range.first.coerceIn(0, display.length)
-            val to = (range.last + 1).coerceIn(0, display.length)
-            if (to <= from) continue
-            // 选区用「显示文本」坐标；句子计算必须用正文 rawText 坐标（不含缩进/列表前缀）。
-            val prefixLen = (display.length - raw.length).coerceAtLeast(0)
-            val rawFrom = (from - prefixLen).coerceIn(0, raw.length)
-            val rawTo = (to - prefixLen).coerceIn(0, raw.length)
-            if (rawTo <= rawFrom) continue
-            val sentence = NovelSelectionMath.sentenceRangeForSelection(raw, rawFrom, rawTo)
-            if (sentence.isEmpty()) continue
-            val picked = raw.subSequence(sentence.first, sentence.last + 1)
-            if (picked.isNotBlank()) blocks += picked
-        }
-        val sentenceText = NovelSelectionMath.copyText(blocks)
-        if (sentenceText.isNotEmpty()) {
-            val copy = onCopySelection ?: return false
-            copy(sentenceText)
-            return true
-        } else {
-            // 无法确定句子边界/只有空白：安全回退到当前选区，不扩大范围。
-            return copyCurrentSelection()
-        }
+    private fun selectSentenceAt(x: Float, y: Float): Boolean {
+        val hit = hitTestText(x, y) ?: return false
+        val seg = hit.segment
+        val sentence = NovelSelectionMath.sentenceSelectionAt(
+            segmentIndex = hit.segmentIndex,
+            display = hit.layout.text,
+            raw = seg.rawText,
+            bodyStart = seg.bodyStart,
+            displayOffset = hit.charIndex,
+        ) ?: return false
+        selection = sentence
+        draggingHandle = null
+        pendingSentenceSelection = false
+        invalidate()
+        publishSelectionUi()
+        return true
     }
 
     /**
@@ -4397,15 +4951,19 @@ class NovelPagedView(
         var lastIndex = -1
         for ((index, seg) in d.segments.withIndex()) {
             if (seg.natural == null) continue
-            if (seg.text.isEmpty()) continue
+            if (seg.bodyStart >= seg.text.length) continue
             if (firstIndex < 0) firstIndex = index
             lastIndex = index
         }
         if (firstIndex < 0 || lastIndex < 0) return
-        val lastText = d.segments[lastIndex].natural?.layout?.text ?: d.segments[lastIndex].text
+        val firstSeg = d.segments[firstIndex]
+        val lastSeg = d.segments[lastIndex]
+        val lastText = lastSeg.natural?.layout?.text ?: lastSeg.text
         draggingHandle = null
-        pendingSentenceCopy = false
-        selection = NovelSelection(firstIndex, 0, lastIndex, lastText.length)
+        pendingSentenceSelection = false
+        // Start at the explicit body boundary, not offset 0: selecting the layout-created
+        // indentation would draw a highlight over blank space and poison later drags.
+        selection = NovelSelection(firstIndex, firstSeg.bodyStart, lastIndex, lastText.length)
         invalidate()
         publishSelectionUi()
         onSelectionStarted?.invoke()
@@ -4430,10 +4988,10 @@ class NovelPagedView(
     }
 
     /**
-     * 点击位置是否落在**当前选择范围之内**（需求 5「再次点击选中区域 → 复制当前句子」）。
+     * 点击位置是否落在**当前选择范围之内**（仅用于手柄热区与视觉握点的优先级判断）。
      *
-     * 判定口径与高亮完全一致（用 [selectionRects] 的实际矩形）。这里**不再**外扩整个
-     * 手柄热区：那会把紧邻选区的一行字也当成"选中区域"，导致正常点击被误判成整句复制。
+     * 判定口径与高亮完全一致（用 [selectionRects] 的实际矩形）。它不触发复制或句子选择；
+     * 选区内的文字点击与选区外文字走同一条"点击位置所在整句"路径。
      */
     private fun tapInsideSelection(x: Float, y: Float): Boolean {
         val sel = selection ?: return false
@@ -4454,13 +5012,13 @@ class NovelPagedView(
     private fun clearSelection(notify: Boolean = true) {
         if (selection == null) {
             draggingHandle = null
-            pendingSentenceCopy = false
+            pendingSentenceSelection = false
             return
         }
         selection = null
         draggingHandle = null
         longPressConsumed = false
-        pendingSentenceCopy = false
+        pendingSentenceSelection = false
         onSelectionUiChanged?.invoke(null)
         invalidate()
         if (notify) onSelectionCleared?.invoke()
@@ -4526,10 +5084,14 @@ class NovelPagedView(
      */
     private fun scheduleSelectionLongPress(x: Float, y: Float) {
         cancelSelectionLongPress()
+        // Selection can only begin on an actual body glyph. Blank indentation, paragraph
+        // spacing, line gaps and non-visible states never arm the long-press at all.
+        if (!isAttachedToWindow || windowVisibility != View.VISIBLE) return
+        if (hitTestText(x, y) == null) return
         val r = Runnable {
             selectionLongPressRunnable = null
             // 长按期间已经开始滚动了 → 这是阅读手势，不是选文字。
-            if (dragging) return@Runnable
+            if (dragging || !isAttachedToWindow || windowVisibility != View.VISIBLE) return@Runnable
             val hit = hitTestText(x, y) ?: return@Runnable
             longPressFired = true
             longPressConsumed = true
@@ -4570,8 +5132,8 @@ class NovelPagedView(
         val nearEndKnob = de <= visualRadius * visualRadius
         if (nearStartKnob || nearEndKnob) return nearest()
 
-        // 高亮选区内部的点击属于「再次点击选区 → 整句快捷复制」，不能被放大后的
-        // 手柄热区吃掉。单字/短词选区尤其明显：旧的整圈放大热区会覆盖到字的中心。
+        // 高亮选区内部的点击属于「再点文字 → 选整句」，不能被放大后的手柄热区吃掉。
+        // 单字/短词选区尤其明显：旧的整圈放大热区会覆盖到字的中心。
         if (tapInsideSelection(x, y)) return null
 
         val inStart = ds <= r * r
@@ -4626,13 +5188,13 @@ class NovelPagedView(
             val links = seg.links
             if (links.isEmpty()) continue
             val leftEdge = hPad + seg.indentLeftPx
-            // 点击位置映射回"自然坐标"（屏幕 Y 是乘过行距倍数的）。
-            val natY = LineGeometry.naturalFromScaled(
-                (y - screenY),
+            // 点击位置映射回当前几何（行距 + 可能存在的拼音带）。
+            val line = lineAtScaledOffset(
+                layout,
                 seg.lineSpacingMult,
-                natural.naturalHeight,
+                seg.pinyinLineExtraPx,
+                y - screenY,
             )
-            val line = layout.getLineForVertical(natY)
             val lineStart = layout.getLineStart(line)
             val lineEnd = layout.getLineEnd(line)
             val lineLeft = layout.getLineLeft(line)

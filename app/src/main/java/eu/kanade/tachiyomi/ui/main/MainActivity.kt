@@ -150,12 +150,8 @@ class MainActivity : BaseActivity() {
 
         super.onCreate(savedInstanceState)
 
-        // 注册（覆盖）桌面长按快捷方式：继续阅读 / 漫画书架 / 小说书架。
-        //
-        // 放在 `isTaskRoot` 提前 return **之前**是刻意的：即使本次是 Launcher 生成的重复实例
-        // （会被立刻 finish），也应当先把快捷方式刷新到最新标签/图标 —— 系统语言切换后
-        // 用户看到的名称必须跟着变，而刷新是幂等的（同 id 覆盖）。
-        AppShortcuts.register(this)
+        // 桌面长按的三个快捷方式已删除；这里负责清掉旧版本已经注册到 Launcher 的动态条目。
+        AppShortcuts.clearLegacyShortcuts(this)
 
         // P1-10：迁移**不再**在主线程 runBlocking 等待。
         //
@@ -500,44 +496,11 @@ class MainActivity : BaseActivity() {
         }
 
         val tabToOpen = when (intent.action) {
-            Constants.SHORTCUT_LIBRARY -> HomeScreen.Tab.Library()
-            // 桌面快捷方式「漫画书架」：只进书架，不打开任何漫画/阅读器。
-            Constants.SHORTCUT_COMIC_SHELF -> {
-                navigator.popUntilRoot()
-                HomeScreen.Tab.ComicShelf
-            }
-            // 桌面快捷方式「小说书架」：只进小说书架，不打开任何小说/阅读器。
-            Constants.SHORTCUT_NOVEL_SHELF -> {
-                navigator.popUntilRoot()
-                HomeScreen.Tab.NovelShelf
-            }
-            // 桌面快捷方式「继续阅读」：恢复上一次阅读的内容与进度。
-            //
-            // 这里**不**同步解析"上次读了什么"：解析要读数据库/文件系统，必须放 IO 线程，
-            // 而本函数在 Compose 的 LaunchedEffect 里同步执行。因此只投递一个信号，
-            // 由 HomeScreen 启动一次协程去解析并跳转（见 HomeScreen 的 continueReadingEvent）。
-            //
-            // 关键：**先 popUntilRoot()**。冷启动时栈里只有 HomeScreen，这一步是空操作；
-            // 但应用在后台、用户上次停在详情页/设置页时，若不先弹栈，阅读器会被压在
-            // 那些页面之上，返回键退出来看到的还是旧的中间页。popUntilRoot() 保证
-            // 无论冷启动还是热启动，落点都一致（书库根 → 阅读器）。
-            Constants.SHORTCUT_CONTINUE_READING -> {
-                navigator.popUntilRoot()
-                lifecycleScope.launch { HomeScreen.openContinueReading() }
-                null
-            }
             Constants.SHORTCUT_MANGA -> {
                 val idToOpen = intent.extras?.getLong(Constants.MANGA_EXTRA) ?: return false
                 navigator.popUntilRoot()
                 HomeScreen.Tab.Library(idToOpen)
             }
-            // 「更新」栏目已按要求删除。`SHORTCUT_UPDATES` 仍会从两个地方发来：
-            //  1. 主屏长按图标的 `shortcuts.xml`（"最近更新"快捷方式）；
-            //  2. `LibraryUpdateNotifier` 的新章节通知点击。
-            // 两者都**不能落空**（点了没反应最糟糕），因此回落到书架 —— 书架按最近更新
-            // 排序，正是用户想看"更新了什么"的地方。`shortcuts.xml` 里的对应条目也一并移除，
-            // 这样新安装用户根本看不到这个快捷方式；这条映射只为兼容已存在的桌面快捷方式与
-            // 升级前已发出的通知。
             Intent.ACTION_APPLICATION_PREFERENCES -> {
                 navigator.popUntilRoot()
                 navigator.push(SettingsScreen())

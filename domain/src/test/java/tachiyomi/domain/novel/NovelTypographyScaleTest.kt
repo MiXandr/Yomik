@@ -237,9 +237,9 @@ class NovelTypographyScaleTest {
         val floor = NovelTypography.minSafeLineSpacingMultiplier(naturalLineBoxPx, inkHeightPx)
         assertTrue(floor >= inkHeightPx / naturalLineBoxPx, "下限不得低于墨迹/行框比，实得 $floor")
         assertTrue(floor < 1.0f, "下限不应超过自然行框，实得 $floor")
-        // 与逻辑刻度最紧端一致（0.86），两者互相印证
+        // 与独立保留的物理安全下限一致（0.86）；它不再兼任阅读舒适基准。
         assertEquals(
-            NovelTypography.LINE_MULT_AT_LOGICAL_MIN,
+            NovelTypography.LINE_SAFE_FLOOR_MULT,
             floor,
             0.02f,
         )
@@ -256,18 +256,28 @@ class NovelTypographyScaleTest {
     @Test
     fun `safe floor never drops below the calibrated tightest anchor`() {
         // 墨迹只占行框一半的"很松"字体：理论下限 0.56×，但**不能**据此允许比设计意图更紧，
-        // 所以夹到逻辑刻度自己的最紧端；上限也受保护，异常度量不会把行距锁死到荒谬的值。
+        // 所以夹到物理安全下限；上限也受保护，异常度量不会把行距锁死到荒谬的值。
         val floor = NovelTypography.minSafeLineSpacingMultiplier(100f, 50f)
-        assertEquals(NovelTypography.LINE_MULT_AT_LOGICAL_MIN, floor, 1e-5f)
+        assertEquals(NovelTypography.LINE_SAFE_FLOOR_MULT, floor, 1e-5f)
         assertTrue(floor <= 1.80f)
     }
 
     @Test
     fun `safe floor rises above the anchor for dense fonts`() {
-        // 墨迹几乎占满行框的字体：下限必须**高于**最紧锚点，否则会重叠。
+        // 墨迹几乎占满行框的字体：下限必须**高于**物理安全锚点，否则会重叠。
         val floor = NovelTypography.minSafeLineSpacingMultiplier(80f, 78f)
-        assertTrue(floor > NovelTypography.LINE_MULT_AT_LOGICAL_MIN, "密集字体下限应更高，实得 $floor")
+        assertTrue(floor > NovelTypography.LINE_SAFE_FLOOR_MULT, "密集字体下限应更高，实得 $floor")
         assertTrue(floor <= 1.80f)
+    }
+
+    @Test
+    fun `the default reading line spacing adds comfortable leading above natural line box`() {
+        // 0.0.4-5：默认与最小行距都从"安全边界的 0.86×"提高到 1.08×自然行框，
+        // 阅读时相邻行之间真正留下约 8% 行框高度的空白；安全兜底仍独立存在。
+        val baseline = NovelTypography.lineSpacingMultiplierOf(NovelTypography.STORED_DEFAULT)
+        assertEquals(NovelTypography.LINE_MULT_AT_LOGICAL_DEFAULT, baseline, 1e-6f)
+        assertTrue(baseline >= 1.08f, "默认行距应高于自然行框，实得 $baseline")
+        assertTrue(baseline > NovelTypography.LINE_SAFE_FLOOR_MULT)
     }
 
     // ---- 5) 可二次校准 / 迁移 ---------------------------------------------

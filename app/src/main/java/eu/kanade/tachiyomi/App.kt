@@ -23,6 +23,7 @@ import coil3.util.DebugLogger
 import dev.mihon.injekt.patchInjekt
 import eu.kanade.domain.DomainModule
 import eu.kanade.domain.base.BasePreferences
+import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.domain.ui.UiPreferences
 import eu.kanade.domain.ui.model.setAppCompatDelegateThemeMode
 import eu.kanade.tachiyomi.crash.CrashActivity
@@ -256,6 +257,7 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
         val preferenceStore = Injekt.get<PreferenceStore>()
         val preference = preferenceStore.getInt(Preference.appStateKey("last_version_code"), 0)
         logcat { "Migration from ${preference.get()} to ${BuildConfig.VERSION_CODE}" }
+        migrateServerNavigationVisibility(previousVersion = preference.get(), preferenceStore = preferenceStore)
         Migrator.initialize(
             old = preference.get(),
             new = BuildConfig.VERSION_CODE,
@@ -264,6 +266,22 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
                 logcat { "Updating last version to ${BuildConfig.VERSION_CODE}" }
                 preference.set(BuildConfig.VERSION_CODE)
             },
+        )
+    }
+
+    /**
+     * Fresh installs default the server-manga navigation entry to off; existing installs keep
+     * their saved value. Before this change the preference's default was on and was often never
+     * written to disk, so "key absent" on an upgrade must become on (legacy behaviour) rather
+     * than accidentally flipping existing users off. A fresh install explicitly persists false,
+     * which also makes later upgrades skip this one-time step. Explicit saved true/false is never
+     * overwritten. Called only while the stored last_version_code differs from this build.
+     */
+    private fun migrateServerNavigationVisibility(previousVersion: Int, preferenceStore: PreferenceStore) {
+        SourcePreferences.migrateNavigationVisibility(
+            visible = preferenceStore.getBoolean(SourcePreferences.SHOW_SERVER_MANGA_IN_NAVIGATION_KEY, false),
+            previousVersion = previousVersion,
+            currentVersion = BuildConfig.VERSION_CODE,
         )
     }
 

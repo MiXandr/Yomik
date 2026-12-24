@@ -105,7 +105,7 @@ import tachiyomi.presentation.core.i18n.stringResource as stringRes
  *
  * 渲染按模式切换：
  *  - Pager 类型（LEFT_TO_RIGHT / RIGHT_TO_LEFT / VERTICAL）→ 单页翻页；
- *  - Webtoon 类型（WEBTOON / CONTINUOUS_VERTICAL）→ 条漫连续滚动。
+ *  - Webtoon 类型（WEBTOON，条漫）→ 连续纵向滚动。
  *
  * 页面按需请求（YACReader /v2），进度本地保存 + /v2/sync 回传。
  */
@@ -406,7 +406,7 @@ class RemoteComicReaderScreen(
                                 }
                             }
                             else -> {
-                                // 条漫（WEBTOON / CONTINUOUS_VERTICAL）：连续纵向滚动。
+                                // 条漫（WEBTOON）：连续纵向滚动。
                                 // 此分支只在 !isPager 时到达，stripListState 此时必非空；兜底新建以免编译期空安全。
                                 val listState = stripListState ?: LazyListState()
                                 LazyColumn(
@@ -586,7 +586,7 @@ class RemoteComicReaderScreen(
             )
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            ReadingMode.entries.filter { it != ReadingMode.DEFAULT }.forEach { mode ->
+            ReadingMode.entries.forEach { mode ->
                 DropdownMenuItem(
                     text = { Text(stringRes(mode.stringRes)) },
                     onClick = {

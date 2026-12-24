@@ -85,8 +85,20 @@ class ServerConfigScreen(private val serverId: String?) : Screen() {
             lanOk = null
             tsOk = null
             scope.launch {
-                lanOk = if (lan.isBlank()) null else conn.testEndpoint(lan.trim())
-                tsOk = if (tailscale.isBlank()) null else conn.testEndpoint(tailscale.trim())
+                // 用表单当前值（含访问令牌与 HTTPS 开关）测试，而不是已保存的旧配置：
+                // 启用认证的服务器对不带 Authorization 的探测也返回 401，旧写法会把
+                // "令牌正确"误报成连接失败。
+                val candidate = RemoteServerConfig(
+                    id = existing?.id ?: "",
+                    name = name.trim(),
+                    lan = lan.trim(),
+                    tailscale = tailscale.trim(),
+                    credential = RemoteCredential(token = accessToken.trim()),
+                    https = useHttps,
+                    allowPlaintextDeletion = allowPlaintextDeletion,
+                )
+                lanOk = if (lan.isBlank()) null else conn.testEndpoint(lan.trim(), candidate)
+                tsOk = if (tailscale.isBlank()) null else conn.testEndpoint(tailscale.trim(), candidate)
                 testing = false
             }
         }

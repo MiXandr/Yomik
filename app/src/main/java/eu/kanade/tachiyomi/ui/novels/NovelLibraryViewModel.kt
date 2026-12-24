@@ -29,6 +29,9 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import tachiyomi.core.common.preference.Preference
+import tachiyomi.core.common.preference.TriState
+import tachiyomi.core.common.preference.getAndSet
 import tachiyomi.core.common.util.lang.launchNonCancellable
 import tachiyomi.domain.category.interactor.CreateCategoryWithName
 import tachiyomi.domain.category.interactor.GetCategories
@@ -38,18 +41,18 @@ import tachiyomi.domain.category.interactor.SetNovelCategories
 import tachiyomi.domain.category.model.Category
 import tachiyomi.domain.category.model.CategoryKind
 import tachiyomi.domain.manga.repository.MangaRepository
+import tachiyomi.domain.manga.model.applyFilter
 import tachiyomi.domain.novel.model.Novel
 import tachiyomi.domain.novel.model.NovelDisplayMode
+import tachiyomi.domain.novel.model.NovelLibraryFilter
+import tachiyomi.domain.novel.model.NovelLibraryFilters
 import tachiyomi.domain.novel.model.NovelSort
-import tachiyomi.domain.novel.model.ReadingStatus
 import tachiyomi.domain.novel.repository.NovelRepository
 import tachiyomi.domain.novel.service.NovelLibraryPreferences
 import tachiyomi.source.local.LocalSource
 import tachiyomi.source.local.isLocal
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
-
-enum class NovelLibraryCategory { ALL, FAVORITES, UNREAD, READING, COMPLETED }
 
 /**
  * 小说书架 ViewModel。
@@ -116,8 +119,27 @@ class NovelLibraryViewModel(
 
     val sortMode: StateFlow<NovelSort> = preferences.sortMode.stateIn(viewModelScope)
 
-    private val category = MutableStateFlow(NovelLibraryCategory.ALL)
-    val categoryState: StateFlow<NovelLibraryCategory> = category.asStateFlow()
+    /**
+     * 筛选状态：与漫画书库同一套三态组合（收藏 / 未读 / 阅读中 / 已完成），
+     * 不再使用小说独有的单选分类枚举。收藏、未读等各自可独立包含或排除。
+     */
+    val filters: StateFlow<NovelLibraryFilters> = combine(
+        preferences.filterFavorites.changes(),
+        preferences.filterUnread.changes(),
+        preferences.filterReading.changes(),
+        preferences.filterCompleted.changes(),
+    ) { favorites, unread, reading, completed ->
+        NovelLibraryFilters(favorites, unread, reading, completed)
+    }.stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5_000),
+        NovelLibraryFilters(
+            favorites = preferences.filterFavorites.get(),
+            unread = preferences.filterUnread.get(),
+            reading = preferences.filterReading.get(),
+            completed = preferences.filterCompleted.get(),
+        ),
+    )
 
     private val searchQuery = MutableStateFlow("")
     val searchQueryState: StateFlow<String> = searchQuery.asStateFlow()
@@ -301,10 +323,10 @@ class NovelLibraryViewModel(
      * 大书库上逐键全量重排会拖慢输入。文本框本身仍绑 [searchQuery]（立即回显）。
      *
      * 7 个数据源超过 combine 的类型安全重载上限，因此分组嵌套：
-     * 内层 (category, query, sort, asc)，外层再与 (list, pairs, categoryId) 组合。
+     * 内层 (filters, query, sort, asc)，外层再与 (list, pairs, categoryId) 组合。
      */
     val novels: StateFlow<List<Novel>> = combine(
-        combine(category, debouncedSearchQuery, sortMode, sortAscending, ::NovelFilterQuery),
+        combine(filters, debouncedSearchQuery, sortMode, sortAscending, ::NovelFilterQuery),
         visibleNovels,
         novelCategoryPairs,
         selectedCategoryId,
@@ -313,7 +335,7 @@ class NovelLibraryViewModel(
         .map { inputs ->
             filterAndSort(
                 list = inputs.novels,
-                category = inputs.query.category,
+                filters = inputs.query.filters,
                 query = inputs.query.searchQuery,
                 sort = inputs.query.sort,
                 ascending = inputs.query.ascending,
@@ -334,7 +356,7 @@ class NovelLibraryViewModel(
             SharingStarted.WhileSubscribed(5_000),
             filterAndSort(
                 list = store.novels.value,
-                category = NovelLibraryCategory.ALL,
+                filters = NovelLibraryFilters.NONE,
                 query = "",
                 sort = preferences.sortMode.get(),
                 ascending = sortAscending.value,
@@ -400,10 +422,6 @@ class NovelLibraryViewModel(
     private val _migration = MutableStateFlow<NovelLibraryScanner.MigrationResult?>(null)
     val migration: StateFlow<NovelLibraryScanner.MigrationResult?> = _migration.asStateFlow()
 
-    fun setCategory(value: NovelLibraryCategory) {
-        category.value = value
-    }
-
     fun setSelectedCategoryId(value: Long?) {
         selectedCategoryId.value = value
     }
@@ -429,7 +447,7 @@ class NovelLibraryViewModel(
     /**
      * Prepare the shelf for a "locate file" request coming from the global search.
      *
-     * Clears every filter that could hide the target (search text, category tab, category enum,
+     * Clears every filter that could hide the target (search text, category tab, tri-state filters,
      * multi-selection, open dialog, hidden-space view) so the file is guaranteed to be in the
      * shelf list the UI scrolls. The locate highlight itself is driven by the tab/shelf UI.
      */
@@ -438,8 +456,25 @@ class NovelLibraryViewModel(
         clearSelection()
         closeDialog()
         setSearchQuery("")
-        setCategory(NovelLibraryCategory.ALL)
+        clearFilters()
         setSelectedCategoryId(null)
+    }
+
+    private fun preferenceOf(filter: NovelLibraryFilter): Preference<TriState> = when (filter) {
+        NovelLibraryFilter.FAVORITES -> preferences.filterFavorites
+        NovelLibraryFilter.UNREAD -> preferences.filterUnread
+        NovelLibraryFilter.READING -> preferences.filterReading
+        NovelLibraryFilter.COMPLETED -> preferences.filterCompleted
+    }
+
+    /** 与漫画筛选笼统的 toggleFilter 同一交互：点一下在「不过滤 → 只保留 → 排除」间循环。 */
+    fun toggleFilter(filter: NovelLibraryFilter) {
+        preferenceOf(filter).getAndSet { it.next() }
+    }
+
+    /** 空态「取消筛选」：一次清掉全部小说筛选维度，不影响搜索与分类页签以外的数据。 */
+    fun clearFilters() {
+        NovelLibraryFilter.entries.forEach { preferenceOf(it).set(TriState.DISABLED) }
     }
 
     fun setDisplayMode(value: NovelDisplayMode) {
@@ -448,8 +483,8 @@ class NovelLibraryViewModel(
 
     fun setSortMode(value: NovelSort) {
         preferences.sortMode.set(value)
-        preferences.sortAscendingOverride.set("")
-        sortAscending.value = value.defaultAscending()
+        // 与漫画端统一：切换排序项时保留当前升降序，只有再次点击同一项才翻转方向。
+        preferences.sortAscendingOverride.set(sortAscending.value.toString())
     }
 
     fun toggleSortDirection() {
@@ -760,19 +795,18 @@ class NovelLibraryViewModel(
 
     private fun filterAndSort(
         list: List<Novel>,
-        category: NovelLibraryCategory,
+        filters: NovelLibraryFilters,
         query: String,
         sort: NovelSort,
         ascending: Boolean,
         categoryPairs: Map<Long, Set<Long>>,
         selectedCategoryId: Long?,
     ): List<Novel> {
-        var result = when (category) {
-            NovelLibraryCategory.ALL -> list
-            NovelLibraryCategory.FAVORITES -> list.filter { it.favorite }
-            NovelLibraryCategory.UNREAD -> list.filter { it.readingStatus == ReadingStatus.UNREAD }
-            NovelLibraryCategory.READING -> list.filter { it.readingStatus == ReadingStatus.READING }
-            NovelLibraryCategory.COMPLETED -> list.filter { it.readingStatus == ReadingStatus.COMPLETED }
+        var result = list.filter { novel ->
+            applyFilter(filters.favorites) { novel.favorite } &&
+                applyFilter(filters.unread) { novel.readingStatus == tachiyomi.domain.novel.model.ReadingStatus.UNREAD } &&
+                applyFilter(filters.reading) { novel.readingStatus == tachiyomi.domain.novel.model.ReadingStatus.READING } &&
+                applyFilter(filters.completed) { novel.readingStatus == tachiyomi.domain.novel.model.ReadingStatus.COMPLETED }
         }
 
         // 分类页签过滤：选中某个小说分类时只显示属于它的书。
@@ -865,7 +899,7 @@ data class DeleteFilesResult(
 
 /** 筛选/排序维度的组合（仅为绕过 combine 的参数个数上限而存在的具名元组）。 */
 private data class NovelFilterQuery(
-    val category: NovelLibraryCategory,
+    val filters: NovelLibraryFilters,
     val searchQuery: String,
     val sort: NovelSort,
     val ascending: Boolean,

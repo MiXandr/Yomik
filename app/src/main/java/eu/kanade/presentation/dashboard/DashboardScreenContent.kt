@@ -31,6 +31,7 @@ import eu.kanade.tachiyomi.ui.dashboard.DashboardState
 import tachiyomi.presentation.core.components.material.LocalBottomNavContentPadding
 import tachiyomi.presentation.core.components.material.ResponsivePullRefresh
 import tachiyomi.presentation.core.components.material.padding
+import tachiyomi.presentation.core.components.material.rememberRefreshIndicator
 import tachiyomi.presentation.core.components.material.rememberReverseFirstOverscrollEffect
 import tachiyomi.presentation.core.screens.LoadingScreen
 
@@ -90,6 +91,10 @@ private fun DashboardScreenOnPalette(
     snackbarHostState: SnackbarHostState,
 ) {
     val refreshing = (state as? DashboardState.Success)?.refreshing == true
+    val refreshIndicator = rememberRefreshIndicator(
+        externalRefreshing = refreshing,
+        onRefresh = onRefresh,
+    )
     val readingCenterColors = LocalReadingCenterColors.current
 
     // 滚动性能（2026-11-29）：这里**不再**套一层 Scaffold。
@@ -115,9 +120,9 @@ private fun DashboardScreenOnPalette(
             .windowInsetsPadding(WindowInsets.statusBars),
     ) {
         ResponsivePullRefresh(
-            refreshing = refreshing,
+            refreshing = refreshIndicator.refreshing,
             enabled = true,
-            onRefresh = onRefresh,
+            onRefresh = refreshIndicator.onRefresh,
             // 状态栏内边距已经由外层 Box 施加，指示器直接贴在该 Box 顶部即可（与旧实现
             // 「contentPadding.top 同时下移内容与指示器」的最终位置一致）。
             indicatorPadding = PaddingValues(0.dp),

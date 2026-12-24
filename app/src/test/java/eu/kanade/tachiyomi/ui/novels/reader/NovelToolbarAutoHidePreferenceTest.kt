@@ -83,7 +83,8 @@ class NovelToolbarAutoHidePreferenceTest {
     @Test
     fun `the settings panel exposes the switch through string resources`() {
         panelSource shouldContain "MR.strings.novel_toolbar_swipe_auto_hide"
-        panelSource shouldContain "MR.strings.novel_toolbar_swipe_auto_hide_summary"
+        // 0.0.4-5：只保留开关标题与 Switch，不再显示下方的介绍性说明。
+        panelSource.contains("novel_toolbar_swipe_auto_hide_summary") shouldBe false
         compact(panelSource) shouldContain "Switch( checked = toolbarSwipeAutoHide"
         panelSource shouldContain "onToolbarSwipeAutoHideChange"
     }
