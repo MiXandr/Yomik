@@ -10,14 +10,13 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ClearAll
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.PrimaryScrollableTabRow
-import androidx.compose.material3.Tab
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -30,9 +29,10 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
-import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.category.visualName
+import eu.kanade.presentation.components.HomeTabLayoutDefaults
 import eu.kanade.presentation.library.components.LibraryLocateUi
+import eu.kanade.presentation.library.components.LibraryScrollableTabRow
 import eu.kanade.presentation.library.components.LibraryToolbar
 import eu.kanade.presentation.library.components.LibraryToolbarTitle
 import eu.kanade.tachiyomi.data.novel.NovelLibraryState
@@ -40,17 +40,15 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import tachiyomi.domain.category.model.Category
+import tachiyomi.domain.library.model.LibraryDisplayMode
+import tachiyomi.domain.library.model.LibraryReadingFilter
 import tachiyomi.domain.novel.model.Novel
-import tachiyomi.domain.novel.model.NovelDisplayMode
-import tachiyomi.domain.novel.model.NovelLibraryFilter
-import tachiyomi.domain.novel.model.NovelLibraryFilters
 import tachiyomi.domain.novel.model.NovelSort
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.material.LocalBottomNavContentPadding
 import tachiyomi.presentation.core.components.material.PullRefresh
 import tachiyomi.presentation.core.components.material.rememberRefreshIndicator
 import tachiyomi.presentation.core.components.material.Scaffold
-import tachiyomi.presentation.core.components.material.TabText
 import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.EmptyScreen
@@ -115,22 +113,23 @@ private fun novelCoverSignature(rootUri: String, novels: List<Novel>): String {
 fun NovelLibraryScreen(
     scanState: NovelLibraryState,
     novels: List<Novel>,
-    filters: NovelLibraryFilters,
+    readingFilter: LibraryReadingFilter?,
     categories: List<Category>,
     selectedCategoryId: Long?,
     searchQuery: String,
-    displayMode: NovelDisplayMode,
+    displayMode: LibraryDisplayMode,
     sortMode: NovelSort,
     sortAscending: Boolean,
     rootUri: String,
     selection: Set<Long>,
     columnsPortrait: Int = 0,
     columnsLandscape: Int = 0,
-    onToggleFilter: (NovelLibraryFilter) -> Unit,
+    onFilterChange: (LibraryReadingFilter?) -> Unit,
     onClearFilters: () -> Unit,
     onSelectCategory: (Long?) -> Unit,
     onSearchQueryChange: (String) -> Unit,
-    onDisplayModeChange: (NovelDisplayMode) -> Unit,
+    onDisplayModeChange: (LibraryDisplayMode) -> Unit,
+    onColumnsChange: (Int) -> Unit = {},
     onSortModeChange: (NovelSort) -> Unit,
     onToggleSortDirection: () -> Unit,
     onScan: () -> Unit,
@@ -146,6 +145,8 @@ fun NovelLibraryScreen(
     onClickInvertSelection: () -> Unit = {},
     /** Global-search "locate file" request (scroll + accent highlight). */
     locate: LibraryLocateUi? = null,
+    /** 与漫画书库一致：搜索状态首行提供全局搜索入口。 */
+    onGlobalSearchClicked: (() -> Unit)? = null,
     bottomBar: @Composable () -> Unit = {},
 ) {
     var searchActive by rememberSaveable { mutableStateOf(false) }
@@ -155,6 +156,7 @@ fun NovelLibraryScreen(
     // 由 ViewModel 传入的偏好值 + 当前屏幕方向决定。
     val configuration = LocalConfiguration.current
     val isLandscape = configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val columns = if (isLandscape) columnsLandscape else columnsPortrait
     // 封面预热：内存 LRU → 磁盘缩略图 → 源文件解码。全部在 IO 线程，不阻塞 UI。
     // 封面集合未变（rootUri + id:coverPath 签名一致）时跳过重复预热。
     //
@@ -193,7 +195,7 @@ fun NovelLibraryScreen(
     BackHandler(enabled = searchActive) { exitSearch() }
 
     val selectionMode = selection.isNotEmpty()
-    val hasActiveFilters = filters.isActive || selectedCategoryId != null
+    val hasActiveFilters = readingFilter != null || selectedCategoryId != null
 
     /**
      * 是否显示分类页签行。与漫画 `State.showTabsRow` 同一判定：
@@ -208,6 +210,7 @@ fun NovelLibraryScreen(
     Scaffold(
         // `scrollBehavior` 形参刻意不使用：小说顶部不再有任何滚动背景效果。
         topBar = { _ ->
+            Column {
             // 与漫画书架同一套顶栏组件（多选态自动切换为计数 + 全选/反选/取消）。
             LibraryToolbar(
                 hasActiveFilters = hasActiveFilters,
@@ -272,6 +275,22 @@ fun NovelLibraryScreen(
                 // 隐藏空间入口：小说书架标题区域连续点击 6 次（无任何提示/次数/进度）。
                 onTitleTap = onTitleTap,
             )
+            // 与漫画书库一致的二级控制区：固定 48dp。有分类时放页签，无分类/搜索/多选时
+            // 保留同一高度的布局槽位，而不是让内容顶上来导致切换板块时上下跳动。
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(HomeTabLayoutDefaults.SecondaryHeaderHeight),
+            ) {
+                if (showTabsRow) {
+                    NovelCategoryTabs(
+                        categories = categories,
+                        selectedCategoryId = selectedCategoryId,
+                        onSelectCategory = onSelectCategory,
+                    )
+                }
+            }
+            }
         },
         // 底部动作栏由调用方以 bottomBar 传入，交给 Scaffold 摆放 —— 与漫画书架
         // （LibraryTab 同样把 LibraryBottomActionMenu 放在 Scaffold 的 bottomBar）一致。
@@ -280,17 +299,6 @@ fun NovelLibraryScreen(
     ) { contentPadding ->
         Box(Modifier.padding(contentPadding)) {
             Column(Modifier.fillMaxSize()) {
-                // 分类页签：与漫画书架的分页页签同构（仅作筛选入口，不再固定 header 区）。
-                // 隐藏空间是**独立书架**：不显示任何普通分类页签（否则又变成"分类合集"，
-                // 与需求「不显示普通漫画分类标签」相冲突）。两侧规则一致。
-                if (showTabsRow) {
-                    NovelCategoryTabs(
-                        categories = categories,
-                        selectedCategoryId = selectedCategoryId,
-                        onSelectCategory = onSelectCategory,
-                    )
-                }
-
                 Box(Modifier.weight(1f)) {
                     when {
                         scanState is NovelLibraryState.NoRootDirectory -> EmptyScreen(
@@ -380,7 +388,7 @@ fun NovelLibraryScreen(
                                     NovelLibraryContent(
                                         novels = novels,
                                         displayMode = displayMode,
-                                        columns = if (isLandscape) columnsLandscape else columnsPortrait,
+                                        columns = columns,
                                         // 只透传「底部」内边距，与漫画端 LibraryContent 的做法一致
                                         // （它给 LibraryPager 传的也是 PaddingValues(bottom = ...)）。
                                         // 顶部/左右内边距已由外层 Column 的 contentPadding 施加，
@@ -397,6 +405,8 @@ fun NovelLibraryScreen(
                                         onToggleSelection = onToggleSelection,
                                         onToggleRangeSelection = onToggleRangeSelection,
                                         locate = locate,
+                                        searchQuery = searchQuery,
+                                        onGlobalSearchClicked = onGlobalSearchClicked,
                                     )
                                 }
                             }
@@ -424,14 +434,16 @@ fun NovelLibraryScreen(
     if (showSettingsDialog) {
         NovelLibrarySettingsDialog(
             onDismissRequest = { showSettingsDialog = false },
-            filters = filters,
+            selectedFilter = readingFilter,
             sortMode = sortMode,
             sortAscending = sortAscending,
             displayMode = displayMode,
-            onToggleFilter = onToggleFilter,
+            columns = columns,
+            onFilterChange = onFilterChange,
             onSortModeChange = onSortModeChange,
             onToggleSortDirection = onToggleSortDirection,
             onDisplayModeChange = onDisplayModeChange,
+            onColumnsChange = onColumnsChange,
         )
     }
 }
@@ -460,30 +472,21 @@ private fun NovelCategoryTabs(
         categories.indexOfFirst { it.id == selectedCategoryId }.let { if (it < 0) 0 else it + 1 }
     }
 
-    PrimaryScrollableTabRow(
-        selectedTabIndex = selectedTabIndex,
-        edgePadding = 0.dp,
-    ) {
-        Tab(
-            selected = selectedCategoryId == null,
-            onClick = { onSelectCategory(null) },
-            // 小说端页签**不显示数量角标**（用户要求去掉"几本书"的数字）。
-            // 漫画端的页签带计数，这里刻意保持最小差异：只在小说端不传 badgeCount。
-            text = { TabText(text = stringResource(MR.strings.novel_category_all)) },
-            unselectedContentColor = MaterialTheme.colorScheme.onSurface,
-        )
-        categories.forEach { category ->
-            Tab(
-                selected = selectedCategoryId == category.id,
-                onClick = {
-                    // 再次点同一个分类 = 取消该筛选（回到「全部」），避免"选了就退不出来"。
-                    onSelectCategory(if (selectedCategoryId == category.id) null else category.id)
-                },
-                text = { TabText(text = category.visualName) },
-                unselectedContentColor = MaterialTheme.colorScheme.onSurface,
-            )
-        }
-    }
+    val titles = listOf(stringResource(MR.strings.novel_category_all)) +
+        categories.map { it.visualName }
+    LibraryScrollableTabRow(
+        titles = titles,
+        selectedIndex = selectedTabIndex,
+        onTabClick = { index ->
+            if (index == 0) {
+                onSelectCategory(null)
+            } else {
+                val category = categories[index - 1]
+                // 再次点同一个分类 = 取消该筛选（回到「全部」），避免"选了就退不出来"。
+                onSelectCategory(if (selectedCategoryId == category.id) null else category.id)
+            }
+        },
+    )
 }
 
 internal fun NovelSort.labelRes() = when (this) {

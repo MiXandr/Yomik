@@ -38,6 +38,7 @@ import eu.kanade.tachiyomi.data.library.ScanNotificationCenter
 import eu.kanade.tachiyomi.ui.category.CategoryScreen
 import eu.kanade.tachiyomi.ui.home.HomeScreen
 import eu.kanade.tachiyomi.ui.main.MainActivity
+import eu.kanade.tachiyomi.ui.search.GlobalSearchScreen
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.delay
 import tachiyomi.i18n.MR
@@ -64,7 +65,7 @@ data object NovelsTab : Tab {
 
         val scanState by viewModel.scanState.collectAsStateWithLifecycle()
         val novels by viewModel.novels.collectAsStateWithLifecycle()
-        val filters by viewModel.filters.collectAsStateWithLifecycle()
+        val readingFilter by viewModel.readingFilter.collectAsStateWithLifecycle()
         val searchQuery by viewModel.searchQueryState.collectAsStateWithLifecycle()
         val displayMode by viewModel.displayMode.collectAsStateWithLifecycle()
         val sortMode by viewModel.sortMode.collectAsStateWithLifecycle()
@@ -141,7 +142,7 @@ data object NovelsTab : Tab {
         NovelLibraryScreen(
             scanState = scanState,
             novels = novels,
-            filters = filters,
+            readingFilter = readingFilter,
             categories = categoryTabs,
             selectedCategoryId = selectedCategoryId,
             searchQuery = searchQuery,
@@ -152,11 +153,12 @@ data object NovelsTab : Tab {
             selection = selection,
             columnsPortrait = columnsPortrait,
             columnsLandscape = columnsLandscape,
-            onToggleFilter = viewModel::toggleFilter,
+            onFilterChange = viewModel::setReadingFilter,
             onClearFilters = viewModel::clearFilters,
             onSelectCategory = viewModel::setSelectedCategoryId,
             onSearchQueryChange = viewModel::setSearchQuery,
             onDisplayModeChange = viewModel::setDisplayMode,
+            onColumnsChange = viewModel::setColumns,
             onSortModeChange = viewModel::setSortMode,
             onToggleSortDirection = viewModel::toggleSortDirection,
             onScan = viewModel::scan,
@@ -176,6 +178,7 @@ data object NovelsTab : Tab {
                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
             },
             locate = locateUi,
+            onGlobalSearchClicked = { navigator.push(GlobalSearchScreen(searchQuery)) },
             onClickUnselectAll = viewModel::clearSelection,
             onClickSelectAll = viewModel::selectAll,
             onClickInvertSelection = viewModel::invertSelection,

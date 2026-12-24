@@ -1,11 +1,6 @@
 package tachiyomi.domain.novel.model
 
-import tachiyomi.core.common.preference.TriState
-
-enum class NovelDisplayMode {
-    GRID,
-    LIST,
-}
+import tachiyomi.domain.library.model.LibraryReadingFilter
 
 enum class NovelSort {
     RECENT,
@@ -15,32 +10,16 @@ enum class NovelSort {
     PROGRESS,
 }
 
-/** 小说书库筛选维度（与漫画书库共用同一套三态筛选语义与组件）。 */
-enum class NovelLibraryFilter {
-    FAVORITES,
-    UNREAD,
-    READING,
-    COMPLETED,
-}
+/**
+ * 小说阅读状态到书库单选筛选的映射。小说库里 [Novel.readingStatus] 是唯一事实来源：
+ * 打开阅读器会推进为 READING，读完推进为 COMPLETED，显式重置才回到 UNREAD。
+ */
+val Novel.readingFilterState: LibraryReadingFilter
+    get() = readingStatus.toLibraryReadingFilter()
 
-/** 四个筛选维度的当前状态：DISABLED 不过滤、ENABLED_IS 只保留命中、ENABLED_NOT 排除命中。 */
-data class NovelLibraryFilters(
-    val favorites: TriState = TriState.DISABLED,
-    val unread: TriState = TriState.DISABLED,
-    val reading: TriState = TriState.DISABLED,
-    val completed: TriState = TriState.DISABLED,
-) {
-    val isActive: Boolean
-        get() = listOf(favorites, unread, reading, completed).any { it != TriState.DISABLED }
-
-    fun stateOf(filter: NovelLibraryFilter): TriState = when (filter) {
-        NovelLibraryFilter.FAVORITES -> favorites
-        NovelLibraryFilter.UNREAD -> unread
-        NovelLibraryFilter.READING -> reading
-        NovelLibraryFilter.COMPLETED -> completed
+fun ReadingStatus.toLibraryReadingFilter(): LibraryReadingFilter =
+    when (this) {
+        ReadingStatus.UNREAD -> LibraryReadingFilter.UNREAD
+        ReadingStatus.READING -> LibraryReadingFilter.READING
+        ReadingStatus.COMPLETED -> LibraryReadingFilter.COMPLETED
     }
-
-    companion object {
-        val NONE = NovelLibraryFilters()
-    }
-}

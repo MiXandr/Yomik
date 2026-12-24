@@ -42,7 +42,6 @@ import mihon.core.viewmodel.StateViewModel
 import mihon.domain.library.model.search.QueryNode
 import mihon.feature.library.matches
 import tachiyomi.core.common.preference.CheckboxState
-import tachiyomi.core.common.preference.TriState
 import tachiyomi.core.common.util.lang.compareToWithCollator
 import tachiyomi.core.common.util.lang.launchIO
 import tachiyomi.core.common.util.lang.launchNonCancellable
@@ -56,7 +55,11 @@ import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.library.model.LibraryDisplayMode
 import tachiyomi.domain.library.model.LibraryManga
+import tachiyomi.domain.library.model.LibraryReadingFilter
 import tachiyomi.domain.library.model.LibrarySort
+import tachiyomi.domain.library.model.accepts
+import tachiyomi.domain.library.model.readingFilterState
+import tachiyomi.domain.library.model.toLibraryReadingFilter
 import tachiyomi.domain.library.model.sort
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.manga.interactor.GetLibraryManga
@@ -113,8 +116,7 @@ class LibraryViewModel(
 
         getLibraryItemPreferencesFlow()
             .map { prefs ->
-                listOf(prefs.filterUnread, prefs.filterStarted)
-                    .any { it != TriState.DISABLED }
+                prefs.readingFilter != null
             }
             .distinctUntilChanged()
             .onEach {
@@ -307,22 +309,8 @@ class LibraryViewModel(
     private fun List<LibraryItem>.applyFilters(
         preferences: ItemPreferences,
     ): List<LibraryItem> {
-        val skipOutsideReleasePeriod = preferences.skipOutsideReleasePeriod
-        val filterUnread = preferences.filterUnread
-        val filterStarted = preferences.filterStarted
-
-        val filterFnUnread: (LibraryItem) -> Boolean = {
-            applyFilter(filterUnread) { it.libraryManga.unreadCount > 0 }
-        }
-
-        val filterFnStarted: (LibraryItem) -> Boolean = {
-            applyFilter(filterStarted) { it.libraryManga.hasStarted }
-        }
-
-        return fastFilter {
-            filterFnUnread(it) &&
-                filterFnStarted(it)
-        }
+        val selected = preferences.readingFilter ?: return this
+        return fastFilter { selected.accepts(it.libraryManga.readingFilterState) }
     }
 
     private fun List<LibraryItem>.applyGrouping(
@@ -404,17 +392,8 @@ class LibraryViewModel(
     }
 
     private fun getLibraryItemPreferencesFlow(): Flow<ItemPreferences> {
-        return combine(
-            libraryPreferences.autoUpdateMangaRestrictions.changes(),
-            libraryPreferences.filterUnread.changes(),
-            libraryPreferences.filterStarted.changes(),
-        ) {
-            ItemPreferences(
-                skipOutsideReleasePeriod = LibraryPreferences.MANGA_OUTSIDE_RELEASE_PERIOD in (it[0] as Set<*>),
-                filterUnread = it[1] as TriState,
-                filterStarted = it[2] as TriState,
-            )
-        }
+        return libraryPreferences.readingFilter.changes()
+            .map { ItemPreferences(readingFilter = it.toLibraryReadingFilter()) }
     }
 
     private fun getFavoritesFlow(): Flow<List<LibraryItem>> {
@@ -695,18 +674,24 @@ class LibraryViewModel(
         mutableState.update { it.copy(searchQuery = query) }
     }
 
-    /** 空态「取消筛选」：清除本地漫画书架当前启用的未读/阅读过筛选。 */
+    /** 空态「取消筛选」：清除本地漫画书架当前的阅读状态单选筛选。 */
     fun clearFilters() {
-        libraryPreferences.filterUnread.set(TriState.DISABLED)
-        libraryPreferences.filterStarted.set(TriState.DISABLED)
+        libraryPreferences.readingFilter.set("")
+    }
+
+    /**
+     * 阅读状态单选：点新条件直接替换旧条件，点当前条件再次取消（null）。
+     * 持久化后重新进入书库仍只会恢复这一项，不会出现多个条件同时生效。
+     */
+    fun setReadingFilter(filter: LibraryReadingFilter?) {
+        libraryPreferences.readingFilter.set(filter?.name.orEmpty())
     }
 
     /**
      * Prepare the local comic shelf for a "locate file" request coming from the global search.
      *
      * Clears the shelf search text, selection, open dialog, hidden-space view and the
-     * library item filters (unread / started / bookmarked / completed / custom interval and the
-     * per-tracker filters) so the target comic cannot be hidden by a stale filter. The target's
+     * reading-state filter so the target comic cannot be hidden by a stale filter. The target's
      * page is chosen by the UI once the refreshed data contains it; the highlight is UI state.
      */
     fun prepareForLocate() {
@@ -714,8 +699,7 @@ class LibraryViewModel(
         closeDialog()
         if (hiddenSpaceSession.comicUnlocked.value) hiddenSpaceSession.lockComic()
         search(null)
-        libraryPreferences.filterUnread.set(TriState.DISABLED)
-        libraryPreferences.filterStarted.set(TriState.DISABLED)
+        clearFilters()
     }
 
     fun updateActiveCategoryIndex(index: Int) {
@@ -861,9 +845,7 @@ class LibraryViewModel(
 
     @Immutable
     private data class ItemPreferences(
-        val skipOutsideReleasePeriod: Boolean,
-        val filterUnread: TriState,
-        val filterStarted: TriState,
+        val readingFilter: LibraryReadingFilter?,
     )
 
     @Immutable

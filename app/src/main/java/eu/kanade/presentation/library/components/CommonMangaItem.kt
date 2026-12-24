@@ -62,7 +62,7 @@ private val ContinueReadingButtonIconSizeLarge = 20.dp
 private val ContinueReadingButtonGridPadding = 6.dp
 private val ContinueReadingButtonListSpacing = 8.dp
 
-private const val GRID_SELECTED_COVER_ALPHA = 0.76f
+internal const val GRID_SELECTED_COVER_ALPHA = 0.76f
 
 /**
  * Layout of grid list item with title overlaying the cover.
@@ -80,20 +80,69 @@ fun MangaCompactGridItem(
     coverBadgeStart: @Composable (RowScope.() -> Unit)? = null,
     coverBadgeEnd: @Composable (RowScope.() -> Unit)? = null,
 ) {
+    MangaCompactGridItemImpl(
+        cover = {
+            MangaCover.Book(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .alpha(if (isSelected) GRID_SELECTED_COVER_ALPHA else coverAlpha),
+                data = coverData,
+            )
+        },
+        onClick = onClick,
+        onLongClick = onLongClick,
+        isSelected = isSelected,
+        title = title,
+        onClickContinueReading = onClickContinueReading,
+        coverBadgeStart = coverBadgeStart,
+        coverBadgeEnd = coverBadgeEnd,
+    )
+}
+
+/**
+ * 同 [MangaCompactGridItem]，但封面由调用方提供（小说本地封面走这条）。
+ * 与漫画共用同一个私有布局实现：比例、标题遮罩、渐变、圆角、角标位置完全一致。
+ */
+@Composable
+fun MangaCompactGridItemWithCover(
+    title: String?,
+    cover: @Composable () -> Unit,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    isSelected: Boolean = false,
+    coverBadgeStart: @Composable (RowScope.() -> Unit)? = null,
+    coverBadgeEnd: @Composable (RowScope.() -> Unit)? = null,
+) {
+    MangaCompactGridItemImpl(
+        cover = cover,
+        onClick = onClick,
+        onLongClick = onLongClick,
+        isSelected = isSelected,
+        title = title,
+        onClickContinueReading = null,
+        coverBadgeStart = coverBadgeStart,
+        coverBadgeEnd = coverBadgeEnd,
+    )
+}
+
+@Composable
+private fun MangaCompactGridItemImpl(
+    cover: @Composable () -> Unit,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    isSelected: Boolean,
+    title: String?,
+    onClickContinueReading: (() -> Unit)?,
+    coverBadgeStart: @Composable (RowScope.() -> Unit)?,
+    coverBadgeEnd: @Composable (RowScope.() -> Unit)?,
+) {
     GridItemSelectable(
         isSelected = isSelected,
         onClick = onClick,
         onLongClick = onLongClick,
     ) {
         MangaGridCover(
-            cover = {
-                MangaCover.Book(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .alpha(if (isSelected) GRID_SELECTED_COVER_ALPHA else coverAlpha),
-                    data = coverData,
-                )
-            },
+            cover = { cover() },
             badgesStart = coverBadgeStart,
             badgesEnd = coverBadgeEnd,
             content = {

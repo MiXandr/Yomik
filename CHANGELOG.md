@@ -27,8 +27,45 @@ Development builds made before the first public release carried Mihon's version 
 | 0.0.4-3 | 2026-12-24 | Underline visibility, phrase-aware script choice, unified settings home, server default, continuous home drag |
 | 0.0.4-4 | 2026-12-24 | Underline geometry, pinyin annotation layer, settings cleanup, cover-transition and dashboard-bar fixes |
 | 0.0.4-5 | 2026-12-24 | Remote deletion auth fix, library settings cleanup/unification, reader spacing and mode refinements |
+| 0.0.4 | 2026-12-25 | Stable home page height, unified comic/novel library UI and single-choice reading filters |
 
 ## [Unreleased]
+
+## [0.0.4] - 2026-12-25
+
+### Fixed
+
+- **Home tabs no longer bob vertically when switching**: every page in the home pager is now
+  measured with the full viewport as its minimum size and top alignment. The dashboard, manga
+  library and novel library share a 64dp primary header and a fixed 48dp secondary control
+  slot, so the title, source switch/category tabs (or their placeholder), first content row
+  and floating navigation bar stay at the same vertical anchors in every state. Empty
+  libraries, filtered/search-empty screens and loading screens keep the same height.
+- **Comic library Filter page** no longer shows the aggregate chapter count above the filters.
+  Per-work chapter counts, chapter lists, reading and the underlying chapter statistics are
+  unchanged.
+
+### Changed
+
+- **Novel library now follows the comic library's design through shared components**:
+  `LibraryCollection` owns all four display modes (compact grid, comfortable grid, cover-only
+  grid, list), lazy grid/list containers, fast scroll, item spacing, selection overlay,
+  locate highlighting and global-search row for both libraries. `LibrarySettingsDialogContent`
+  with its shared filter, sort and display pages owns the sheet container, sort rows,
+  display-mode chips, per-row count slider, spacing and icons for both.
+  `LibraryScrollableTabRow` is the single category-tab implementation. Novel-specific data,
+  sorting fields, local cover source, categories and reading features remain.
+- **Single-choice reading filter shared by manga and novels**: the only options are Unread,
+  Reading and Completed. Clicking a new option replaces the previous one; clicking the
+  selected option clears the filter; only one value is persisted per library and restored on
+  re-entry. Manga maps readCount 0 → Unread, 0 < readCount < totalChapters → Reading,
+  readCount ≥ totalChapters (with readCount > 0) → Completed, independent of publication
+  status. Novels use the existing persisted readingStatus one-to-one. Legacy multi-state
+  filters are no longer read and cannot leak into the new single selection.
+- **Removed tri-state/combinable Favorites and other filter dimensions** from both library
+  filter pages, along with the comic `unread/started` tri-state preference flow. Novel display
+  mode uses the shared `LibraryDisplayMode` and migrates legacy GRID → Comfortable grid and
+  LIST → List.
 
 ## [0.0.4-5] - 2026-12-24
 

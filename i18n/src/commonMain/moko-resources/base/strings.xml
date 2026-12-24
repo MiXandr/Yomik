@@ -477,8 +477,10 @@
       <!-- Subsections -->
     <string name="pref_category_general">General</string>
     <string name="pref_category_appearance">Reading appearance</string>
+    <string name="library_filter_unread">Unread</string>
+    <string name="library_filter_reading">Reading</string>
+    <string name="library_filter_completed">Completed</string>
     <string name="pref_category_library">Local library</string>
-    <string name="library_total_chapters">Total chapters: %1$d</string>
     <string name="pref_category_reader">Manga reader</string>
     <string name="pref_category_novel_reader">Novel reader</string>
     <string name="pref_novel_reader_summary">Font, layout, theme</string>

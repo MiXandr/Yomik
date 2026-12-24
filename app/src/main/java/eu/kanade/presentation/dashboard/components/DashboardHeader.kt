@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Search
@@ -18,6 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import eu.kanade.presentation.components.HomeTabLayoutDefaults
 import eu.kanade.presentation.components.relativeDateText
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.material.padding
@@ -53,11 +55,10 @@ fun DashboardHeader(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .height(HomeTabLayoutDefaults.PrimaryHeaderHeight)
             .padding(
                 start = MaterialTheme.padding.medium,
                 end = MaterialTheme.padding.small,
-                top = MaterialTheme.padding.medium,
-                bottom = MaterialTheme.padding.extraSmall,
             ),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,

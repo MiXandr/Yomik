@@ -214,16 +214,32 @@ object HomeScreen : Screen() {
                             // jump even though the pager offset itself is continuous.
                             beyondViewportPageCount = 1,
                             userScrollEnabled = extraTab == null,
+                            // 页面始终从视口顶部开始，不因内容较少而在交叉轴居中。
+                            verticalAlignment = Alignment.Top,
                         ) { page ->
                             val tab = tabs[page]
-                            tabNavigator.saveableState(key = "homeTab-${tab.key}", tab) {
-                                tab.Content()
+                            // 每个首页板块共用同一个满屏、最小尺寸也等于视口的容器。
+                            // 无论加载中、空书库、筛选/搜索无结果还是内容很多，页面本体
+                            // 都严格保持视口高度；内容数量只能影响内部滚动区，不能改变
+                            // 页面测量高度，更不会让悬浮底栏或相邻页面上下移动。
+                            Box(
+                                modifier = Modifier.fillMaxSize(),
+                                propagateMinConstraints = true,
+                            ) {
+                                tabNavigator.saveableState(key = "homeTab-${tab.key}", tab) {
+                                    tab.Content()
+                                }
                             }
                         }
 
                         if (extraTab != null) {
-                            tabNavigator.saveableState(key = "homeTab-${extraTab.key}", extraTab) {
-                                extraTab.Content()
+                            Box(
+                                modifier = Modifier.fillMaxSize(),
+                                propagateMinConstraints = true,
+                            ) {
+                                tabNavigator.saveableState(key = "homeTab-${extraTab.key}", extraTab) {
+                                    extraTab.Content()
+                                }
                             }
                         }
 

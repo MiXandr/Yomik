@@ -2,9 +2,8 @@ package tachiyomi.domain.novel.service
 
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.preference.PreferenceStore
-import tachiyomi.core.common.preference.TriState
 import tachiyomi.core.common.preference.getEnum
-import tachiyomi.domain.novel.model.NovelDisplayMode
+import tachiyomi.domain.library.model.LibraryDisplayMode
 import tachiyomi.domain.novel.model.NovelSort
 
 class NovelLibraryPreferences(
@@ -75,9 +74,21 @@ class NovelLibraryPreferences(
         "",
     )
 
-    val displayMode: Preference<NovelDisplayMode> = preferenceStore.getEnum(
+    /**
+     * 与漫画书库同一个 [LibraryDisplayMode] 四模式集合。旧版本的 "GRID"（舒适网格）
+     * 和 "LIST" 做一次无感迁移；新安装默认值与漫画一致（CompactGrid）。
+     */
+    val displayMode: Preference<LibraryDisplayMode> = preferenceStore.getObjectFromString(
         "pref_novel_display_mode",
-        NovelDisplayMode.GRID,
+        LibraryDisplayMode.default,
+        { it.serialize() },
+        { stored ->
+            when (stored) {
+                "GRID" -> LibraryDisplayMode.ComfortableGrid
+                "LIST" -> LibraryDisplayMode.List
+                else -> LibraryDisplayMode.deserialize(stored)
+            }
+        },
     )
 
     val sortMode: Preference<NovelSort> = preferenceStore.getEnum(
@@ -95,27 +106,12 @@ class NovelLibraryPreferences(
     )
 
     /**
-     * 筛选：与漫画书库同一套三态语义（不过滤 / 只保留命中 / 排除命中），可同时组合。
-     * 旧实现是单选的 NovelLibraryCategory 会话状态，这里替换为持久化的独立筛选维度。
+     * 阅读状态单选筛选："" = 不筛选，否则为 `LibraryReadingFilter.name`。
+     * 使用新 key，旧的多选三态偏好不会被继续读取，也不会把旧状态带进新单选模型。
      */
-    val filterFavorites: Preference<TriState> = preferenceStore.getEnum(
-        "pref_filter_novel_favorites",
-        TriState.DISABLED,
-    )
-
-    val filterUnread: Preference<TriState> = preferenceStore.getEnum(
-        "pref_filter_novel_unread",
-        TriState.DISABLED,
-    )
-
-    val filterReading: Preference<TriState> = preferenceStore.getEnum(
-        "pref_filter_novel_reading",
-        TriState.DISABLED,
-    )
-
-    val filterCompleted: Preference<TriState> = preferenceStore.getEnum(
-        "pref_filter_novel_completed",
-        TriState.DISABLED,
+    val readingFilter: Preference<String> = preferenceStore.getString(
+        "pref_filter_novel_reading_state_v1",
+        "",
     )
 
     /**

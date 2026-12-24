@@ -245,8 +245,10 @@
     <string name="no_results_found">找不到結果</string>
         <string name="action_webview_back">上一頁</string>
         <string name="action_webview_refresh">重新整理</string>
+    <string name="library_filter_unread">未讀</string>
+    <string name="library_filter_reading">閱讀中</string>
+    <string name="library_filter_completed">已完成</string>
     <string name="pref_category_library">書櫃</string>
-    <string name="library_total_chapters">總共章節：%1$d</string>
             <string name="theme_light">淺色</string>
     <string name="theme_system">系統</string>
     <string name="theme_dark">深色</string>

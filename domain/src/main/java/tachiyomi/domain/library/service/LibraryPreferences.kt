@@ -2,7 +2,6 @@ package tachiyomi.domain.library.service
 
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.preference.PreferenceStore
-import tachiyomi.core.common.preference.TriState
 import tachiyomi.core.common.preference.getEnum
 import tachiyomi.domain.library.model.LibraryDisplayMode
 import tachiyomi.domain.library.model.LibrarySort
@@ -63,11 +62,14 @@ class LibraryPreferences(
 
     // region Filter
 
-    val filterUnread: Preference<TriState> = preferenceStore.getEnum("pref_filter_library_unread_v2", TriState.DISABLED)
-
-    val filterStarted: Preference<TriState> = preferenceStore.getEnum(
-        "pref_filter_library_started_v2",
-        TriState.DISABLED,
+    /**
+     * 阅读状态单选筛选："" = 不筛选，否则为 `LibraryReadingFilter.name`。
+     * 与小说的 `pref_filter_novel_reading_state_v1` 使用同一套编码、不同的存储 key。
+     * 旧的多选 unread/started 偏好不再读取，升级后不会残留旧筛选。
+     */
+    val readingFilter: Preference<String> = preferenceStore.getString(
+        "pref_filter_library_reading_state_v1",
+        "",
     )
 
     // endregion

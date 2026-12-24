@@ -1,206 +1,90 @@
 package eu.kanade.presentation.library
 
 import android.content.res.Configuration
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.unit.dp
-import eu.kanade.presentation.components.TabbedDialog
-import eu.kanade.presentation.components.TabbedDialogPaddings
 import eu.kanade.tachiyomi.ui.library.LibrarySettingsViewModel
-import tachiyomi.core.common.preference.TriState
 import tachiyomi.domain.category.model.Category
-import tachiyomi.domain.library.model.LibraryDisplayMode
 import tachiyomi.domain.library.model.LibrarySort
 import tachiyomi.domain.library.model.sort
-import tachiyomi.domain.library.service.LibraryPreferences
+import tachiyomi.domain.library.model.toLibraryReadingFilter
 import tachiyomi.i18n.MR
-import tachiyomi.presentation.core.components.BaseSortItem
-import tachiyomi.presentation.core.components.CheckboxItem
-import tachiyomi.presentation.core.components.HeadingItem
-import tachiyomi.presentation.core.components.SettingsChipRow
-import tachiyomi.presentation.core.components.SliderItem
-import tachiyomi.presentation.core.components.SortItem
-import tachiyomi.presentation.core.components.TriStateItem
-import tachiyomi.presentation.core.components.material.AppControlDefaults
-import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.util.collectAsState
 
+/**
+ * 漫画书库设置面板：只负责把漫画的排序/每行列数绑定到共享面板。
+ * 面板外观、筛选三选一、显示模式与滑杆由 [LibrarySettingsDialogContent] 与小说共用。
+ */
 @Composable
 fun LibrarySettingsDialog(
     onDismissRequest: () -> Unit,
     viewModel: LibrarySettingsViewModel,
     category: Category?,
-    /** 当前本地漫画书库的章节总数（仅展示信息，不参与筛选/排序）。 */
-    totalChapters: Int = 0,
 ) {
-    TabbedDialog(
-        onDismissRequest = onDismissRequest,
-        tabTitles = listOf(
-            stringResource(MR.strings.action_filter),
-            stringResource(MR.strings.action_sort),
-            stringResource(MR.strings.action_display),
-        ),
-    ) { page ->
-        Column(
-            modifier = Modifier
-                .padding(vertical = TabbedDialogPaddings.Vertical)
-                .verticalScroll(rememberScrollState()),
-        ) {
-            when (page) {
-                0 -> FilterPage(
-                    viewModel = viewModel,
-                    totalChapters = totalChapters,
-                )
-                1 -> SortPage(
-                    category = category,
-                    viewModel = viewModel,
-                )
-                2 -> DisplayPage(
-                    viewModel = viewModel,
-                )
-            }
+    val selectedFilter by viewModel.libraryPreferences.readingFilter.collectAsState()
+    val displayMode by viewModel.libraryPreferences.displayMode.collectAsState()
+    val configuration = LocalConfiguration.current
+    val columnPreference = remember(configuration.orientation) {
+        if (configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) {
+            viewModel.libraryPreferences.landscapeColumns
+        } else {
+            viewModel.libraryPreferences.portraitColumns
         }
     }
-}
+    val columns by columnPreference.collectAsState()
 
-@Composable
-private fun ColumnScope.FilterPage(
-    viewModel: LibrarySettingsViewModel,
-    totalChapters: Int,
-) {
-    // 0.0.4-5：漫画书库信息补上「总共章节」，与仪表盘「我的漫画书库」的口径一致。
-    Text(
-        text = stringResource(MR.strings.library_total_chapters, totalChapters),
-        style = MaterialTheme.typography.titleSmall,
-        modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
-    )
-    val filterUnread by viewModel.libraryPreferences.filterUnread.collectAsState()
-    TriStateItem(
-        label = stringResource(MR.strings.action_filter_unread),
-        state = filterUnread,
-        onClick = { viewModel.toggleFilter(LibraryPreferences::filterUnread) },
-    )
-    val filterStarted by viewModel.libraryPreferences.filterStarted.collectAsState()
-    TriStateItem(
-        label = stringResource(MR.strings.label_started),
-        state = filterStarted,
-        onClick = { viewModel.toggleFilter(LibraryPreferences::filterStarted) },
-    )
-}
-
-@Composable
-private fun ColumnScope.SortPage(
-    category: Category?,
-    viewModel: LibrarySettingsViewModel,
-) {
     val sortingMode = category.sort.type
     val sortDescending = !category.sort.isAscending
-
-    val options = remember {
+    val sortOptions = remember {
         listOf(
-            MR.strings.action_sort_alpha to LibrarySort.Type.Alphabetical,
-            MR.strings.action_sort_total to LibrarySort.Type.TotalChapters,
-            MR.strings.action_sort_last_read to LibrarySort.Type.LastRead,
-            MR.strings.action_sort_unread_count to LibrarySort.Type.UnreadCount,
-            MR.strings.action_sort_random to LibrarySort.Type.Random,
+            LibrarySortOption(MR.strings.action_sort_alpha, LibrarySort.Type.Alphabetical),
+            LibrarySortOption(MR.strings.action_sort_total, LibrarySort.Type.TotalChapters),
+            LibrarySortOption(MR.strings.action_sort_last_read, LibrarySort.Type.LastRead),
+            LibrarySortOption(MR.strings.action_sort_unread_count, LibrarySort.Type.UnreadCount),
+            LibrarySortOption(
+                MR.strings.action_sort_random,
+                LibrarySort.Type.Random,
+                refreshIconWhenSelected = true,
+            ),
         )
     }
 
-    options.map { (titleRes, mode) ->
-        if (mode == LibrarySort.Type.Random) {
-            BaseSortItem(
-                label = stringResource(titleRes),
-                icon = Icons.Default.Refresh
-                    .takeIf { sortingMode == LibrarySort.Type.Random },
-                onClick = {
-                    viewModel.setSort(category, mode, LibrarySort.Direction.Ascending)
+    LibrarySettingsDialogContent(
+        onDismissRequest = onDismissRequest,
+        selectedFilter = selectedFilter.toLibraryReadingFilter(),
+        onFilterChange = viewModel::setReadingFilter,
+        sortPage = {
+            LibrarySortPage(
+                options = sortOptions,
+                selected = sortingMode,
+                descending = sortDescending,
+                onSelect = { mode ->
+                    // 随机排序沿用既有行为：每次进入随机都从升序起点重新洗牌。
+                    // 其他选项保留当前方向，只有再次点击已选项才翻转。
+                    val direction = if (mode == LibrarySort.Type.Random) {
+                        LibrarySort.Direction.Ascending
+                    } else if (sortDescending) {
+                        LibrarySort.Direction.Descending
+                    } else {
+                        LibrarySort.Direction.Ascending
+                    }
+                    viewModel.setSort(category, mode, direction)
+                },
+                onToggleDirection = {
+                    viewModel.setSort(
+                        category,
+                        sortingMode,
+                        if (sortDescending) LibrarySort.Direction.Ascending else LibrarySort.Direction.Descending,
+                    )
                 },
             )
-            return@map
-        }
-        SortItem(
-            label = stringResource(titleRes),
-            sortDescending = sortDescending.takeIf { sortingMode == mode },
-            onClick = {
-                val isTogglingDirection = sortingMode == mode
-                val direction = when {
-                    isTogglingDirection -> if (sortDescending) {
-                        LibrarySort.Direction.Ascending
-                    } else {
-                        LibrarySort.Direction.Descending
-                    }
-                    else -> if (sortDescending) {
-                        LibrarySort.Direction.Descending
-                    } else {
-                        LibrarySort.Direction.Ascending
-                    }
-                }
-                viewModel.setSort(category, mode, direction)
-            },
-        )
-    }
-}
-
-private val displayModes = listOf(
-    MR.strings.action_display_grid to LibraryDisplayMode.CompactGrid,
-    MR.strings.action_display_comfortable_grid to LibraryDisplayMode.ComfortableGrid,
-    MR.strings.action_display_cover_only_grid to LibraryDisplayMode.CoverOnlyGrid,
-    MR.strings.action_display_list to LibraryDisplayMode.List,
-)
-
-@Composable
-private fun ColumnScope.DisplayPage(
-    viewModel: LibrarySettingsViewModel,
-) {
-    val displayMode by viewModel.libraryPreferences.displayMode.collectAsState()
-    SettingsChipRow(MR.strings.action_display_mode) {
-        displayModes.map { (titleRes, mode) ->
-            FilterChip(
-                colors = AppControlDefaults.filterChipColors(),
-                selected = displayMode == mode,
-                onClick = { viewModel.setDisplayMode(mode) },
-                label = { Text(stringResource(titleRes)) },
-            )
-        }
-    }
-
-    if (displayMode != LibraryDisplayMode.List) {
-        val configuration = LocalConfiguration.current
-        val columnPreference = remember {
-            if (configuration.orientation == Configuration.ORIENTATION_LANDSCAPE) {
-                viewModel.libraryPreferences.landscapeColumns
-            } else {
-                viewModel.libraryPreferences.portraitColumns
-            }
-        }
-
-        val columns by columnPreference.collectAsState()
-        SliderItem(
-            value = columns,
-            valueRange = 0..10,
-            label = stringResource(MR.strings.pref_library_columns),
-            valueString = if (columns > 0) {
-                columns.toString()
-            } else {
-                stringResource(MR.strings.label_auto)
-            },
-            onChange = columnPreference::set,
-            pillColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-        )
-    }
-
+        },
+        displayMode = displayMode,
+        onDisplayModeChange = viewModel::setDisplayMode,
+        columns = columns,
+        onColumnsChange = columnPreference::set,
+    )
 }
