@@ -90,12 +90,12 @@ fun <T> LibraryCollection(
 
         LibraryDisplayMode.CompactGrid, LibraryDisplayMode.CoverOnlyGrid -> {
             val showTitle = displayMode is LibraryDisplayMode.CompactGrid
+            val showGlobalSearch = !searchQuery.isNullOrEmpty() && onGlobalSearchClicked != null
             val gridState = rememberLazyGridState()
             LaunchedEffect(locateToken, items) {
                 val target = locateId ?: return@LaunchedEffect
                 val index = items.indexOfFirst { key(it) == target }
-                // 网格同样始终以“全局搜索”槽位作为第 0 项。
-                if (index >= 0) gridState.scrollToItem(index + 1)
+                if (index >= 0) gridState.scrollToItem(index + if (showGlobalSearch) 1 else 0)
             }
             LazyLibraryGrid(
                 modifier = modifier.fillMaxSize(),
@@ -103,11 +103,11 @@ fun <T> LibraryCollection(
                 state = gridState,
                 contentPadding = contentPadding,
             ) {
-                item(
-                    span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) },
-                    contentType = { "library_global_search_item" },
-                ) {
-                    if (!searchQuery.isNullOrEmpty() && onGlobalSearchClicked != null) {
+                if (showGlobalSearch) {
+                    item(
+                        span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) },
+                        contentType = { "library_global_search_item" },
+                    ) {
                         GlobalSearchItem(
                             searchQuery = searchQuery,
                             onClick = onGlobalSearchClicked,
@@ -136,11 +136,12 @@ fun <T> LibraryCollection(
         }
 
         LibraryDisplayMode.ComfortableGrid -> {
+            val showGlobalSearch = !searchQuery.isNullOrEmpty() && onGlobalSearchClicked != null
             val gridState = rememberLazyGridState()
             LaunchedEffect(locateToken, items) {
                 val target = locateId ?: return@LaunchedEffect
                 val index = items.indexOfFirst { key(it) == target }
-                if (index >= 0) gridState.scrollToItem(index + 1)
+                if (index >= 0) gridState.scrollToItem(index + if (showGlobalSearch) 1 else 0)
             }
             LazyLibraryGrid(
                 modifier = modifier.fillMaxSize(),
@@ -148,11 +149,11 @@ fun <T> LibraryCollection(
                 state = gridState,
                 contentPadding = contentPadding,
             ) {
-                item(
-                    span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) },
-                    contentType = { "library_global_search_item" },
-                ) {
-                    if (!searchQuery.isNullOrEmpty() && onGlobalSearchClicked != null) {
+                if (showGlobalSearch) {
+                    item(
+                        span = { androidx.compose.foundation.lazy.grid.GridItemSpan(maxLineSpan) },
+                        contentType = { "library_global_search_item" },
+                    ) {
                         GlobalSearchItem(
                             searchQuery = searchQuery,
                             onClick = onGlobalSearchClicked,

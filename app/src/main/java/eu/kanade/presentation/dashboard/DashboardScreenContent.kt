@@ -3,7 +3,6 @@ package eu.kanade.presentation.dashboard
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -19,7 +18,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import eu.kanade.presentation.components.HomeTabLayoutDefaults
 import eu.kanade.presentation.dashboard.components.ContinueReadingSection
 import eu.kanade.presentation.dashboard.components.DashboardHeader
 import eu.kanade.presentation.dashboard.components.LibraryStatusSection
@@ -125,7 +123,6 @@ private fun DashboardScreenOnPalette(
             refreshing = refreshIndicator.refreshing,
             enabled = true,
             onRefresh = refreshIndicator.onRefresh,
-            modifier = Modifier.fillMaxSize(),
             // 状态栏内边距已经由外层 Box 施加，指示器直接贴在该 Box 顶部即可（与旧实现
             // 「contentPadding.top 同时下移内容与指示器」的最终位置一致）。
             indicatorPadding = PaddingValues(0.dp),
@@ -183,19 +180,12 @@ private fun DashboardContent(
     val comicScan = state.comicScan
     val novelScan = state.novelScan
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
         overscrollEffect = overscrollEffect,
         verticalArrangement = Arrangement.spacedBy(MaterialTheme.padding.small),
         contentPadding = PaddingValues(bottom = bottomNavPadding),
     ) {
         item(key = "header") {
-            Column {
-                DashboardHeader(onOpenSearch = onOpenSearch, onOpenMore = onOpenMore)
-                // 与漫画来源切换栏、小说分类栏共用的 48dp 二级控制区。
-                // 仪表盘在这里没有额外控件，但保留同一布局占位，使首张内容卡
-                // 和两个书库的首行作品始终从同一垂直锚点开始，切换板块不上下跳动。
-                Spacer(modifier = Modifier.height(HomeTabLayoutDefaults.SecondaryHeaderHeight))
-            }
+            DashboardHeader(onOpenSearch = onOpenSearch, onOpenMore = onOpenMore)
         }
 
         item(key = "stats") {

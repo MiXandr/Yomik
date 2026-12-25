@@ -2,6 +2,7 @@ package eu.kanade.presentation.library
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -12,6 +13,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import dev.icerock.moko.resources.StringResource
 import eu.kanade.presentation.components.TabbedDialog
 import eu.kanade.presentation.components.TabbedDialogPaddings
@@ -25,6 +27,14 @@ import tachiyomi.presentation.core.components.SliderItem
 import tachiyomi.presentation.core.components.SortItem
 import tachiyomi.presentation.core.components.material.AppControlDefaults
 import tachiyomi.presentation.core.i18n.stringResource
+
+/**
+ * 设置面板中 Tab 行以下的内容高度，取所有页面/状态中最高的状态：
+ * 显示页（非列表模式，四种显示方式 chip + 每行数量滑杆）的 254dp。
+ * 过滤页、排序页以及隐藏滑杆的列表显示状态都在同一高度内底部留白，
+ * 防止 Tab 或显示模式切换时 sheet 上沿与下方内容移动。
+ */
+private val LibrarySettingsPageHeight = 254.dp
 
 /**
  * 漫画书库与小说书库共用的设置面板骨架（筛选 / 排序 / 显示）。
@@ -55,6 +65,7 @@ fun LibrarySettingsDialogContent(
     ) { page ->
         Column(
             modifier = Modifier
+                .height(LibrarySettingsPageHeight)
                 .padding(vertical = TabbedDialogPaddings.Vertical)
                 .verticalScroll(rememberScrollState()),
         ) {

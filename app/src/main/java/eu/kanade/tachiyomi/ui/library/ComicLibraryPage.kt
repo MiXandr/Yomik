@@ -1,7 +1,6 @@
 package eu.kanade.tachiyomi.ui.library
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.rememberScrollableState
 import androidx.compose.foundation.gestures.scrollable
@@ -9,8 +8,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ClearAll
@@ -38,7 +35,6 @@ import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.presentation.category.components.ChangeCategoryDialog
-import eu.kanade.presentation.components.HomeTabLayoutDefaults
 import eu.kanade.presentation.library.BatchRemoveFromShelfDialog
 import eu.kanade.presentation.library.DeleteLibraryMangaDialog
 import eu.kanade.presentation.library.DiscoveredContentDialog
@@ -290,16 +286,10 @@ fun ComicLibraryPage(
                 )
                 // 漫画来源切换（本地 / 服务器）。
                 //
-                // 只在「服务器可见性」开启时出现。外层固定为 48dp 的共享二级控制区，
-                // 与小说分类页签/无页签占位同高：数据源切换或隐藏入口时内容起点都不移动。
+                // 只在「服务器可见性」开启时出现（关闭时本组件直接不渲染，不留占位）。
                 // 现在切换的**只是本页主体**的数据来源，不再是 Tab 导航：
                 // 本地书架的状态、筛选、分类页签、滚动位置随页面一起保留，页面顶部
                 // （标题/工具栏/状态栏区域/背景/底栏）完全不动。
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(HomeTabLayoutDefaults.SecondaryHeaderHeight),
-                ) {
                 MangaSourceSwitch(
                     serverVisible = showServerSource,
                     serverSelected = showServer,
@@ -319,7 +309,6 @@ fun ComicLibraryPage(
                         }
                     },
                 )
-                }
             }
         },
         bottomBar = {

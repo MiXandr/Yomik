@@ -10,8 +10,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ClearAll
@@ -30,7 +28,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import eu.kanade.presentation.category.visualName
-import eu.kanade.presentation.components.HomeTabLayoutDefaults
 import eu.kanade.presentation.library.components.LibraryLocateUi
 import eu.kanade.presentation.library.components.LibraryScrollableTabRow
 import eu.kanade.presentation.library.components.LibraryToolbar
@@ -210,7 +207,6 @@ fun NovelLibraryScreen(
     Scaffold(
         // `scrollBehavior` 形参刻意不使用：小说顶部不再有任何滚动背景效果。
         topBar = { _ ->
-            Column {
             // 与漫画书架同一套顶栏组件（多选态自动切换为计数 + 全选/反选/取消）。
             LibraryToolbar(
                 hasActiveFilters = hasActiveFilters,
@@ -275,22 +271,6 @@ fun NovelLibraryScreen(
                 // 隐藏空间入口：小说书架标题区域连续点击 6 次（无任何提示/次数/进度）。
                 onTitleTap = onTitleTap,
             )
-            // 与漫画书库一致的二级控制区：固定 48dp。有分类时放页签，无分类/搜索/多选时
-            // 保留同一高度的布局槽位，而不是让内容顶上来导致切换板块时上下跳动。
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(HomeTabLayoutDefaults.SecondaryHeaderHeight),
-            ) {
-                if (showTabsRow) {
-                    NovelCategoryTabs(
-                        categories = categories,
-                        selectedCategoryId = selectedCategoryId,
-                        onSelectCategory = onSelectCategory,
-                    )
-                }
-            }
-            }
         },
         // 底部动作栏由调用方以 bottomBar 传入，交给 Scaffold 摆放 —— 与漫画书架
         // （LibraryTab 同样把 LibraryBottomActionMenu 放在 Scaffold 的 bottomBar）一致。
@@ -299,6 +279,17 @@ fun NovelLibraryScreen(
     ) { contentPadding ->
         Box(Modifier.padding(contentPadding)) {
             Column(Modifier.fillMaxSize()) {
+                // 分类页签：与漫画书架的分页页签同构（仅作筛选入口，不再固定 header 区）。
+                // 隐藏空间是**独立书架**：不显示任何普通分类页签（否则又变成"分类合集"，
+                // 与需求「不显示普通漫画分类标签」相冲突）。两侧规则一致。
+                if (showTabsRow) {
+                    NovelCategoryTabs(
+                        categories = categories,
+                        selectedCategoryId = selectedCategoryId,
+                        onSelectCategory = onSelectCategory,
+                    )
+                }
+
                 Box(Modifier.weight(1f)) {
                     when {
                         scanState is NovelLibraryState.NoRootDirectory -> EmptyScreen(

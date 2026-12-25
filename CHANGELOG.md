@@ -27,7 +27,7 @@ Development builds made before the first public release carried Mihon's version 
 | 0.0.4-3 | 2026-12-24 | Underline visibility, phrase-aware script choice, unified settings home, server default, continuous home drag |
 | 0.0.4-4 | 2026-12-24 | Underline geometry, pinyin annotation layer, settings cleanup, cover-transition and dashboard-bar fixes |
 | 0.0.4-5 | 2026-12-24 | Remote deletion auth fix, library settings cleanup/unification, reader spacing and mode refinements |
-| 0.0.4 | 2026-12-25 | Stable home page height, unified comic/novel library UI and single-choice reading filters |
+| 0.0.4 | 2026-12-25 | Unified comic/novel library UI, single-choice reading filters and stable library settings sheet |
 
 ## [Unreleased]
 
@@ -35,12 +35,13 @@ Development builds made before the first public release carried Mihon's version 
 
 ### Fixed
 
-- **Home tabs no longer bob vertically when switching**: every page in the home pager is now
-  measured with the full viewport as its minimum size and top alignment. The dashboard, manga
-  library and novel library share a 64dp primary header and a fixed 48dp secondary control
-  slot, so the title, source switch/category tabs (or their placeholder), first content row
-  and floating navigation bar stay at the same vertical anchors in every state. Empty
-  libraries, filtered/search-empty screens and loading screens keep the same height.
+- **Library Filter / Sort / Display sheet no longer changes height between tabs or display
+  modes**: the shared sheet reserves the height of its tallest state (the Display page with
+  mode chips and the per-row count slider, 254dp below the 48dp tab row). Filter, Sort and
+  the List state (which hides the slider) keep that same height, leaving whitespace at the
+  bottom instead of collapsing. The top of the sheet and the library content behind it no
+  longer move when switching tabs or display modes. Dashboard, library pages, headers,
+  margins and navigation keep their original layout and top positions.
 - **Comic library Filter page** no longer shows the aggregate chapter count above the filters.
   Per-work chapter counts, chapter lists, reading and the underlying chapter statistics are
   unchanged.
