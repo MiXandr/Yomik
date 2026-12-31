@@ -33,6 +33,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
+import cafe.adriel.voyager.navigator.tab.LocalTabNavigator
 import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.presentation.category.components.ChangeCategoryDialog
 import eu.kanade.presentation.library.BatchRemoveFromShelfDialog
@@ -57,6 +58,7 @@ import eu.kanade.tachiyomi.ui.manga.MangaScreen
 import eu.kanade.tachiyomi.ui.reader.ReaderActivity
 import eu.kanade.tachiyomi.ui.search.GlobalSearchScreen
 import eu.kanade.tachiyomi.ui.servermanga.ServerMangaBody
+import eu.kanade.tachiyomi.ui.servermanga.ServerMangaTab
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
@@ -123,6 +125,7 @@ fun ComicLibraryPage(
     settingsSheetEvents: Flow<Unit>? = null,
 ) {
     val navigator = LocalNavigator.currentOrThrow
+    val tabNavigator = LocalTabNavigator.current
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
@@ -595,7 +598,24 @@ fun ComicLibraryPage(
     }
     if (settingsSheetEvents != null) {
         LaunchedEffect(settingsSheetEvents) {
-            settingsSheetEvents.collectLatest { viewModel.showSettingsDialog() }
+            settingsSheetEvents.collectLatest {
+                // The event is only meaningful while the comics slot is the selected tab; a
+                // stale/late event received while another tab (e.g. the Dashboard) is active
+                // must never pop the Filter/Sort/Display sheet over that tab.
+                if (tabNavigator.current is LibraryTab) viewModel.showSettingsDialog()
+            }
+        }
+    }
+
+    // The pager keeps this page composed while the adjacent Dashboard page is on screen, so a
+    // Dialog.SettingsSheet left in the ViewModel would still be drawn as a separate window over
+    // the Dashboard. Whenever the selected tab stops being the comics slot, dismiss that sheet
+    // state instead of letting it reappear on top of another page.
+    val selectedTab = tabNavigator.current
+    LaunchedEffect(selectedTab) {
+        val onComicsSlot = selectedTab is LibraryTab || selectedTab is ServerMangaTab
+        if (!onComicsSlot && viewModel.state.value.dialog is LibraryViewModel.Dialog.SettingsSheet) {
+            viewModel.closeDialog()
         }
     }
 

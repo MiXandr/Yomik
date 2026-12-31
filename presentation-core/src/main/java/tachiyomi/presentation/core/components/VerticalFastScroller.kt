@@ -111,23 +111,31 @@ fun VerticalFastScroller(
                 listState.layoutInfo.afterContentPadding
             val thumbHeightPx = with(LocalDensity.current) { ThumbLength.toPx() }
             val trackHeightPx = heightPx - thumbHeightPx
-            val scrollHeightPx = contentHeight.toFloat() -
-                listState.layoutInfo.beforeContentPadding -
-                listState.layoutInfo.afterContentPadding -
-                thumbBottomPadding
 
             val visibleItems = layoutInfo.visibleItemsInfo
+            // 列表真实可视范围（item 坐标）。旧实现用 contentHeight 近似视口底：当列表底部留白
+            // 是通过 LazyColumn 的 modifier padding 施加时（小说详情 = Scaffold 底部内边距 +
+            // 悬浮按钮留白 88dp），item 坐标原点在列表内层视口顶部，contentHeight 比真实视口底
+            // 多出「顶部内边距 + 底部留白」。剩余可滚动量因此被少算；目录折叠成少量顶层分组时
+            // 误差占比很大 —— 拇指提前到底，继续下滑时 remainingSections 变成负数，
+            // thumbOffsetY 冲出轨道/屏幕（真机实测：折叠 EPUB 目录滑到「0901-1000」拇指即到底，
+            // 再滑就滑出界面）。viewportEndOffset 在两种 padding 接法下都是真实可视区底。
+            val viewportStart = layoutInfo.viewportStartOffset
+            val viewportEnd = layoutInfo.viewportEndOffset
+            val viewportHeightPx = (viewportEnd - viewportStart).coerceAtLeast(1)
             val topItem = visibleItems.fastFirstOrNull {
-                it.bottom >= 0 &&
+                it.bottom >= viewportStart &&
                     (it.key as? String)?.startsWith(STICKY_HEADER_KEY_PREFIX)?.not() ?: true
             } ?: visibleItems.first()
             val bottomItem = visibleItems.fastLastOrNull {
-                it.top <= scrollHeightPx &&
+                it.top <= viewportEnd &&
                     (it.key as? String)?.startsWith(STICKY_HEADER_KEY_PREFIX)?.not() ?: true
             } ?: visibleItems.last()
 
-            val topHiddenProportion = -1f * topItem.top / topItem.size.coerceAtLeast(1)
-            val bottomHiddenProportion = (bottomItem.bottom - scrollHeightPx) / bottomItem.size.coerceAtLeast(1)
+            val topHiddenProportion = ((viewportStart - topItem.top).toFloat() / topItem.size.coerceAtLeast(1))
+                .coerceIn(0f, 1f)
+            val bottomHiddenProportion = ((bottomItem.bottom - viewportEnd).toFloat() / bottomItem.size.coerceAtLeast(1))
+                .coerceIn(0f, 1f)
             val previousSections = topHiddenProportion + topItem.index
             val remainingSections = bottomHiddenProportion + (layoutInfo.totalItemsCount - (bottomItem.index + 1))
             val scrollableSections = previousSections + remainingSections
@@ -170,7 +178,7 @@ fun VerticalFastScroller(
                 val scrollSectionIndex = currentSection.toInt().coerceAtMost(layoutInfo.totalItemsCount)
                 val expectedScrollItem = visibleItems.find { it.index == scrollSectionIndex } ?: visibleItems.first()
                 val scrollRelativeOffset = expectedScrollItem.size * (currentSection - scrollSectionIndex)
-                val scrollSectionOffset = (scrollRelativeOffset - scrollHeightPx).roundToInt()
+                val scrollSectionOffset = (scrollRelativeOffset - viewportHeightPx).roundToInt()
                 val scrollItemIndex = scrollSectionIndex.coerceIn(0, layoutInfo.totalItemsCount - 1)
                 // 修正 1：`(scrollSectionIndex - scrollItemIndex)` 恒为 0（上一行刚把 scrollSectionIndex
                 // 夹进 [0, count-1] 并赋给 scrollItemIndex），所以这一项**从来没生效过**。
@@ -188,7 +196,8 @@ fun VerticalFastScroller(
 
             // When list scrolled
             if (layoutInfo.totalItemsCount != 0 && !isThumbDragged) {
-                val proportion = 1f - remainingSections / maxRemainingSections
+                // 夹在 [0,1]：列表突然变短（展开→折叠）/估算尚未刷新时也绝不让拇指跑出轨道。
+                val proportion = (1f - remainingSections / maxRemainingSections).coerceIn(0f, 1f)
                 thumbOffsetY = trackHeightPx * proportion + thumbTopPadding
                 if (stableScrollInProgress) scrolled.tryEmit(Unit)
             }

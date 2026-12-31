@@ -53,6 +53,179 @@ internal class NovelProgressTest {
         assertTrue(startOfChapter3 > endOfChapter2)
     }
 
+    // --- 按已读记录计算（与当前位置分开） -------------------------------
+
+    @Test
+    fun `read based progress counts completed chapters not the current index`() {
+        // 100 章全部已读，当前停在第 1 章章首：整体进度仍必须是 100%。
+        assertEquals(
+            1.0,
+            NovelProgress.overallFromReadState(
+                readChapterCount = 100,
+                chapterCount = 100,
+                firstUnreadChapterIndex = null,
+                currentChapterIndex = 0,
+                currentFraction = 0f,
+                currentChapterRead = true,
+            ),
+            1e-9,
+        )
+        // 只读完 50 章；当前回看第 20 章（已读）不会把进度带回 20%。
+        assertEquals(
+            0.5,
+            NovelProgress.overallFromReadState(
+                readChapterCount = 50,
+                chapterCount = 100,
+                firstUnreadChapterIndex = 50,
+                currentChapterIndex = 19,
+                currentFraction = 0.8f,
+                currentChapterRead = true,
+            ),
+            1e-9,
+        )
+    }
+
+    @Test
+    fun `only the first unread frontier chapter contributes partial progress`() {
+        // 已读完 50 章，正在读第 51 章的一半：50.5%，不是按章节序号算出的 50.5% 之外的值。
+        assertEquals(
+            0.505,
+            NovelProgress.overallFromReadState(
+                readChapterCount = 50,
+                chapterCount = 100,
+                firstUnreadChapterIndex = 50,
+                currentChapterIndex = 50,
+                currentFraction = 0.5f,
+                currentChapterRead = false,
+            ),
+            1e-9,
+        )
+        // 跳到第 81 章中间（不是阅读前沿）：不按第 81 章的位置虚增进度。
+        assertEquals(
+            0.5,
+            NovelProgress.overallFromReadState(
+                readChapterCount = 50,
+                chapterCount = 100,
+                firstUnreadChapterIndex = 50,
+                currentChapterIndex = 80,
+                currentFraction = 0.5f,
+                currentChapterRead = false,
+            ),
+            1e-9,
+        )
+    }
+
+    @Test
+    fun `out of order read records count completed chapters without trusting current index`() {
+        // 只读完第 81 章，其余未读；打开第 81 章不应把进度变成 81%。
+        assertEquals(
+            0.01,
+            NovelProgress.overallFromReadState(
+                readChapterCount = 1,
+                chapterCount = 100,
+                firstUnreadChapterIndex = 0,
+                currentChapterIndex = 80,
+                currentFraction = 1f,
+                currentChapterRead = true,
+            ),
+            1e-9,
+        )
+    }
+
+    @Test
+    fun `progress never decreases across a sequence of reopens`() {
+        var stored = 0.0
+        // 顺序读完前 50 章，每章末尾进度增长。
+        for (read in 1..50) {
+            stored = NovelProgress.nextOverall(
+                storedProgress = stored,
+                readChapterCount = read,
+                chapterCount = 100,
+                firstUnreadChapterIndex = read.takeIf { it < 100 },
+                currentChapterIndex = read - 1,
+                currentFraction = 1f,
+                currentChapterRead = true,
+            )
+        }
+        assertEquals(0.5, stored, 1e-9)
+
+        val beforeReopen = stored
+        for (current in listOf(0, 19, 49)) {
+            stored = NovelProgress.nextOverall(
+                storedProgress = stored,
+                readChapterCount = 50,
+                chapterCount = 100,
+                firstUnreadChapterIndex = 50,
+                currentChapterIndex = current,
+                currentFraction = 0f,
+                currentChapterRead = true,
+            )
+            assertEquals(beforeReopen, stored, 1e-9)
+        }
+
+        // 继续第一次读到第 51 章：整体进度在 50% 基础上随章内位置正常增长。
+        stored = NovelProgress.nextOverall(
+            storedProgress = stored,
+            readChapterCount = 50,
+            chapterCount = 100,
+            firstUnreadChapterIndex = 50,
+            currentChapterIndex = 50,
+            currentFraction = 0.5f,
+            currentChapterRead = false,
+        )
+        assertEquals(0.505, stored, 1e-9)
+        assertTrue(stored > beforeReopen)
+    }
+
+    @Test
+    fun `nextOverall keeps the historical high water mark even when read records are lower`() {
+        // 旧数据可能只有整体进度、没有完整的章节 read 标记；在显式重置之前不得把进度降低。
+        assertEquals(
+            0.8,
+            NovelProgress.nextOverall(
+                storedProgress = 0.8,
+                readChapterCount = 0,
+                chapterCount = 100,
+                firstUnreadChapterIndex = 0,
+                currentChapterIndex = 0,
+                currentFraction = 0.2f,
+                currentChapterRead = false,
+            ),
+            1e-9,
+        )
+    }
+
+    @Test
+    fun `all read with a zero stored value still reports complete`() {
+        assertEquals(
+            1.0,
+            NovelProgress.nextOverall(
+                storedProgress = 0.0,
+                readChapterCount = 100,
+                chapterCount = 100,
+                firstUnreadChapterIndex = null,
+                currentChapterIndex = 0,
+                currentFraction = 0f,
+                currentChapterRead = true,
+            ),
+            1e-9,
+        )
+    }
+
+    @Test
+    fun `read based progress handles degenerate inputs`() {
+        assertEquals(
+            0.0,
+            NovelProgress.overallFromReadState(0, 0, null, 0, 0.5f, false),
+            1e-9,
+        )
+        assertEquals(
+            0.0,
+            NovelProgress.nextOverall(Double.NaN, 0, 0, null, 0, 0f, false),
+            1e-9,
+        )
+    }
+
     // --- 反算（跳转落点） --------------------------------------------------
 
     @Test

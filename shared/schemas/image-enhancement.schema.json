@@ -1,0 +1,336 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://yomik.app/schemas/v1/image-enhancement.schema.json",
+  "title": "Yomik 图像原图、超分派生与渐进式传输协议 v1",
+  "description": "执行设备的超分能力与显示设备的显示能力解耦。原图属于源文件，派生图只是可丢弃的缓存。本文件只规定版本化 JSON 控制帧；二进制像素由 BlobTransfer 指向的传输绑定承载，绝不嵌入控制 JSON。Windows 的 Rust 类型 yomik_protocol::ProtocolEnvelope 与本 Schema 对应；0.0.3 未实现网络传输、推理执行或缓存落盘。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["protocol_version", "message"],
+  "properties": {
+    "protocol_version": {
+      "const": 1,
+      "description": "不兼容的线格式变更必须提升主版本；v1 内新增可选字段时旧读者必须忽略未知的可选字段。"
+    },
+    "message": { "$ref": "#/$defs/message" }
+  },
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "小写 SHA-256 十六进制摘要；摘要对象在原型与 Schema 中不能省略或截断。"
+    },
+    "page_ref": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "稳定的逻辑页身份。page_id 是持久化的独立 UUID，不是数组下标；章节重排或重新扫描不得把旧页的在途结果送达新页。",
+      "required": ["book_id", "chapter_id", "page_id"],
+      "properties": {
+        "book_id": { "$ref": "#/$defs/uuid" },
+        "chapter_id": { "$ref": "#/$defs/uuid" },
+        "page_id": { "$ref": "#/$defs/uuid" }
+      }
+    },
+    "recipe": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "增强配方。改变模型身份、版本、产物摘要、执行引擎、倍率或任一参数都可能改变像素，因此都在缓存键内。params 为字符串键值和的有序映射（规范 JSON 按字典序输出）；它承载实现定义的数值或开关，不承载密钥或机器绝对路径。",
+      "required": ["model_id", "model_version", "model_digest", "engine", "scale", "params"],
+      "properties": {
+        "model_id": { "$ref": "#/$defs/uuid" },
+        "model_version": { "type": "string", "minLength": 1 },
+        "model_digest": {
+          "$ref": "#/$defs/sha256",
+          "description": "模型实际权重/参数产物的 SHA-256，用于防止同一版本标签下模型被原地替换而错误复用缓存。"
+        },
+        "engine": { "type": "string", "minLength": 1 },
+        "scale": { "type": "integer", "minimum": 1, "maximum": 255 },
+        "params": {
+          "type": "object",
+          "additionalProperties": { "type": "string" }
+        }
+      }
+    },
+    "cache_key": {
+      "$ref": "#/$defs/sha256",
+      "description": "v1 身份算法：对 UTF-8 JSON {\"version\":\"yomik-upscale-cache/v1\",\"original_digest\":...,\"original_byte_length\":...,\"recipe\":{...按上述字段顺序}} 计算 SHA-256 并输出小写十六进制。原始字节摘要或长度、任一配方字段变化必须产生新键。缓存只存派生字节；淘汰、损坏或版本不匹配只能触发回退或重建，绝不修改原图。"
+    },
+    "model_descriptor": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "模型是声明能力的元数据；模型文件属于运行端/用户导入，不随跨平台业务协议内嵌，也不把第三方绝对路径写入产品默认值。",
+      "required": [
+        "id",
+        "name",
+        "version",
+        "format",
+        "model_dir",
+        "input",
+        "output",
+        "scales",
+        "runtime",
+        "enabled",
+        "imported_at"
+      ],
+      "properties": {
+        "id": { "$ref": "#/$defs/uuid" },
+        "name": { "type": "string", "minLength": 1 },
+        "version": { "type": "string", "minLength": 1 },
+        "format": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["kind", "param_file", "weights_file"],
+              "properties": {
+                "kind": { "const": "ncnn" },
+                "param_file": { "type": "string", "minLength": 1 },
+                "weights_file": { "type": "string", "minLength": 1 }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["kind", "model_file"],
+              "properties": {
+                "kind": { "const": "onnx" },
+                "model_file": { "type": "string", "minLength": 1 }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["kind", "xml_file", "weights_file"],
+              "properties": {
+                "kind": { "const": "open_vino" },
+                "xml_file": { "type": "string", "minLength": 1 },
+                "weights_file": { "type": "string", "minLength": 1 }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["kind", "family", "entry_file"],
+              "properties": {
+                "kind": { "const": "other" },
+                "family": { "type": "string", "minLength": 1 },
+                "entry_file": { "type": "string", "minLength": 1 }
+              }
+            }
+          ]
+        },
+        "model_dir": { "type": "string", "minLength": 1 },
+        "input": { "$ref": "#/$defs/io_requirement" },
+        "output": { "$ref": "#/$defs/io_requirement" },
+        "scales": { "type": "array", "minItems": 1, "uniqueItems": true, "items": { "type": "integer", "minimum": 1, "maximum": 255 } },
+        "runtime": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["backends", "devices", "min_vram_mb", "min_system_ram_mb", "notes"],
+          "properties": {
+            "backends": {
+              "type": "array",
+              "minItems": 1,
+              "items": {
+                "oneOf": [
+                  { "type": "string", "enum": ["vulkan", "cpu", "cuda", "direct_ml", "metal"] },
+                  { "type": "object", "additionalProperties": false, "required": ["other"], "properties": { "other": { "type": "string" } } }
+                ]
+              }
+            },
+            "devices": {
+              "type": "array",
+              "items": { "type": "string", "enum": ["cpu", "gpu", "npu", "auto"] }
+            },
+            "min_vram_mb": { "type": ["integer", "null"], "minimum": 0 },
+            "min_system_ram_mb": { "type": ["integer", "null"], "minimum": 0 },
+            "notes": { "type": ["string", "null"] }
+          }
+        },
+        "enabled": { "type": "boolean" },
+        "imported_at": { "type": "integer", "minimum": 0, "description": "Unix 秒。" }
+      }
+    },
+    "io_requirement": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["pixel_formats", "min_side", "max_side", "channels"],
+      "properties": {
+        "pixel_formats": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } },
+        "min_side": { "type": ["integer", "null"], "minimum": 0 },
+        "max_side": { "type": ["integer", "null"], "minimum": 1 },
+        "channels": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "device": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["device_id", "display_name", "platform", "app_version", "capabilities"],
+      "properties": {
+        "device_id": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "display_name": { "type": "string" },
+        "platform": { "type": "string", "enum": ["windows", "android", "macos", "linux", "other"] },
+        "app_version": { "type": "string", "minLength": 1 },
+        "capabilities": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["serves_originals", "executes_upscaling", "accepts_enhanced_images"],
+          "properties": {
+            "serves_originals": { "type": "boolean", "description": "可提供本机持有的原图字节。" },
+            "executes_upscaling": { "type": "boolean", "description": "可运行推理后端。规划中 Android 为 false，即使它持有源文件；超分能力属于执行设备，不属于文件所在设备。" },
+            "accepts_enhanced_images": { "type": "boolean", "description": "可显示增强图并在原图已显示后接受后台替换。" }
+          }
+        }
+      }
+    },
+    "original_image": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "原图描述。content_digest 与 original_digest 相同；recipe 与 cache_key 必须为 null。",
+      "required": ["page", "variant", "original_digest", "mime_type", "width", "height", "byte_length", "content_digest", "recipe", "cache_key"],
+      "properties": {
+        "page": { "$ref": "#/$defs/page_ref" },
+        "variant": { "const": "original" },
+        "original_digest": { "$ref": "#/$defs/sha256" },
+        "mime_type": { "type": "string", "minLength": 1 },
+        "width": { "type": "integer", "minimum": 1 },
+        "height": { "type": "integer", "minimum": 1 },
+        "byte_length": { "type": "integer", "minimum": 0 },
+        "content_digest": { "$ref": "#/$defs/sha256" },
+        "recipe": { "type": "null" },
+        "cache_key": { "type": "null" }
+      }
+    },
+    "enhanced_image": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "派生图描述。original_digest 指向其原图来源；content_digest 是增强后字节的摘要，两者含义不同。recipe、cache_key 均非空。",
+      "required": ["page", "variant", "original_digest", "mime_type", "width", "height", "byte_length", "content_digest", "recipe", "cache_key"],
+      "properties": {
+        "page": { "$ref": "#/$defs/page_ref" },
+        "variant": { "const": "enhanced" },
+        "original_digest": { "$ref": "#/$defs/sha256" },
+        "mime_type": { "type": "string", "minLength": 1 },
+        "width": { "type": "integer", "minimum": 1 },
+        "height": { "type": "integer", "minimum": 1 },
+        "byte_length": { "type": "integer", "minimum": 0 },
+        "content_digest": { "$ref": "#/$defs/sha256" },
+        "recipe": { "$ref": "#/$defs/recipe" },
+        "cache_key": { "$ref": "#/$defs/cache_key" }
+      }
+    },
+    "blob_transfer": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "二进制载荷的传输寻址。接收端在暴露图像前必须验证完整载荷的 SHA-256、字节长度、页身份与原图摘要。v0.0.3 仅定义描述，不实现绑定。",
+      "required": ["transfer_id", "total_bytes", "chunk_size", "content_digest", "binding"],
+      "properties": {
+        "transfer_id": { "$ref": "#/$defs/uuid" },
+        "total_bytes": { "type": "integer", "minimum": 0 },
+        "chunk_size": { "type": "integer", "minimum": 1 },
+        "content_digest": { "$ref": "#/$defs/sha256" },
+        "binding": { "type": "string", "minLength": 1, "examples": ["binary_stream", "http_range"] }
+      }
+    },
+    "enhancement_state": {
+      "type": "string",
+      "enum": ["queued", "processing", "completed", "unavailable"],
+      "description": "排队、处理、完成或不可用。前三种非终态之外的状态更新不能替换当前显示的图；unavailable 也必须保留原图。"
+    },
+    "message": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "device"],
+          "properties": {
+            "type": { "const": "hello" },
+            "device": { "$ref": "#/$defs/device" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "request_id", "page", "want_enhanced", "recipe", "max_width"],
+          "properties": {
+            "type": { "const": "request_page" },
+            "request_id": { "$ref": "#/$defs/uuid" },
+            "page": { "$ref": "#/$defs/page_ref" },
+            "want_enhanced": { "type": "boolean", "description": "false 只索取原图字节；true 表示按 recipe 请求派生图，但执行端仍须先提供可显示的原图。" },
+            "recipe": { "oneOf": [{ "$ref": "#/$defs/recipe" }, { "type": "null" }] },
+            "max_width": { "oneOf": [{ "type": "integer", "minimum": 1 }, { "type": "null" }] }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "request_id", "image", "transfer"],
+          "properties": {
+            "type": { "const": "original_available" },
+            "request_id": { "$ref": "#/$defs/uuid" },
+            "image": { "$ref": "#/$defs/original_image" },
+            "transfer": { "$ref": "#/$defs/blob_transfer" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "request_id", "page", "original_digest", "state", "cache_key", "detail"],
+          "properties": {
+            "type": { "const": "enhancement_update" },
+            "request_id": { "$ref": "#/$defs/uuid" },
+            "page": { "$ref": "#/$defs/page_ref" },
+            "original_digest": { "$ref": "#/$defs/sha256" },
+            "state": { "$ref": "#/$defs/enhancement_state" },
+            "cache_key": { "oneOf": [{ "$ref": "#/$defs/cache_key" }, { "type": "null" }] },
+            "detail": { "type": ["string", "null"] }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "request_id", "image", "transfer"],
+          "properties": {
+            "type": { "const": "enhanced_available" },
+            "request_id": { "$ref": "#/$defs/uuid" },
+            "image": { "$ref": "#/$defs/enhanced_image" },
+            "transfer": { "$ref": "#/$defs/blob_transfer" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "request_id", "page"],
+          "properties": {
+            "type": { "const": "cancel_request" },
+            "request_id": { "$ref": "#/$defs/uuid" },
+            "page": { "$ref": "#/$defs/page_ref" }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["type", "request_id", "code", "message"],
+          "properties": {
+            "type": { "const": "error" },
+            "request_id": { "oneOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }] },
+            "code": { "type": "string", "minLength": 1 },
+            "message": { "type": "string" }
+          }
+        }
+      ]
+    }
+  },
+  "x-yomik-invariants": [
+    "原图先行：只要源字节可用，显示路径先展示原图，不等待模型、GPU 或网络。增强只是同一逻辑页的派生变体。",
+    "调度顺序：当前可见页（Current）→ 紧邻的后续页由近到远（Upcoming）→ 后台尾巴（Background）。打开一本书不意味着自动增强整部书；取消或切换页面后旧结果不得覆盖当前显示。",
+    "替换守卫：只有 DerivedImage.page == 当前页、其 original_digest == 当前原图 content_digest、且 cache_key == 当前原图与该 recipe 计算的键时，才允许用增强结果替换。不匹配时保留原图。即使生成号更新，只要页、原图摘要和键三者一致，同一结果可幂等替换。",
+    "源文件内容变化产生新 original_digest，旧派生缓存不被当作新页结果；缓存失败、模型不可用或状态 unavailable 时继续显示原图。原图字节是源格式文件的页面提取结果，不因缓存清除而丢失。",
+    "模型身份包含 id、version、产物 SHA-256、engine、scale 与参数；模型必须在其声明的后端、设备和输入约束内运行。能力不足时报告 unavailable，而不是悄悄改变配方后冒充原结果。",
+    "规划归属：超分依赖执行设备的算力，不要求 Android 执行推理。Android 可作为原图持有端/显示端，Windows 可在读取 Android 提供原图的同时执行增强，再把增强图渐进送回显示端；两端也可本地独立工作。网络协议与执行引擎在本版本仅为契约与接口，未进行实际设备联调。"
+  ]
+}

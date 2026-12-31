@@ -62,21 +62,23 @@ import androidx.compose.ui.util.fastAny
 import androidx.compose.ui.util.fastMap
 import androidx.core.net.toUri
 import coil3.compose.AsyncImage
+import eu.kanade.presentation.chapters.ChapterOverviewHeader
+import eu.kanade.presentation.chapters.ChapterSwitchTarget
+import eu.kanade.presentation.components.BookFileMenuActions
 import eu.kanade.presentation.components.relativeDateText
-import eu.kanade.presentation.manga.components.ChapterHeader
 import eu.kanade.presentation.manga.components.MangaActionRow
 import eu.kanade.presentation.manga.components.MangaBottomActionMenu
 import eu.kanade.presentation.manga.components.MangaChapterListItem
 import eu.kanade.presentation.manga.components.MangaCoverBackdrop
 import eu.kanade.presentation.manga.components.MangaInfoBox
 import eu.kanade.presentation.manga.components.MangaToolbar
-import eu.kanade.presentation.manga.components.MissingChapterCountListItem
 import eu.kanade.presentation.util.formatChapterNumber
 import eu.kanade.tachiyomi.source.getNameForMangaInfo
 import eu.kanade.tachiyomi.ui.manga.ChapterList
 import eu.kanade.tachiyomi.ui.manga.MangaViewModel
 import tachiyomi.domain.chapter.model.Chapter
-import tachiyomi.domain.chapter.service.missingChaptersCount
+import tachiyomi.domain.chapter.service.ChapterStats
+import tachiyomi.domain.chapter.service.chapterStatsOf
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.source.model.StubSource
@@ -146,6 +148,13 @@ fun MangaScreen(
      * 默认空实现：不影响既有调用点；目前只有本地漫画详情页接线。
      */
     onChapterVisible: (Chapter) -> Unit = {},
+
+    /** 文件管理菜单动作（与小说详情页同一个 [BookFileMenuButton]）；null 时不显示按钮。 */
+    fileMenuActions: BookFileMenuActions? = null,
+    /** 同名快速切换：目标小说 id；null 表示不显示切换区域。 */
+    switchToNovelId: Long? = null,
+    /** 同名快速切换：打开目标小说详情（由宿主更新导航状态并替换当前页面）。 */
+    onSwitchToNovel: (Long) -> Unit = {},
 ) {
     if (!isTabletUi) {
         MangaScreenSmallImpl(
@@ -179,6 +188,9 @@ fun MangaScreen(
             onToggleChapterViewMode = onToggleChapterViewMode,
             onChapterCoverRequested = onChapterCoverRequested,
             onChapterVisible = onChapterVisible,
+            fileMenuActions = fileMenuActions,
+            switchToNovelId = switchToNovelId,
+            onSwitchToNovel = onSwitchToNovel,
         )
     } else {
         MangaScreenLargeImpl(
@@ -209,6 +221,9 @@ fun MangaScreen(
             onAllChapterSelected = onAllChapterSelected,
             onInvertSelection = onInvertSelection,
             onChapterVisible = onChapterVisible,
+            fileMenuActions = fileMenuActions,
+            switchToNovelId = switchToNovelId,
+            onSwitchToNovel = onSwitchToNovel,
         )
     }
 }
@@ -259,6 +274,9 @@ private fun MangaScreenSmallImpl(
     onChapterCoverRequested: ((Chapter) -> Unit)? = null,
     /** 章节行/卡片进入可见范围时回调一次（用于触发该章节的页数统计）。 */
     onChapterVisible: (Chapter) -> Unit = {},
+    fileMenuActions: BookFileMenuActions? = null,
+    switchToNovelId: Long? = null,
+    onSwitchToNovel: (Long) -> Unit = {},
 ) {
     val chapterListState = rememberLazyListState()
     val chapterGridState = rememberLazyGridState()
@@ -279,6 +297,18 @@ private fun MangaScreenSmallImpl(
             second = state.chapterListItems,
             third = state.isAnySelected,
         )
+    }
+    // 统一章节统计（与小说共用 ChapterStats / chapterStatsOf / ChapterOverviewHeader）。
+    // 漫画编号直接取 Chapter.chapterNumber（未知 = -1 由 missingChaptersCount 忽略）。
+    val chapterStats: ChapterStats = remember(chapters) {
+        chapterStatsOf(
+            numbers = chapters.map { it.chapter.chapterNumber },
+            readFlags = chapters.map { it.chapter.read },
+        )
+    }
+    val switchTarget = switchToNovelId?.let { ChapterSwitchTarget.NOVEL }
+    val onSwitchTarget: (() -> Unit)? = switchToNovelId?.let { id ->
+        { onSwitchToNovel(id) }
     }
 
     BackHandler(enabled = isAnySelected) {
@@ -373,27 +403,24 @@ private fun MangaScreenSmallImpl(
                                     onInvertSelection = onInvertSelection,
                                     chapterViewMode = chapterViewMode,
                                     onToggleChapterViewMode = onToggleChapterViewMode,
+                                    fileMenuActions = fileMenuActions,
                                     modifier = Modifier.onSizeChanged { toolbarHeightPx = it.height },
                                 )
-                                val missingChapterCount = remember(chapters) {
-                                    chapters.map { it.chapter.chapterNumber }.missingChaptersCount()
-                                }
-                                ChapterHeader(
+                                ChapterOverviewHeader(
+                                    stats = chapterStats,
+                                    descending = state.manga.sortDescending(),
+                                    hideMissingChapters = state.hideMissingChapters,
+                                    switchTarget = switchTarget,
+                                    onFlipSort = onFlipChapterSortDirection,
+                                    onSwitchTarget = onSwitchTarget,
                                     enabled = !isAnySelected,
-                                    chapterCount = chapters.size,
-                                    missingChapterCount = missingChapterCount,
-                                    onClick = if (state.manga.isLocal()) {
-                                        onFlipChapterSortDirection
-                                    } else {
-                                        onFilterClicked
-                                    },
                                 )
                             }
                         }
                     }
 
                     gridItems(
-                        items = listItem.filterIsInstance<ChapterList.Item>(),
+                        items = listItem,
                         key = { item -> "chapter-grid-${item.id}" },
                     ) { item ->
                         MangaChapterGridItem(
@@ -447,6 +474,7 @@ private fun MangaScreenSmallImpl(
                                         onInvertSelection = onInvertSelection,
                                         chapterViewMode = chapterViewMode,
                                         onToggleChapterViewMode = onToggleChapterViewMode,
+                                        fileMenuActions = fileMenuActions,
                                         modifier = Modifier.onSizeChanged { toolbarHeightPx = it.height },
                                     )
                                     MangaInfoBox(
@@ -486,15 +514,14 @@ private fun MangaScreenSmallImpl(
                             key = MangaScreenItem.CHAPTER_HEADER,
                             contentType = MangaScreenItem.CHAPTER_HEADER,
                         ) {
-                            val missingChapterCount = remember(chapters) {
-                                chapters.map { it.chapter.chapterNumber }.missingChaptersCount()
-                            }
-                            ChapterHeader(
+                            ChapterOverviewHeader(
+                                stats = chapterStats,
+                                descending = state.manga.sortDescending(),
+                                hideMissingChapters = state.hideMissingChapters,
+                                switchTarget = switchTarget,
+                                onFlipSort = onFlipChapterSortDirection,
+                                onSwitchTarget = onSwitchTarget,
                                 enabled = !isAnySelected,
-                                chapterCount = chapters.size,
-                                missingChapterCount = missingChapterCount,
-                                // 本地漫画：点击「共 X 章」直接切换排序方向；网络漫画仍打开章节设置对话框
-                                onClick = if (state.manga.isLocal()) onFlipChapterSortDirection else onFilterClicked,
                             )
                         }
 
@@ -538,6 +565,7 @@ private fun MangaScreenSmallToolbar(
     onInvertSelection: () -> Unit,
     chapterViewMode: ChapterViewMode,
     onToggleChapterViewMode: (() -> Unit)?,
+    fileMenuActions: BookFileMenuActions?,
     modifier: Modifier = Modifier,
 ) {
     val chapters = state.processedChapters
@@ -561,6 +589,8 @@ private fun MangaScreenSmallToolbar(
         // 视图模式切换仅本地漫画提供（网格封面来自本地章节首图）。
         chapterViewMode = if (state.manga.isLocal()) chapterViewMode else null,
         onToggleChapterViewMode = onToggleChapterViewMode.takeIf { state.manga.isLocal() },
+        // 文件管理菜单：仅本地漫画（与视图切换同一入口；网络漫画沿用原有筛选/刷新菜单）。
+        fileMenuActions = fileMenuActions.takeIf { state.manga.isLocal() },
         // 透明悬浮：背景恒 0（无实体色块）、标题恒隐藏——顶部只保留悬浮按钮。
         titleAlphaProvider = { 0f },
         backgroundAlphaProvider = { 0f },
@@ -608,6 +638,9 @@ fun MangaScreenLargeImpl(
     onInvertSelection: () -> Unit,
     /** 章节行进入可见范围时回调一次（用于触发该章节的页数统计）。 */
     onChapterVisible: (Chapter) -> Unit = {},
+    fileMenuActions: BookFileMenuActions? = null,
+    switchToNovelId: Long? = null,
+    onSwitchToNovel: (Long) -> Unit = {},
 ) {
     val layoutDirection = LocalLayoutDirection.current
     val density = LocalDensity.current
@@ -618,6 +651,16 @@ fun MangaScreenLargeImpl(
             second = state.chapterListItems,
             third = state.isAnySelected,
         )
+    }
+    val chapterStats: ChapterStats = remember(chapters) {
+        chapterStatsOf(
+            numbers = chapters.map { it.chapter.chapterNumber },
+            readFlags = chapters.map { it.chapter.read },
+        )
+    }
+    val switchTarget = switchToNovelId?.let { ChapterSwitchTarget.NOVEL }
+    val onSwitchTarget: (() -> Unit)? = switchToNovelId?.let { id ->
+        { onSwitchToNovel(id) }
     }
 
     val insetPadding = WindowInsets.systemBars.only(WindowInsetsSides.Horizontal).asPaddingValues()
@@ -652,6 +695,9 @@ fun MangaScreenLargeImpl(
                 actionModeCounter = selectedChapterCount,
                 onSelectAll = { onAllChapterSelected(true) },
                 onInvertSelection = { onInvertSelection() },
+                fileMenuActions = fileMenuActions.takeIf { state.manga.isLocal() },
+                chapterViewMode = null,
+                onToggleChapterViewMode = null,
                 titleAlphaProvider = { 1f },
                 backgroundAlphaProvider = { 1f },
             )
@@ -759,19 +805,14 @@ fun MangaScreenLargeImpl(
                                 key = MangaScreenItem.CHAPTER_HEADER,
                                 contentType = MangaScreenItem.CHAPTER_HEADER,
                             ) {
-                                val missingChapterCount = remember(chapters) {
-                                    chapters.map { it.chapter.chapterNumber }.missingChaptersCount()
-                                }
-                                ChapterHeader(
+                                ChapterOverviewHeader(
+                                    stats = chapterStats,
+                                    descending = state.manga.sortDescending(),
+                                    hideMissingChapters = state.hideMissingChapters,
+                                    switchTarget = switchTarget,
+                                    onFlipSort = onFlipChapterSortDirection,
+                                    onSwitchTarget = onSwitchTarget,
                                     enabled = !isAnySelected,
-                                    chapterCount = chapters.size,
-                                    missingChapterCount = missingChapterCount,
-                                    // 本地漫画：点击「共 X 章」直接切换排序方向；网络漫画仍打开章节设置对话框
-                                    onClick = if (state.manga.isLocal()) {
-                                        onFlipChapterSortDirection
-                                    } else {
-                                        onFilterButtonClicked
-                                    },
                                 )
                             }
 
@@ -827,7 +868,7 @@ private fun SharedMangaBottomActionMenu(
 
 private fun LazyListScope.sharedChapterItems(
     manga: Manga,
-    chapters: List<ChapterList>,
+    chapters: List<ChapterList.Item>,
     isAnyChapterSelected: Boolean,
     chapterSwipeStartAction: LibraryPreferences.ChapterSwipeAction,
     chapterSwipeEndAction: LibraryPreferences.ChapterSwipeAction,
@@ -841,84 +882,72 @@ private fun LazyListScope.sharedChapterItems(
 ) {
     items(
         items = chapters,
-        key = { item ->
-            when (item) {
-                is ChapterList.MissingCount -> "missing-count-${item.id}"
-                is ChapterList.Item -> "chapter-${item.id}"
-            }
-        },
+        key = { item -> "chapter-${item.id}" },
         contentType = { MangaScreenItem.CHAPTER },
     ) { item ->
         val haptic = LocalHapticFeedback.current
 
-        when (item) {
-            is ChapterList.MissingCount -> {
-                MissingChapterCountListItem(count = item.count)
-            }
-            is ChapterList.Item -> {
-                val isLocal = manga.isLocal()
-                // 可见性回调：本地漫画按需统计该章节页数（LaunchedEffect 保证每项只触发一次，
-                // 不会随重组重复调用；滚动出屏再回来时由 VM 去重，不重算）。
-                if (isLocal) {
-                    LaunchedEffect(item.chapter.id) { onChapterVisible(item.chapter) }
-                }
-                // 需求四/五：本地章节第二行固定为页数信息（"共 X 页" / "第 X 页 · 共 X 页"），
-                // 与网格模式共用 [localChapterProgressText] 同一格式化逻辑，数据/文案完全一致。
-                val localReadProgress = localChapterProgressText(
-                    isLocal = isLocal,
-                    chapter = item.chapter,
-                    totalPages = localChapterPageCounts[item.chapter.id],
-                )
-                MangaChapterListItem(
-                    // 需求五：本地章节标题 = 实际文件/文件夹名称（zip 保留扩展名，如 "01.zip"），
-                    // 不受显示模式（章节号）影响，也不人为生成「第一章/第三章」。
-                    title = if (!isLocal && manga.displayMode == Manga.CHAPTER_DISPLAY_NUMBER) {
-                        stringResource(
-                            MR.strings.display_mode_chapter,
-                            formatChapterNumber(item.chapter.chapterNumber),
-                        )
-                    } else {
-                        item.chapter.name
-                    },
-                    // 本地漫画不显示网络漫画的「更新时间」表头
-                    date = if (isLocal) null else relativeDateText(item.chapter.dateUpload),
-                    readProgress = if (isLocal) {
-                        localReadProgress
-                    } else {
-                        item.chapter.lastPageRead
-                            .takeIf { !item.chapter.read && it > 0L }
-                            ?.let {
-                                stringResource(
-                                    MR.strings.chapter_progress,
-                                    it + 1,
-                                )
-                            }
-                    },
-                    scanlator = if (isLocal) null else item.chapter.scanlator.takeIf { !it.isNullOrBlank() },
-                    read = item.chapter.read,
-                    bookmark = item.chapter.bookmark,
-                    selected = item.selected,
-                    chapterSwipeStartAction = chapterSwipeStartAction,
-                    chapterSwipeEndAction = chapterSwipeEndAction,
-                    onLongClick = {
-                        onChapterSelected(item, !item.selected, true)
-                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    },
-                    onClick = {
-                        onChapterItemClick(
-                            chapterItem = item,
-                            isAnyChapterSelected = isAnyChapterSelected,
-                            onToggleSelection = { onChapterSelected(item, !item.selected, false) },
-                            onChapterClicked = onChapterClicked,
-                        )
-                    },
-                    onChapterSwipe = {
-                        onChapterSwipe(item, it)
-                    },
-                    reserveSubtitleLine = isLocal,
-                )
-            }
+        val isLocal = manga.isLocal()
+        // 可见性回调：本地漫画按需统计该章节页数（LaunchedEffect 保证每项只触发一次，
+        // 不会随重组重复调用；滚动出屏再回来时由 VM 去重，不重算）。
+        if (isLocal) {
+            LaunchedEffect(item.chapter.id) { onChapterVisible(item.chapter) }
         }
+        // 需求四/五：本地章节第二行固定为页数信息（"共 X 页" / "第 X 页 · 共 X 页"），
+        // 与网格模式共用 [localChapterProgressText] 同一格式化逻辑，数据/文案完全一致。
+        val localReadProgress = localChapterProgressText(
+            isLocal = isLocal,
+            chapter = item.chapter,
+            totalPages = localChapterPageCounts[item.chapter.id],
+        )
+        MangaChapterListItem(
+            // 需求五：本地章节标题 = 实际文件/文件夹名称（zip 保留扩展名，如 "01.zip"），
+            // 不受显示模式（章节号）影响，也不人为生成「第一章/第三章」。
+            title = if (!isLocal && manga.displayMode == Manga.CHAPTER_DISPLAY_NUMBER) {
+                stringResource(
+                    MR.strings.display_mode_chapter,
+                    formatChapterNumber(item.chapter.chapterNumber),
+                )
+            } else {
+                item.chapter.name
+            },
+            // 本地漫画不显示网络漫画的「更新时间」表头
+            date = if (isLocal) null else relativeDateText(item.chapter.dateUpload),
+            readProgress = if (isLocal) {
+                localReadProgress
+            } else {
+                item.chapter.lastPageRead
+                    .takeIf { !item.chapter.read && it > 0L }
+                    ?.let {
+                        stringResource(
+                            MR.strings.chapter_progress,
+                            it + 1,
+                        )
+                    }
+            },
+            scanlator = if (isLocal) null else item.chapter.scanlator.takeIf { !it.isNullOrBlank() },
+            read = item.chapter.read,
+            bookmark = item.chapter.bookmark,
+            selected = item.selected,
+            chapterSwipeStartAction = chapterSwipeStartAction,
+            chapterSwipeEndAction = chapterSwipeEndAction,
+            onLongClick = {
+                onChapterSelected(item, !item.selected, true)
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            },
+            onClick = {
+                onChapterItemClick(
+                    chapterItem = item,
+                    isAnyChapterSelected = isAnyChapterSelected,
+                    onToggleSelection = { onChapterSelected(item, !item.selected, false) },
+                    onChapterClicked = onChapterClicked,
+                )
+            },
+            onChapterSwipe = {
+                onChapterSwipe(item, it)
+            },
+            reserveSubtitleLine = isLocal,
+        )
     }
 }
 

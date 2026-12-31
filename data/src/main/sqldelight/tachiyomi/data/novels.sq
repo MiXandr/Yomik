@@ -134,6 +134,13 @@ UPDATE novels SET
     reading_status = :readingStatus
 WHERE _id = :novelId;
 
+-- 章节读完时先把整体进度推进到“已读章节数 / 章节总数”。
+-- 只增不减由 WHERE 保证：失败或并发的旧位置保存都不能把进度写回去。
+advanceReadingProgress:
+UPDATE novels SET
+    reading_progress = max(reading_progress, :readingProgress)
+WHERE _id = :novelId;
+
 updateFavorite:
 UPDATE novels SET
     favorite = :favorite

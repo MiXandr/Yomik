@@ -27,7 +27,10 @@ import cafe.adriel.voyager.navigator.currentOrThrow
 import eu.kanade.core.util.ifSourcesLoaded
 import eu.kanade.domain.manga.model.hasCustomCover
 import eu.kanade.presentation.category.components.ChangeCategoryDialog
+import eu.kanade.presentation.components.BookFileMenuActions
 import eu.kanade.presentation.components.NavigatorAdaptiveSheet
+import eu.kanade.presentation.components.ResetBookProgressDialog
+import eu.kanade.presentation.library.DeleteLibraryMangaDialog
 import eu.kanade.presentation.manga.ChapterSettingsDialog
 import eu.kanade.presentation.manga.ChapterViewMode
 import eu.kanade.presentation.manga.DuplicateMangaDialog
@@ -39,13 +42,16 @@ import eu.kanade.presentation.manga.components.SetIntervalDialog
 import eu.kanade.presentation.util.Screen
 import eu.kanade.presentation.util.isTabletUi
 import eu.kanade.tachiyomi.data.comic.LocalComicOpenGuard
+import eu.kanade.tachiyomi.data.library.handleShelfActionResult
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.ui.category.CategoryScreen
 import eu.kanade.tachiyomi.ui.home.HomeScreen
+import eu.kanade.tachiyomi.ui.novels.NovelDetailScreen
 import eu.kanade.tachiyomi.ui.reader.ReaderActivity
 import eu.kanade.tachiyomi.ui.search.GlobalSearchScreen
 import eu.kanade.tachiyomi.ui.setting.SettingsScreen
 import eu.kanade.tachiyomi.util.system.copyToClipboard
+import eu.kanade.tachiyomi.util.system.openBookLocationWithFeedback
 import eu.kanade.tachiyomi.util.system.toShareIntent
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.launch
@@ -55,6 +61,7 @@ import tachiyomi.core.common.util.lang.withIOContext
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.manga.model.Manga
+import tachiyomi.domain.storage.service.LocalLibraryRoot
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.screens.LoadingScreen
 import tachiyomi.source.local.isLocal
@@ -126,6 +133,34 @@ class MangaScreen(
         // 不触碰章节数据/排序/进度。
         var chapterViewMode by rememberSaveable { mutableStateOf(ChapterViewMode.LIST) }
 
+        var showDeleteDialog by remember { mutableStateOf(false) }
+        var showResetProgressDialog by remember { mutableStateOf(false) }
+
+        // 文件管理菜单：仅本地漫画（网络漫画没有本地文件，沿用原有筛选/刷新菜单）。
+        // 动作全部通过当前 ViewModel / 当前 manga 取得 id 与路径，不会误操作其它漫画。
+        val fileMenuActions: BookFileMenuActions? = remember(isLocal) {
+            if (!isLocal) {
+                null
+            } else {
+                BookFileMenuActions(
+                    onRescan = viewModel::rescanCurrent,
+                    onOpenLocation = {
+                        viewModel.manga?.let { manga ->
+                            openBookLocationWithFeedback(
+                                context = context,
+                                snackbarHostState = viewModel.snackbarHostState,
+                                scope = scope,
+                                libraryDir = LocalLibraryRoot.COMIC_DIR,
+                                relativePath = manga.url,
+                            )
+                        }
+                    },
+                    onResetProgress = { showResetProgressDialog = true },
+                    onRemoveOrDelete = { showDeleteDialog = true },
+                )
+            }
+        }
+
         MangaScreen(
             state = successState,
             snackbarHostState = viewModel.snackbarHostState,
@@ -172,7 +207,40 @@ class MangaScreen(
             onChapterCoverRequested = viewModel::requestChapterCover,
             // 章节行/卡片进入可见范围时按需统计页数（首屏只算可见 + 小预取窗口）。
             onChapterVisible = viewModel::requestChapterPageCount,
+            fileMenuActions = fileMenuActions,
+            switchToNovelId = successState.switchToNovelId,
+            onSwitchToNovel = { novelId ->
+                // 与导航栏状态同步：先把 Home 的当前槽位切到小说（Home 重新组合时消费该事件，
+                // 返回书架即落在小说 Tab），再用小说详情替换当前漫画详情（不保留旧页在返回栈）。
+                HomeScreen.openTabNow(HomeScreen.Tab.NovelShelf)
+                navigator.replace(NovelDetailScreen(novelId))
+            },
         )
+
+        // 删除进度记录 / 移出书架或删除文件：与小说详情页共用同一组确认框与业务入口。
+        if (showResetProgressDialog) {
+            ResetBookProgressDialog(
+                onDismissRequest = { showResetProgressDialog = false },
+                onConfirm = { viewModel.resetProgress() },
+            )
+        }
+        if (showDeleteDialog) {
+            DeleteLibraryMangaDialog(
+                onDismissRequest = { showDeleteDialog = false },
+                fileName = successState.manga.title,
+                fileScope = "${LocalLibraryRoot.COMIC_DIR}/${successState.manga.url}",
+                onRemoveFromShelf = {
+                    showDeleteDialog = false
+                    viewModel.removeFromShelf { navigator.pop() }
+                },
+                onDeleteFiles = {
+                    showDeleteDialog = false
+                    viewModel.deleteFiles { result ->
+                        handleShelfActionResult(context, result) { navigator.pop() }
+                    }
+                },
+            )
+        }
 
         var showScanlatorsDialog by remember { mutableStateOf(false) }
 

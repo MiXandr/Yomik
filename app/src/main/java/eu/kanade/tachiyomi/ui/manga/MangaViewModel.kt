@@ -14,7 +14,6 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import eu.kanade.core.preference.asState
 import eu.kanade.core.util.addOrRemove
-import eu.kanade.core.util.insertSeparators
 import eu.kanade.domain.chapter.interactor.GetAvailableScanlators
 import eu.kanade.domain.chapter.interactor.SetReadStatus
 import eu.kanade.domain.chapter.model.toSChapter
@@ -23,6 +22,10 @@ import eu.kanade.domain.manga.interactor.SetExcludedScanlators
 import eu.kanade.domain.manga.interactor.UpdateManga
 import eu.kanade.domain.manga.model.chaptersFiltered
 import eu.kanade.presentation.util.formattedMessage
+import eu.kanade.tachiyomi.data.comic.ComicLibraryScanner
+import eu.kanade.tachiyomi.data.library.BookshelfTarget
+import eu.kanade.tachiyomi.data.library.ShelfActionResult
+import eu.kanade.tachiyomi.data.library.UnifiedBookActionHandler
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.ui.reader.setting.ReaderPreferences
 import eu.kanade.tachiyomi.util.chapter.getNextUnreadItem
@@ -34,6 +37,7 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -57,7 +61,7 @@ import tachiyomi.domain.chapter.interactor.UpdateChapter
 import tachiyomi.domain.chapter.model.Chapter
 import tachiyomi.domain.chapter.model.ChapterUpdate
 import tachiyomi.domain.chapter.model.NoChaptersException
-import tachiyomi.domain.chapter.service.calculateChapterGap
+import tachiyomi.domain.library.model.SameNameBookMatcher
 import tachiyomi.domain.chapter.service.getChapterSort
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.manga.interactor.GetDuplicateLibraryManga
@@ -67,6 +71,8 @@ import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.MangaWithChapterCount
 import tachiyomi.domain.manga.model.applyFilter
 import tachiyomi.domain.manga.repository.MangaRepository
+import tachiyomi.domain.novel.model.Novel
+import tachiyomi.domain.novel.repository.NovelRepository
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.i18n.MR
 import tachiyomi.source.local.LocalSource
@@ -95,6 +101,9 @@ class MangaViewModel(
     private val setMangaCategories: SetMangaCategories = Injekt.get(),
     private val mangaRepository: MangaRepository = Injekt.get(),
     private val updateMangaFromRemote: UpdateMangaFromRemote = Injekt.get(),
+    private val comicScanner: ComicLibraryScanner = Injekt.get(),
+    private val bookActions: UnifiedBookActionHandler = Injekt.get(),
+    private val novelRepository: NovelRepository = Injekt.get(),
     val snackbarHostState: SnackbarHostState = SnackbarHostState(),
 ) : StateViewModel<MangaViewModel.State>(State.Loading) {
 
@@ -307,6 +316,29 @@ class MangaViewModel(
                 }
         }
 
+        // 统一的章节统计区域：缺章提示开关是全局偏好，变化后立即刷新当前详情页。
+        viewModelScope.launchIO {
+            libraryPreferences.hideMissingChapters.changes().collect { hidden ->
+                updateSuccessState { it.copy(hideMissingChapters = hidden) }
+            }
+        }
+
+        // 同名小说/漫画快速切换：只在当前漫画是书架上（favorite）、非隐藏、本地源，
+        // 且全局开关开启时，才解析同名小说 id；其它情况一律 null（不显示切换按钮）。
+        viewModelScope.launchIO {
+            combine(
+                getMangaAndChapters.subscribe(mangaId, applyScanlatorFilter = true),
+                novelRepository.getShelfNovelsAsFlow(),
+                libraryPreferences.sameNameBookSwitch.changes(),
+            ) { mangaAndChapters, shelfNovels, enabled ->
+                resolveSwitchToNovelId(mangaAndChapters.first, shelfNovels, enabled)
+            }
+                .distinctUntilChanged()
+                .collect { id ->
+                    updateSuccessState { it.copy(switchToNovelId = id) }
+                }
+        }
+
         viewModelScope.launchIO {
             val manga = getMangaAndChapters.awaitManga(mangaId)
             val chapters = getMangaAndChapters.awaitChapters(mangaId, applyScanlatorFilter = true)
@@ -341,6 +373,11 @@ class MangaViewModel(
                     isRefreshingData = needRefreshInfo || needRefreshChapter,
                     dialog = null,
                     hideMissingChapters = libraryPreferences.hideMissingChapters.get(),
+                    switchToNovelId = resolveSwitchToNovelId(
+                        manga = manga,
+                        shelfNovels = novelRepository.getShelfNovelsAsFlow().first(),
+                        enabled = libraryPreferences.sameNameBookSwitch.get(),
+                    ),
                 )
             }
 
@@ -727,6 +764,103 @@ class MangaViewModel(
         }
     }
 
+    /**
+     * 解析当前漫画在书架上的同名小说（快速切换目标）。规则见 [SameNameBookMatcher]：
+     * 规范化文件名后完全相等才算关联，宁可不显示按钮也绝不错误匹配不同作品。
+     */
+    private fun resolveSwitchToNovelId(manga: Manga, shelfNovels: List<Novel>, enabled: Boolean): Long? {
+        if (!enabled || !manga.isLocal() || !manga.favorite || manga.hidden) return null
+        return SameNameBookMatcher.findMatch(
+            sourcePath = manga.url,
+            candidates = shelfNovels.filter { it.onShelf && !it.hidden },
+            pathOf = { it.relativePath },
+        )?.id
+    }
+
+    // ---- 文件管理菜单（与小说详情页同一个 BookFileMenuButton / 同一套 UnifiedBookActionHandler）----
+
+    /**
+     * 重新扫描当前漫画：
+     *  - 本地漫画：走 [ComicLibraryScanner.scan]（与小说详情页的「重新扫描」同一条全库增量扫描，
+     *    能处理改名/移动/新增章节；仅同步章节不足以修正文件被改名后的记录）；
+     *  - 网络漫画：沿用既有 [fetchAllFromSource] 刷新。
+     */
+    fun rescanCurrent() {
+        val manga = successState?.manga ?: return
+        if (!manga.isLocal()) {
+            fetchAllFromSource()
+            return
+        }
+        viewModelScope.launch {
+            updateSuccessState { it.copy(isRefreshingData = true) }
+            try {
+                comicScanner.scan(silent = true)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logcat(LogPriority.ERROR, e)
+                snackbarHostState.showSnackbar(with(context) { e.formattedMessage })
+            } finally {
+                updateSuccessState { it.copy(isRefreshingData = false) }
+            }
+        }
+    }
+
+    /**
+     * 「删除进度记录」：只清空当前漫画所有章节的已读状态 / 上次阅读页（[SetReadStatus]），
+     * 不删章节、不删文件、不清收藏。与小说 `resetReadingProgress` 的语义对齐。
+     */
+    fun resetProgress() {
+        val manga = successState?.manga ?: return
+        viewModelScope.launchNonCancellable {
+            when (val result = setReadStatus.await(manga.id, false)) {
+                is SetReadStatus.Result.InternalError -> {
+                    logcat(LogPriority.ERROR, result.error)
+                    snackbarHostState.showSnackbar(context.stringResource(MR.strings.novel_reset_progress_failed))
+                }
+                else -> Unit
+            }
+        }
+    }
+
+    /** 「移出书架」：与小说端 / 书库页走同一个 [UnifiedBookActionHandler.removeFromShelf]。 */
+    fun removeFromShelf(onRemoved: () -> Unit) {
+        val manga = successState?.manga ?: return
+        viewModelScope.launchNonCancellable {
+            val result = bookActions.removeFromShelf(
+                listOf(
+                    BookshelfTarget.Comic(
+                        id = manga.id,
+                        relativePath = manga.url,
+                        isLocal = manga.isLocal(),
+                    ),
+                ),
+            )
+            if (!result.busy && result.succeeded > 0) {
+                onRemoved()
+            } else if (result.hasFailure) {
+                snackbarHostState.showSnackbar(context.stringResource(MR.strings.delete_files_failed))
+            }
+        }
+    }
+
+    /** 「删除本地文件」：与小说端走同一个 [UnifiedBookActionHandler.deleteFiles]。 */
+    fun deleteFiles(onResult: (ShelfActionResult) -> Unit) {
+        val manga = successState?.manga ?: return
+        viewModelScope.launchNonCancellable {
+            val result = bookActions.deleteFiles(
+                listOf(
+                    BookshelfTarget.Comic(
+                        id = manga.id,
+                        relativePath = manga.url,
+                        isLocal = manga.isLocal(),
+                    ),
+                ),
+            )
+            onResult(result)
+        }
+    }
+
     fun setCurrentSettingsAsDefault(applyToExisting: Boolean) {
         val manga = successState?.manga ?: return
         viewModelScope.launchNonCancellable {
@@ -882,6 +1016,11 @@ class MangaViewModel(
             val localChapterPageCounts: Map<Long, Int> = emptyMap(),
             /** 本地漫画章节 → 章节封面缓存 URI（网格模式按需提取一次）。仅本地漫画填充；远程恒为空。 */
             val localChapterCoverUris: Map<Long, String> = emptyMap(),
+            /**
+             * 同名小说的 id（章节标题区域类型切换按钮的目标）；为空表示不存在可切换的
+             * 同名小说、全局开关关闭、或当前漫画不在书架/隐藏空间/非本地源 —— 不显示按钮。
+             */
+            val switchToNovelId: Long? = null,
         ) : State {
             val processedChapters by lazy {
                 chapters.applyFilters(manga).toList()
@@ -891,36 +1030,12 @@ class MangaViewModel(
                 chapters.fastAny { it.selected }
             }
 
-            val chapterListItems by lazy {
-                if (hideMissingChapters) {
-                    return@lazy processedChapters
-                }
-
-                processedChapters.insertSeparators { before, after ->
-                    val (lowerChapter, higherChapter) = if (manga.sortDescending()) {
-                        after to before
-                    } else {
-                        before to after
-                    }
-                    if (higherChapter == null) return@insertSeparators null
-
-                    if (lowerChapter == null) {
-                        floor(higherChapter.chapter.chapterNumber)
-                            .toInt()
-                            .minus(1)
-                            .coerceAtLeast(0)
-                    } else {
-                        calculateChapterGap(higherChapter.chapter, lowerChapter.chapter)
-                    }
-                        .takeIf { it > 0 }
-                        ?.let { missingCount ->
-                            ChapterList.MissingCount(
-                                id = "${lowerChapter?.id}-${higherChapter.id}",
-                                count = missingCount,
-                            )
-                        }
-                }
-            }
+            /**
+             * 章节列表项：统一章节管理后缺章提示已并入标题统计区域（[ChapterOverviewHeader]），
+             * 不再在章节之间插入「缺少 X 章」分隔行，因此列表就是处理后的章节本身。
+             */
+            val chapterListItems: List<ChapterList.Item>
+                get() = processedChapters
 
             val scanlatorFilterActive: Boolean
                 get() = excludedScanlators.intersect(availableScanlators).isNotEmpty()
@@ -946,12 +1061,6 @@ class MangaViewModel(
 
 @Immutable
 sealed class ChapterList {
-    @Immutable
-    data class MissingCount(
-        val id: String,
-        val count: Int,
-    ) : ChapterList()
-
     @Immutable
     data class Item(
         val chapter: Chapter,

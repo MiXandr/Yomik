@@ -683,6 +683,17 @@ class NovelReaderViewModel(
      */
     private val creditedChapters = mutableSetOf<Int>()
 
+    /**
+     * 已读章节下标（`novel_chapters.read` 的内存投影）。
+     *
+     * [ReaderChapter.read] 是 [loadChapters] 的快照；本会话新读完一章时同步更新这里，
+     * 整体进度即可按最新已读记录增长。它和当前打开章节 [_currentIndex] 完全独立。
+     */
+    private val readChapterIndices = mutableSetOf<Int>()
+
+    /** 按阅读顺序第一个还没有读完的章节；全部读完时为 null。 */
+    private var firstUnreadChapterIndex: Int? = null
+
     private val _loading = MutableStateFlow(true)
     val loading: StateFlow<Boolean> = _loading.asStateFlow()
 
@@ -807,26 +818,47 @@ class NovelReaderViewModel(
     val pendingFraction: StateFlow<Float> = _pendingFraction.asStateFlow()
 
     /**
-     * 整本小说的阅读进度（0..1）—— 底部百分比、搜索结果显示、百分比跳转共用的唯一数据源。
+     * 整本小说的**整体阅读进度**（0..1）—— 底部百分比与落库的 `reading_progress` 的唯一口径。
      *
-     * 计算规则见 [NovelProgress]：`(chapterIndex + withinChapterFraction) / chapterCount`。
-     * 与落库的 `novels.reading_progress` 完全同一口径，因此：
-     *  - 章节切换时不会「重置成当前章节的局部进度」（chapterIndex 变化参与计算）；
-     *  - 搜索结果里的百分比与底部显示天然一致（同一函数）；
-     *  - 手动输入百分比跳转后，位置落点与显示的百分比互为逆运算。
+     * 由 [NovelProgress.nextOverall] 按已读章节记录计算，并保留历史最高值；当前打开章节
+     * 只用于判断是否处于尚未读完的阅读前沿。回看已读章节不会降低它。
      */
     private val _overallProgress = MutableStateFlow(0.0)
     val overallProgress: StateFlow<Double> = _overallProgress.asStateFlow()
 
-    /** 重新按「当前章节 + 章内位置」计算整本进度（章节列表/当前章节/章内位置任一变化时调用）。 */
+    /** 按已读章节记录重算整体进度（已读集合/阅读前沿/章内位置变化时调用）。 */
     private fun refreshOverallProgress() {
-        val count = _chapters.value.size
-        if (count <= 0) {
+        val chapters = _chapters.value
+        if (chapters.isEmpty()) {
             _overallProgress.value = 0.0
             return
         }
-        val index = _currentIndex.value.coerceIn(0, count - 1)
-        _overallProgress.value = NovelProgress.overall(index, _pendingFraction.value, count)
+        val index = _currentIndex.value.coerceIn(chapters.indices)
+        _overallProgress.value = NovelProgress.nextOverall(
+            storedProgress = _overallProgress.value,
+            readChapterCount = readChapterIndices.size,
+            chapterCount = chapters.size,
+            firstUnreadChapterIndex = firstUnreadChapterIndex,
+            currentChapterIndex = index,
+            currentFraction = _pendingFraction.value,
+            currentChapterRead = index in readChapterIndices,
+        )
+    }
+
+    /** 用一次章节加载的结果重建已读集合与阅读前沿。 */
+    private fun setReadChapters(chapters: List<ReaderChapter>) {
+        readChapterIndices.clear()
+        chapters.forEachIndexed { index, chapter ->
+            if (chapter.read) readChapterIndices += index
+        }
+        firstUnreadChapterIndex = chapters.indices.firstOrNull { it !in readChapterIndices }
+    }
+
+    /** 本会话确认读完一章后，立即把该章纳入已读集合并刷新整体进度。 */
+    private fun rememberChapterRead(index: Int) {
+        readChapterIndices += index
+        firstUnreadChapterIndex = _chapters.value.indices.firstOrNull { it !in readChapterIndices }
+        refreshOverallProgress()
     }
 
     // --- Page-based (StaticLayout) reading state ------------------------------------------------
@@ -893,12 +925,9 @@ class NovelReaderViewModel(
     /** The paged view reads (and clears) this when applying an exact search-hit landing. */
     fun takePendingInitialLanding(): ReaderLanding? = pendingInitialLanding.also { pendingInitialLanding = null }
 
-    init {
-        // Phrase-dictionary loading is one-time JVM work; keep it off the frame that enables
-        // pinyin/opens the reader. It does not touch files or preferences.
-        viewModelScope.launch(Dispatchers.Default) { NovelPinyin.warmUp() }
-        viewModelScope.launch { initialize() }
-    }
+    // 注意：启动 initialize() 的 init 块必须放在**全部实例字段之后**（见类末尾靠近 onCleared
+    // 的那一个）。放在这里会在 encodingOverrides/largeCache/_encodingOverride/epubParser 等
+    // 字段尚未赋值时就启动加载，产生 "overrideOf on a null object reference" 的快速打开竞态。
 
     private suspend fun initialize() {
         _error.value = null
@@ -925,6 +954,12 @@ class NovelReaderViewModel(
                 "NovelReader: open id=$novelId type=${n.type} format=${n.format} path=${n.relativePath}"
             }
             _novel.value = n
+            // 旧数据可能只有整本进度；把它作为历史最高值带入，绝不在打开时清零或回退。
+            _overallProgress.value = if (n.readingProgress.isFinite()) {
+                n.readingProgress.coerceIn(0.0, 1.0)
+            } else {
+                0.0
+            }
             repository.markOpened(n.id)
             lastActiveAt = System.currentTimeMillis()
 
@@ -935,6 +970,7 @@ class NovelReaderViewModel(
             val list = loadChapters(n)
             logcat(LogPriority.INFO) { "NovelReader: loaded ${list.size} chapters id=$novelId" }
             _chapters.value = list
+            setReadChapters(list)
             buildTocTree(list)
             refreshOverallProgress()
             if (list.isEmpty()) {
@@ -1004,6 +1040,9 @@ class NovelReaderViewModel(
         // A retry re-runs loadChapters, so the persisted read flags are re-read; the session
         // credit set must not leak across that reload.
         creditedChapters.clear()
+        readChapterIndices.clear()
+        firstUnreadChapterIndex = null
+        _overallProgress.value = 0.0
         epubTocTree = null
         _tocTree.value = emptyList()
         _tocExpanded.value = emptySet()
@@ -1271,11 +1310,16 @@ class NovelReaderViewModel(
         val novelId = _novel.value?.id ?: return
         val chapter = chapters[index]
         val position = (chapterFractions[index] ?: 1f).toDouble().coerceIn(0.0, 1.0)
-        if (!shouldCreditChapterCompletion(chapter.read, index, creditedChapters)) return
+        if (!shouldCreditChapterCompletion(chapter.read || index in readChapterIndices, index, creditedChapters)) {
+            return
+        }
         readingTimeTracker.onChapterCompleted()
         // Credit immediately (not on write success): the completion really happened, and a
         // transient DB failure must not make a later crossing credit the same chapter twice.
         creditedChapters += index
+        // 已读记录与当前章节下标是两套状态：先更新已读集合，让整体进度在这一刻就只增不减；
+        // 落库仍由下面的 updateChapterReadState 完成，失败时历史高水位仍能保护已保存的进度。
+        rememberChapterRead(index)
         viewModelScope.launch {
             repository.updateChapterReadState(
                 novelId = novelId,
@@ -1503,32 +1547,8 @@ class NovelReaderViewModel(
         val chapter = chapters[index]
         val withinFraction = _pendingFraction.value.toDouble().coerceIn(0.0, 1.0)
 
-        val (fileFraction, overall) = if (n.type == NovelType.SINGLE_FILE && chapter.endOffset > 0) {
-            // position 仍是「文件内的字节/字符比例」：这是单文件 TXT 章节定位所需的文件级
-            // 锚点（resolveResume 用它反算回章节），与「整本阅读进度」是两件不同的事。
-            val fileFrac = if (n.type == NovelType.SINGLE_FILE && chapter.endOffset > 0) {
-                val large = cachedLargeIndex
-                if (large != null) {
-                    val total = large.totalBytes.toDouble()
-                    val offset = chapter.startOffset + withinFraction * (chapter.endOffset - chapter.startOffset)
-                    if (total > 0) offset / total else 0.0
-                } else {
-                    val parsed = cachedParsed ?: return null
-                    val total = parsed.text.length.toDouble()
-                    val offset = chapter.startOffset + withinFraction * (chapter.endOffset - chapter.startOffset)
-                    if (total > 0) offset / total else 0.0
-                }
-            } else {
-                withinFraction
-            }
-            // 整本进度统一走 [NovelProgress]（与底部百分比、搜索结果显示同一函数），
-            // 不再各自维护一套 (index + fraction) / count 的算术。
-            val overall = NovelProgress.overall(index, withinFraction.toFloat(), chapters.size)
-            fileFrac to overall
-        } else {
-            val overall = NovelProgress.overall(index, withinFraction.toFloat(), chapters.size)
-            withinFraction to overall
-        }
+        // 整体进度来自已读记录；当前章节/章内位置只决定是否在阅读前沿继续累加。
+        refreshOverallProgress()
 
         // 这里只能**推导**状态（阅读器不知道这本书以前是否已经读完），所以它是给
         // `NovelRepository.updateReaderPosition` 的**请求值**，不是最终值：
@@ -1545,13 +1565,15 @@ class NovelReaderViewModel(
             novelId = n.id,
             // R-01：单文件 TXT 的每个虚拟章节共享同一个 filePath，光写路径无法定位当前章节
             // （详情页只能匹配到第一章，读到 3.4% 仍显示"前言"）。
-            // 这里写入**带章节起始偏移的定位符**（见 [NovelChapterLocator]）：
-            //  - 单文件 TXT → `书名.txt#@<章节起始字节>`；
+            // 这里写入**能独立定位当前章节的定位符**（见 [NovelChapterLocator]）：
+            //  - 单文件 TXT → `书名.txt#i/<章节序号>`（旧 `#@<字节偏移>` 仍可读取）；
             //  - EPUB       → `书名.epub#e/<href>`；
             //  - 目录型小说 → 相对路径（唯一，与既有数据格式一致）。
-            chapterPath = saveLocator(n, chapter),
-            position = fileFraction,
-            progress = overall,
+            chapterPath = saveLocator(n, chapter, index),
+            // 当前版本对 TXT 使用 `#i/<章节序号>`，所以这里对**所有格式**都保存章内比例；
+            // 章节由定位符直接确定，不再需要从“整文件比例”反算章节。
+            position = withinFraction,
+            chapterIndex = index,
             status = status,
         )
     }
@@ -1559,16 +1581,15 @@ class NovelReaderViewModel(
     /**
      * 当前章节的持久化定位符（R-01）。
      *
-     * 只有单文件 TXT 需要特殊处理（其余情况路径本身唯一），且**只有拿到有效偏移时**
-     * 才写带标记的值 —— 拿不到偏移就退回路径，宁可让详情页退回旧行为，
-     * 也不要写一个错误的偏移把用户带到别的章节。
+     * 只有单文件 TXT 需要特殊处理（其余情况路径本身唯一）。整体进度不再表示章节位置后，
+     * 当前位置必须独立记录章节序号，详情页才能正确显示“当前章节”。
      */
-    private fun saveLocator(novel: Novel, chapter: ReaderChapter): String {
+    private fun saveLocator(novel: Novel, chapter: ReaderChapter, chapterIndex: Int): String {
         if (novel.format == NovelFormat.EPUB && chapter.internalHref != null) {
             return NovelChapterLocator.forEpubHref(novel.relativePath, chapter.internalHref)
         }
         if (novel.type == NovelType.SINGLE_FILE && chapter.startOffset >= 0) {
-            return NovelChapterLocator.forTxtOffset(novel.relativePath, chapter.startOffset.toLong())
+            return NovelChapterLocator.forTxtIndex(novel.relativePath, chapterIndex)
         }
         return chapter.internalHref ?: chapter.filePath
     }
@@ -1578,7 +1599,7 @@ class NovelReaderViewModel(
             novelId = save.novelId,
             chapterPath = save.chapterPath,
             position = save.position,
-            progress = save.progress,
+            chapterIndex = save.chapterIndex,
             status = save.status,
         )
     }
@@ -1587,7 +1608,7 @@ class NovelReaderViewModel(
         val novelId: Long,
         val chapterPath: String,
         val position: Double,
-        val progress: Double,
+        val chapterIndex: Int,
         val status: ReadingStatus,
     )
 
@@ -1653,6 +1674,9 @@ class NovelReaderViewModel(
         // 旧实现在这里**不清空**，切书后若新书走了不写 _effectiveEncoding 的分支
         // （EPUB / 目录型 / 提前 return），面板会显示上一本书的编码 —— 属于"显示错误信息"。
         _effectiveEncoding.value = null
+        // 所有格式都必须把数据库里的 per-chapter read/position 读回来：
+        // 它们才是整体进度与目录已读状态的事实来源，不能只对目录型小说生效。
+        val persistedChapters = repository.getChaptersAsFlow(novel.id).first()
         when {
             novel.format == NovelFormat.EPUB -> {
                 val file = resolveFile(novel.relativePath) ?: return@withContext emptyList()
@@ -1662,6 +1686,9 @@ class NovelReaderViewModel(
                 _effectiveEncoding.value = TextEncodingDetector.UTF8.name()
                 val all = parsed.chapters
                 epubTocTree = parsed.tocTree
+                val persistedByHref = persistedChapters.associateBy {
+                    it.relativePath.substringBefore('#')
+                }
                 val kept = mutableListOf<ReaderChapter>()
                 val leading = mutableListOf<ChapterItem>()
                 var dropped = 0
@@ -1679,7 +1706,16 @@ class NovelReaderViewModel(
                         dropped++
                         blocks.forEach { block -> leading += block.toChapterItem() }
                     } else {
-                        kept += ReaderChapter(ch.title, novel.relativePath, -1, -1, internalHref = ch.href)
+                        val saved = persistedByHref[ch.href.substringBefore('#')]
+                        kept += ReaderChapter(
+                            title = ch.title,
+                            filePath = novel.relativePath,
+                            startOffset = -1,
+                            endOffset = -1,
+                            internalHref = ch.href,
+                            read = saved?.read ?: false,
+                            position = saved?.position ?: 0.0,
+                        )
                     }
                 }
                 leadingCoverItems = leading
@@ -1687,12 +1723,24 @@ class NovelReaderViewModel(
             }
             novel.type == NovelType.SINGLE_FILE -> {
                 val file = resolveFile(novel.relativePath) ?: return@withContext emptyList()
+                // 单文件 TXT 的虚拟章节共享 relativePath，用 sort_index 与阅读器下标一一对应。
+                val persistedByIndex = persistedChapters.associateBy { it.sortIndex.toInt() }
                 if (file.length() > TxtNovelParser.LARGE_FILE_THRESHOLD_BYTES) {
                     val index = indexCached(file, override)
                     cachedLargeIndex = index
                     cachedParsed = null
                     _effectiveEncoding.value = index.charset.name()
-                    index.chapters.map { ReaderChapter(it.title, novel.relativePath, it.startByte, it.endByte) }
+                    index.chapters.mapIndexed { chapterIndex, ch ->
+                        val saved = persistedByIndex[chapterIndex]
+                        ReaderChapter(
+                            title = ch.title,
+                            filePath = novel.relativePath,
+                            startOffset = ch.startByte,
+                            endOffset = ch.endByte,
+                            read = saved?.read ?: false,
+                            position = saved?.position ?: 0.0,
+                        )
+                    }
                 } else {
                     val bytes = readBytes(file)
                     val parsed = parseCached(file, bytes, override)
@@ -1702,7 +1750,17 @@ class NovelReaderViewModel(
                     // 是自动检测或用户覆盖的最终结果 —— 这正是 UI 需要显示的那个值。
                     _effectiveEncoding.value = parsed.encoding.takeIf { it.isNotBlank() }
                         ?: TextEncodingDetector.UTF8.name()
-                    parsed.chapters.map { ReaderChapter(it.title, novel.relativePath, it.startOffset, it.endOffset) }
+                    parsed.chapters.mapIndexed { chapterIndex, ch ->
+                        val saved = persistedByIndex[chapterIndex]
+                        ReaderChapter(
+                            title = ch.title,
+                            filePath = novel.relativePath,
+                            startOffset = ch.startOffset,
+                            endOffset = ch.endOffset,
+                            read = saved?.read ?: false,
+                            position = saved?.position ?: 0.0,
+                        )
+                    }
                 }
             }
             else -> {
@@ -1710,7 +1768,7 @@ class NovelReaderViewModel(
                 // 旧实现这里不写 _effectiveEncoding → 面板永远显示「—」。
                 // 这里取第一章的真实编码作为"本书当前编码"的代表，并在无法读取时明确置空
                 // （由 UI 显示「识别中…/未知」，而不是假装有个值）。
-                val firstChapter = repository.getChaptersAsFlow(novel.id).first().firstOrNull()
+                val firstChapter = persistedChapters.firstOrNull()
                 _effectiveEncoding.value = firstChapter?.let { chapter ->
                     runCatching {
                         val chapterFile = resolveFile(chapter.relativePath) ?: return@runCatching null
@@ -1722,7 +1780,7 @@ class NovelReaderViewModel(
                         (override ?: TextEncodingDetector.detect(sample)).name()
                     }.getOrNull()
                 }
-                repository.getChaptersAsFlow(novel.id).first().map { ch ->
+                persistedChapters.map { ch ->
                     ReaderChapter(ch.title, ch.relativePath, -1, -1, read = ch.read, position = ch.position)
                 }
             }
@@ -1886,28 +1944,28 @@ class NovelReaderViewModel(
             return if (index >= 0) Resume(index, position.toFloat().coerceIn(0f, 1f)) else Resume(0, 0f)
         }
         if (novel.type == NovelType.SINGLE_FILE) {
-            // R-01：优先用定位符里的章节起始偏移定位（精确到虚拟章节）；
-            // 旧记录（没有 `#@` 标记）退回"按整文件比例反算"，行为与修复前一致。
-            (target as? NovelChapterLocator.Target.TxtOffset)?.let { txt ->
-                val index = chapters.indexOfFirst { it.startOffset.toLong() == txt.byteOffset }
-                    .takeIf { it >= 0 }
-                    // 偏移落在两章之间（文件被编辑/解析器版本变化）：取包含该偏移的章节。
-                    ?: chapters.indexOfLast { it.startOffset.toLong() <= txt.byteOffset }
-                        .takeIf { it >= 0 }
-                if (index != null) {
-                    val chapter = chapters[index]
-                    val length = (chapter.endOffset - chapter.startOffset).coerceAtLeast(1)
-                    // 章内位置仍由"整文件比例"反算，保证 old/new 记录口径一致。
-                    val total = totalSizeOf(novel)
-                    if (total > 0) {
-                        val offset = (position * total).toInt()
-                            .coerceIn(chapter.startOffset, (chapter.endOffset - 1).coerceAtLeast(chapter.startOffset))
-                        val fraction = ((offset - chapter.startOffset).toDouble() / length).toFloat().coerceIn(0f, 1f)
-                        return Resume(index, fraction)
+            when (target) {
+                // 当前版本：直接记录章节序号，彻底独立于整体阅读进度。
+                is NovelChapterLocator.Target.TxtIndex -> {
+                    val index = target.chapterIndex.takeIf { it in chapters.indices }
+                    if (index != null) {
+                        return Resume(index, position.toFloat().coerceIn(0f, 1f))
                     }
-                    return Resume(index, 0f)
                 }
+                // 旧版定位符：按章节起始字节偏移定位；继续兼容已保存的数据。
+                is NovelChapterLocator.Target.TxtOffset -> {
+                    val index = chapters.indexOfFirst { it.startOffset.toLong() == target.byteOffset }
+                        .takeIf { it >= 0 }
+                        // 偏移落在两章之间（文件被编辑/解析器版本变化）：取包含该偏移的章节。
+                        ?: chapters.indexOfLast { it.startOffset.toLong() <= target.byteOffset }
+                            .takeIf { it >= 0 }
+                    if (index != null) {
+                        return Resume(index, txtChapterFraction(novel, chapters[index], position))
+                    }
+                }
+                else -> Unit
             }
+            // 旧记录（没有章节定位标记）退回"按整文件比例反算"，行为与修复前一致。
             val large = cachedLargeIndex
             if (large != null && large.totalBytes > 0) {
                 // P0（审计 R2-1）：position 是**按整文件比例**存的，最后一章读到底时
@@ -1959,6 +2017,7 @@ class NovelReaderViewModel(
         }
         // 目录型小说：路径唯一。带标记的新值同样兼容（解析回路径）。
         val plainPath = when (target) {
+            is NovelChapterLocator.Target.TxtIndex -> target.relativePath
             is NovelChapterLocator.Target.TxtOffset -> target.relativePath
             is NovelChapterLocator.Target.EpubHref -> target.relativePath
             is NovelChapterLocator.Target.PathOnly -> target.relativePath
@@ -1966,6 +2025,21 @@ class NovelReaderViewModel(
         }
         val index = chapters.indexOfFirst { it.filePath == plainPath }
         return if (index >= 0) Resume(index, position.toFloat().coerceIn(0f, 1f)) else Resume(0, 0f)
+    }
+
+    /**
+     * 单文件 TXT：把已保存的**整文件比例**换回指定章节内的位置。
+     *
+     * 仅用于旧版 `#@<byteOffset>` 记录（当时 `current_chapter_position` 仍按整文件比例保存）。
+     * 当前版本的 `#i/<章节序号>` 记录本身已保存章内比例，不需要这个换算。
+     */
+    private fun txtChapterFraction(novel: Novel, chapter: ReaderChapter, position: Double): Float {
+        val length = (chapter.endOffset - chapter.startOffset).coerceAtLeast(1)
+        val total = totalSizeOf(novel)
+        if (total <= 0) return 0f
+        val offset = (position * total).toInt()
+            .coerceIn(chapter.startOffset, (chapter.endOffset - 1).coerceAtLeast(chapter.startOffset))
+        return ((offset - chapter.startOffset).toDouble() / length).toFloat().coerceIn(0f, 1f)
     }
 
     /** 单文件 TXT 的总长度（字节或字符，取决于当前是否走大文件流式索引）。 */
@@ -2204,6 +2278,30 @@ class NovelReaderViewModel(
                 flush()
             }
         }
+    }
+
+    /**
+     * 启动章节加载（TXT 快速打开空引用修复）。
+     *
+     * 这个 init 块必须留在**所有实例字段声明之后**：Kotlin 按源码顺序执行字段初始化与 init
+     * 块。`encodingOverrides` / `largeCache` / `_encodingOverride` / `_effectiveEncoding` /
+     * `epubParser` 等字段都在类的中后部声明；旧代码把 `viewModelScope.launch { initialize() }`
+     * 放在字段清单位于其后的位置（原第 896 行附近），而 viewModelScope 默认使用
+     * `Dispatchers.Main.immediate` —— 主线程构造 ViewModel 时会**同步**执行协程体直到首个
+     * 挂起。SQLDelight 同步驱动的 `awaitAsOneOrNull()` 可以不挂起地返回，于是 initialize()
+     * 在构造尚未完成时就走到了 `loadChapters()` 的 `withContext(Dispatchers.IO)`，IO 线程读取
+     * `encodingOverrides.overrideOf(novel.id)` 时字段仍为 null —— 偶发空引用；重试时 ViewModel
+     * 早已构造完毕，所以重试总能成功。
+     *
+     * 两重保证：
+     *  1. 块位置在最后（其后只有成员函数/伴生对象，没有字段初始化）；
+     *  2. 使用非 immediate 的 [Dispatchers.Main]，把启动投递到主线程消息队列，构造一定先结束。
+     */
+    init {
+        // Phrase-dictionary loading is one-time JVM work; keep it off the frame that enables
+        // pinyin/opens the reader. It does not touch files or preferences.
+        viewModelScope.launch(Dispatchers.Default) { NovelPinyin.warmUp() }
+        viewModelScope.launch(Dispatchers.Main) { initialize() }
     }
 
     override fun onCleared() {
@@ -2858,8 +2956,8 @@ private fun NovelReaderContent(
                             // 两者数据源完全独立，因此不会互相冒充：
                             //  - 本章 = [pendingFraction]（当前章节文档内 0..1 的可滚动比例，
                             //    随翻页实时更新，切章后自动变成新章节的值 —— 绝不是章节序号）；
-                            //  - 全书 = [overallProgress]（`(章节下标 + 章内比例) / 章节总数`，
-                            //    见 [NovelProgress]），与落库的 reading_progress 同一口径。
+                            //  - 全书 = [overallProgress]（按已读章节记录 + 阅读前沿章内进度，
+                            //    见 [NovelProgress.nextOverall]），与落库的 reading_progress 同一口径。
                             //
                             // 性能：两行都只读本作用域已有的两个 StateFlow，没有额外 collect、
                             // 没有额外重排；三个状态值变化时这个 Column 才会重组。
@@ -2880,7 +2978,9 @@ private fun NovelReaderContent(
                                     style = MaterialTheme.typography.labelLarge,
                                 )
                                 Text(
-                                    // 全书进度：同样三位小数；点击打开原生输入框跳转到任意整本位置。
+                                    // 整体阅读进度：同样三位小数；回看已读章节不会降低。
+                                    // 点击打开的是“按当前位置跳转”的输入框（见下方初始值），
+                                    // 两者刻意不共用数值，避免把已读高水位当成当前章节位置。
                                     text = stringResource(
                                         MR.strings.novel_overall_progress,
                                         NovelProgress.format(overall),
@@ -3024,9 +3124,12 @@ private fun NovelReaderContent(
     }
 
     if (showJumpDialog) {
+        // 跳转输入框预填的是**当前阅读位置**（按章节序号 + 章内比例换算），
+        // 不是按已读记录算出的整体进度；已读完 100 章后回到第 1 章时仍从 0% 开始跳转。
+        val liveFraction by pendingFraction.collectAsStateWithLifecycle()
         NovelProgressJumpDialog(
             initialPercent = NovelProgress.format(
-                overallProgress.value,
+                NovelProgress.overall(currentIndex, liveFraction, chapters.size),
             ),
             background = background,
             foreground = foreground,

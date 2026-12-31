@@ -1,0 +1,69 @@
+{
+  "schema_version": 1,
+  "device_id": "11111111-1111-4111-8111-111111111111",
+  "exported_at": 1800000000,
+  "libraries": [
+    { "id": "22222222-2222-4222-8222-222222222222", "kind": "comic", "name": "漫画", "created_at": 1790000000 },
+    { "id": "33333333-3333-4333-8333-333333333333", "kind": "novel", "name": "小说", "created_at": 1790000000 }
+  ],
+  "locations": [
+    {
+      "id": "44444444-4444-4444-8444-444444444444",
+      "library_id": "22222222-2222-4222-8222-222222222222",
+      "name": "Comic",
+      "path": "D:/Apps/Yomik/Comic",
+      "relative_path": "Comic",
+      "enabled": true,
+      "scan_scope": "recursive",
+      "sort_order": 0,
+      "last_scanned_at": 1800000000,
+      "last_scan_status": "completed",
+      "last_error": null,
+      "created_at": 1790000000,
+      "updated_at": 1800000000
+    }
+  ],
+  "books": [
+    {
+      "id": "55555555-5555-4555-8555-555555555555",
+      "library_id": "22222222-2222-4222-8222-222222222222",
+      "location_id": "44444444-4444-4444-8444-444444444444",
+      "relative_path": "纸页之间/01.cbz",
+      "format": "cbz",
+      "title": "01",
+      "author": null,
+      "language": null,
+      "identifier": null,
+      "file_size": 9834,
+      "file_modified_at": 1800000000,
+      "fingerprint": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "page_count": 3,
+      "chapter_count": 1,
+      "metadata": { "page_count_source": "archive_entries" },
+      "added_at": 1800000000,
+      "updated_at": 1800000000
+    }
+  ],
+  "chapters": [
+    {
+      "id": "66666666-6666-4666-8666-666666666666",
+      "book_id": "55555555-5555-4555-8555-555555555555",
+      "title": "正文",
+      "sort_order": 0,
+      "locator": { "kind": "archive_entries", "page_count": 3 },
+      "page_count": 3,
+      "created_at": 1800000000,
+      "updated_at": 1800000000
+    }
+  ],
+  "scan_issues": [
+    {
+      "location_id": "44444444-4444-4444-8444-444444444444",
+      "relative_path": "纸页之间/损坏的压缩包.cbz",
+      "error_code": "invalid_content",
+      "message": "文件不是可读取的有效压缩包",
+      "file_size": 33,
+      "detected_at": 1800000000
+    }
+  ]
+}

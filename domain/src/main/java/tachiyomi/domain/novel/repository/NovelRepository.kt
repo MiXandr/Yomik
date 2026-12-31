@@ -81,8 +81,18 @@ interface NovelRepository {
     // --- Reading state ---
 
     /**
-     * Saves a reader-level position: [chapterPath] is the file being read, [position] the
-     * fraction within that file and [progress] the overall book progress.
+     * Saves the **current reading position** and advances the **overall reading progress**.
+     *
+     * [chapterPath] is the locator for the chapter being opened, [position] is the
+     * within-chapter fraction (`0..1`), and [chapterIndex] is the 0-based index of the chapter
+     * in the reader's ordered chapter list. For single-file TXT the current-version locator
+     * (`#i/<index>`) addresses the chapter directly, so [position] is also within-chapter for
+     * that format. Legacy `#@<offset>` records keep their historical whole-file fraction and
+     * are only read, never written by this method.
+     *
+     * 整体进度由实现按 `novel_chapters.read` 计算（已读完章节数 + 阅读前沿章节的章内进度），
+     * 并与已保存的历史最高值取较大者；**不再**采用 [chapterIndex] 直接换算出的位置分数。
+     * 回看旧章节时只更新 `current_chapter_path/position`，不会降低 `reading_progress`。
      *
      * ## [status] 是**请求值**，不是最终值（P1-2）
      *
@@ -101,7 +111,7 @@ interface NovelRepository {
         novelId: Long,
         chapterPath: String,
         position: Double,
-        progress: Double,
+        chapterIndex: Int,
         status: ReadingStatus,
     )
 

@@ -1,0 +1,24 @@
+-- 迁移 23：用既有 reading_progress 补齐章节级已读基线。
+--
+-- 旧版本只保存整本进度，章节 read 标记并不完整（尤其是单文件 TXT / EPUB）。
+-- 0.0.5-7 改为按 novel_chapters.read 计算整体进度，并保留 reading_progress 作为历史最高值。
+-- 这里在每个有进度的书上，把进度对应的前缀章节标记为已读：
+--   progress * 章节总数 向下取整 = 读完（或至少已越过）的章节数。
+-- sort_index 是扫描器写入的 0-based 连续章节序号。
+--
+-- 这是纯数据迁移：不新增/删除列，不清空任何历史记录；UPDATE 可重复执行，且中断后
+-- SQLDelight 会从头重跑（标记 read=1 是幂等的），不会造成数据丢失。
+UPDATE novel_chapters
+SET read = 1
+WHERE read = 0
+  AND sort_index >= 0
+  AND sort_index < CAST(
+      (
+          SELECT
+              n.reading_progress *
+              (SELECT COUNT(*) FROM novel_chapters c2 WHERE c2.novel_id = n._id) +
+              0.000001
+          FROM novels n
+          WHERE n._id = novel_chapters.novel_id
+      ) AS INTEGER
+  );

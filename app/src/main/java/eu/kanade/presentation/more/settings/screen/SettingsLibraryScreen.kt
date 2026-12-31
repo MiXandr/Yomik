@@ -64,6 +64,7 @@ object SettingsLibraryScreen : SearchableSettings {
         val swipeEnd by libraryPreferences.swipeToEndAction.collectAsState()
         val duplicateRead by libraryPreferences.markDuplicateReadChapterAsRead.collectAsState()
         val hideMissingChapters by libraryPreferences.hideMissingChapters.collectAsState()
+        val sameNameBookSwitch by libraryPreferences.sameNameBookSwitch.collectAsState()
 
         var dialog by remember { mutableStateOf<LibraryDialog?>(null) }
 
@@ -157,6 +158,12 @@ object SettingsLibraryScreen : SearchableSettings {
                         title = stringResource(MR.strings.pref_hide_missing_chapter_indicators),
                         checked = hideMissingChapters,
                         onCheckedChange = { libraryPreferences.hideMissingChapters.set(it) },
+                    )
+                    SettingsRowDivider()
+                    SettingsSwitchRow(
+                        title = stringResource(MR.strings.pref_same_name_book_switch),
+                        checked = sameNameBookSwitch,
+                        onCheckedChange = { libraryPreferences.sameNameBookSwitch.set(it) },
                     )
                 }
             }
@@ -318,6 +325,10 @@ object SettingsLibraryScreen : SearchableSettings {
                 Preference.PreferenceItem.SwitchPreference(
                     preference = libraryPreferences.hideMissingChapters,
                     title = stringResource(MR.strings.pref_hide_missing_chapter_indicators),
+                ),
+                Preference.PreferenceItem.SwitchPreference(
+                    preference = libraryPreferences.sameNameBookSwitch,
+                    title = stringResource(MR.strings.pref_same_name_book_switch),
                 ),
             ),
         )

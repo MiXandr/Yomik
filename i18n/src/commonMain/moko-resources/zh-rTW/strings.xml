@@ -827,6 +827,13 @@
     <string name="novel_continue_reading">繼續閱讀</string>
     <string name="novel_reset_progress">重置書籍進度</string>
     <string name="novel_reset_progress_message">清除這本書的閱讀進度：整本進度、目前章節位置與所有章節的已讀狀態都會回到起點。書籍本身與章節索引保留在書庫中。</string>
+    <string name="novel_reset_progress_failed">重置閱讀進度失敗</string>
+    <string name="open_location_not_found">檔案不存在或無法存取</string>
+    <string name="open_location_no_app">沒有可以開啟該位置的應用</string>
+    <string name="chapter_stats_read_progress">已讀 %1$d/%2$d</string>
+    <string name="chapter_switch_to_comic">切換至漫畫</string>
+    <string name="chapter_switch_to_novel">切換至小說</string>
+    <string name="pref_same_name_book_switch">同名小說與漫畫快速切換</string>
     <string name="hidden_space">隱藏空間</string>
     <string name="hidden_space_comic">隱藏空間</string>
     <string name="hidden_space_novel">隱藏空間</string>

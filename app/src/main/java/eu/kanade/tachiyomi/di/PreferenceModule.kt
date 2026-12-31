@@ -13,6 +13,7 @@ import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.core.common.storage.AndroidStorageFolderProvider
 import tachiyomi.domain.backup.service.BackupPreferences
 import tachiyomi.domain.library.service.LibraryPreferences
+import tachiyomi.domain.novel.service.NovelChapterSortStore
 import tachiyomi.domain.novel.service.NovelEncodingOverrideStore
 import tachiyomi.domain.novel.service.NovelLibraryPreferences
 import tachiyomi.domain.novel.service.NovelReaderPreferences
@@ -84,6 +85,9 @@ class PreferenceModule(val app: Application) : InjektModule {
         }
         addSingletonFactory {
             NovelEncodingOverrideStore(get())
+        }
+        addSingletonFactory {
+            NovelChapterSortStore(get())
         }
         addSingletonFactory {
             eu.kanade.tachiyomi.ui.search.GlobalSearchPreferences(get())

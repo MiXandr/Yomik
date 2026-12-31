@@ -10,6 +10,7 @@ import tachiyomi.data.Database
 import tachiyomi.data.subscribeToList
 import tachiyomi.data.subscribeToOneOrNull
 import tachiyomi.domain.novel.content.ChapterIdentityResolver
+import tachiyomi.domain.novel.content.NovelProgress
 import tachiyomi.domain.novel.model.MetadataStatus
 import tachiyomi.domain.novel.model.Novel
 import tachiyomi.domain.novel.model.NovelChapter
@@ -161,7 +162,7 @@ class NovelRepositoryImpl(
         novelId: Long,
         chapterPath: String,
         position: Double,
-        progress: Double,
+        chapterIndex: Int,
         status: ReadingStatus,
     ) {
         // P1-2: the reader can only *derive* a status from where it currently is, so the value it
@@ -179,12 +180,32 @@ class NovelRepositoryImpl(
             if (stored == null) return@transaction
 
             val resolved = ReadingStatusTransition.next(stored.readingStatus, status)
+            val chapters = database.novel_chaptersQueries
+                .getChaptersByNovelId(novelId, NovelMapper::mapChapter)
+                .awaitAsList()
+            val storedProgress = if (stored.readingProgress.isFinite()) {
+                stored.readingProgress.coerceIn(0.0, 1.0)
+            } else {
+                0.0
+            }
+            val current = chapters.getOrNull(chapterIndex)
+            val firstUnread = chapters.indexOfFirst { !it.read }.takeIf { it >= 0 }
+            val nextProgress = NovelProgress.nextOverall(
+                storedProgress = storedProgress,
+                readChapterCount = chapters.count { it.read },
+                chapterCount = chapters.size,
+                firstUnreadChapterIndex = firstUnread,
+                currentChapterIndex = chapterIndex,
+                currentFraction = position.toFloat(),
+                // 章节表与阅读器章节表对不上时，不把未知章节当作阅读前沿来增加进度。
+                currentChapterRead = current?.read ?: true,
+            )
 
             database.novelsQueries.updateReadingState(
                 lastReadAt = System.currentTimeMillis(),
                 currentChapterPath = chapterPath,
                 currentChapterPosition = position,
-                readingProgress = progress,
+                readingProgress = nextProgress,
                 readingStatus = resolved.name,
                 novelId = novelId,
             )
@@ -208,33 +229,54 @@ class NovelRepositoryImpl(
         position: Double,
         sortIndex: Long?,
     ): Boolean {
-        return try {
-            val matches = database.novel_chaptersQueries
-                .getChaptersByNovelId(novelId, NovelMapper::mapChapter)
-                .awaitAsList()
-                .filter { it.relativePath == chapterPath }
+        var updated = false
+        try {
+            database.transaction {
+                val chapters = database.novel_chaptersQueries
+                    .getChaptersByNovelId(novelId, NovelMapper::mapChapter)
+                    .awaitAsList()
+                val matches = chapters.filter { it.relativePath == chapterPath }
 
-            // A single-file TXT novel stores every chapter with the same relative_path (the file
-            // name), so the path alone cannot identify a chapter there. The reader knows the
-            // chapter's position in its own list, which is exactly the 0-based index the scanner
-            // stored as sort_index, so use it to disambiguate; if it still does not resolve to
-            // exactly one row, write nothing rather than risk marking the wrong chapter.
-            val chapter = when {
-                matches.size == 1 -> matches.single()
-                sortIndex == null -> return false
-                else -> matches.filter { it.sortIndex == sortIndex }.singleOrNull() ?: return false
+                // A single-file TXT novel stores every chapter with the same relative_path (the file
+                // name), so the path alone cannot identify a chapter there. The reader knows the
+                // chapter's position in its own list, which is exactly the 0-based index the scanner
+                // stored as sort_index, so use it to disambiguate; if it still does not resolve to
+                // exactly one row, write nothing rather than risk marking the wrong chapter.
+                val chapter = when {
+                    matches.size == 1 -> matches.single()
+                    sortIndex == null -> null
+                    else -> matches.filter { it.sortIndex == sortIndex }.singleOrNull()
+                }
+
+                if (chapter != null) {
+                    database.novel_chaptersQueries.updateReadState(
+                        read = read,
+                        position = position,
+                        chapterId = chapter.id,
+                    )
+
+                    // 读完一章就是“整体进度”的一次真实推进，不能等下一次阅读位置保存才落库：
+                    // 进程被杀/正常退出时，已读章节数至少能立即换算成对应百分比。
+                    if (read && chapters.isNotEmpty()) {
+                        val novel = database.novelsQueries
+                            .getNovelById(novelId, NovelMapper::mapNovel)
+                            .awaitAsOneOrNull()
+                        if (novel != null) {
+                            val readCount = chapters.count { it.read || it.id == chapter.id }
+                            database.novelsQueries.advanceReadingProgress(
+                                readingProgress = readCount.toDouble() / chapters.size.toDouble(),
+                                novelId = novelId,
+                            )
+                        }
+                    }
+                    updated = true
+                }
             }
-
-            database.novel_chaptersQueries.updateReadState(
-                read = read,
-                position = position,
-                chapterId = chapter.id,
-            )
-            true
         } catch (e: Exception) {
             // Reading state is best-effort: never let it break reading.
-            false
+            updated = false
         }
+        return updated
     }
 
     override suspend fun addReadingTime(novelId: Long, deltaMs: Long) {

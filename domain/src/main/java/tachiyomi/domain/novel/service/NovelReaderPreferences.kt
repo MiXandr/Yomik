@@ -28,13 +28,47 @@ enum class NovelTextAlign {
     CENTER,
 }
 
-/** Optional decoration drawn under body glyphs; it never edits or annotates the source text. */
+/**
+ * Optional decoration drawn under body glyphs; it never edits or annotates the source text.
+ *
+ * The names are the stable persistence keys (`pref_novel_underline_style` stores the enum name),
+ * so existing saved values keep their meaning:
+ *  - [SINGLE] 单实线 (one continuous solid rule)
+ *  - [DOUBLE] 双实线 (two continuous solid rules)
+ *  - [DASHED] 单虚线 (the original dashed look, now labelled "Single Dashed")
+ *  - [DOUBLE_DASHED] 双虚线 (two parallel dashed rules)
+ *  - [WAVY] legacy wavy style, kept readable for already-saved preferences
+ */
 enum class NovelUnderlineStyle {
     NONE,
     SINGLE,
     DOUBLE,
     DASHED,
+    DOUBLE_DASHED,
     WAVY,
+    ;
+
+    /** Whether this is one of the solid styles drawn as one continuous rule per text line. */
+    val isSolid: Boolean
+        get() = this == SINGLE || this == DOUBLE
+
+    /** Whether this is one of the dashed styles. */
+    val isDashed: Boolean
+        get() = this == DASHED || this == DOUBLE_DASHED
+
+    companion object {
+        /**
+         * Styles offered by the underline pickers: None plus the four underline styles
+         * (single solid / double solid / single dashed / double dashed). [WAVY] is legacy and only
+         * appended by the UI while it is still the active saved preference, so old data stays
+         * visible and can be switched away without silently rewriting it.
+         */
+        val selectable: List<NovelUnderlineStyle> = listOf(NONE, SINGLE, DOUBLE, DASHED, DOUBLE_DASHED)
+
+        /** Picker options for [current]: the four styles, plus legacy WAVY only while it is active. */
+        fun optionsFor(current: NovelUnderlineStyle): List<NovelUnderlineStyle> =
+            if (current == WAVY) selectable + WAVY else selectable
+    }
 }
 
 /**

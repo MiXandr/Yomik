@@ -1,0 +1,37 @@
+{
+  "protocol_version": 1,
+  "message": {
+    "type": "enhanced_available",
+    "request_id": "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+    "image": {
+      "page": {
+        "book_id": "88888888-8888-4888-8888-888888888888",
+        "chapter_id": "99999999-9999-4999-8999-999999999999",
+        "page_id": "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+      },
+      "variant": "enhanced",
+      "original_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "mime_type": "image/png",
+      "width": 2400,
+      "height": 3400,
+      "byte_length": 1234567,
+      "content_digest": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "recipe": {
+        "model_id": "12121212-1212-4121-8121-121212121212",
+        "model_version": "1.0.0",
+        "model_digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "engine": "example-vulkan-engine",
+        "scale": 2,
+        "params": { "denoise": "1", "tta": "0" }
+      },
+      "cache_key": "f76f4c6c3b6725e66c199497980b6075ef256a5e60e8cccb11f895154de06eca"
+    },
+    "transfer": {
+      "transfer_id": "abababab-abab-4bab-8bab-abababababab",
+      "total_bytes": 1234567,
+      "chunk_size": 65536,
+      "content_digest": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+      "binding": "http_range"
+    }
+  }
+}

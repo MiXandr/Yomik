@@ -47,6 +47,10 @@ data object LibraryTab : Tab {
         }
 
     override suspend fun onReselect(navigator: Navigator) {
+        // Never suspend waiting for the library page: a reselect request belongs to the tap
+        // that produced it. If the page is not composed to receive it right now (or the user
+        // has already navigated elsewhere), drop it instead of leaving it queued in the channel
+        // to pop the Filter/Sort/Display sheet at some later, unrelated moment.
         requestOpenSettingsSheet()
     }
 
@@ -71,7 +75,11 @@ data object LibraryTab : Tab {
     private val queryEvent = Channel<String>()
     suspend fun search(query: String) = queryEvent.send(query)
 
-    // For opening settings sheet in LibraryController
+    // For opening the settings sheet from the bottom navigation's "tap the selected tab again".
+    // RENDEZVOUS + trySend: delivered immediately only while the library page is collecting;
+    // never buffered, so no stale event can surface on another tab later.
     private val requestSettingsSheetEvent = Channel<Unit>()
-    private suspend fun requestOpenSettingsSheet() = requestSettingsSheetEvent.send(Unit)
+    private fun requestOpenSettingsSheet() {
+        requestSettingsSheetEvent.trySend(Unit)
+    }
 }

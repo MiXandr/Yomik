@@ -441,7 +441,7 @@ private fun SettingsBody(
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState()),
         ) {
-            NovelUnderlineStyle.entries.forEach { option ->
+            NovelUnderlineStyle.optionsFor(underlineStyle).forEach { option ->
                 FilterChip(
                     colors = AppControlDefaults.filterChipColors(),
                     selected = underlineStyle == option,
@@ -947,6 +947,7 @@ internal fun NovelUnderlineStyle.labelRes() = when (this) {
     NovelUnderlineStyle.SINGLE -> MR.strings.novel_underline_single
     NovelUnderlineStyle.DOUBLE -> MR.strings.novel_underline_double
     NovelUnderlineStyle.DASHED -> MR.strings.novel_underline_dashed
+    NovelUnderlineStyle.DOUBLE_DASHED -> MR.strings.novel_underline_double_dashed
     NovelUnderlineStyle.WAVY -> MR.strings.novel_underline_wavy
 }
 

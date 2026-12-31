@@ -22,6 +22,9 @@ package tachiyomi.domain.novel.content
  *   选字节偏移而不是序号，是因为它同时具备"稳定"与"可从进度重算"两个性质：
  *   - 稳定：章节内容没变时偏移不变，即使解析器把前面某章合并/拆分也不影响后面章节的定位；
  *   - 可重算：`reading_progress` 是整文件比例，乘以总字节数就是偏移，二者可以互相校验。
+ * - `#i/<chapterIndex>`（0-based）：单文件 TXT 的**当前阅读章节序号**。阅读进度改为按
+ *   已读章节记录计算后，不再是“章节下标/章节数”的位置分数，不能再拿它反算当前章节；
+ *   因此新保存的记录直接记录章节序号。`#@<byteOffset>` 继续解析以兼容旧数据。
  * - `#e/<href>`：EPUB 的章节内部路径（`internalHref`）。EPUB 的 href 本来唯一，
  *   这里只是把"路径就是 href"的既有行为显式化，避免与单文件 TXT 混淆。
  * - 没有 `#` 标记：**旧数据**。只有相对路径，可能是：
@@ -40,6 +43,9 @@ object NovelChapterLocator {
     /** 单文件 TXT 虚拟章节的标记。 */
     private const val BYTE_OFFSET_MARKER = "#@"
 
+    /** 单文件 TXT 当前章节序号（0-based）；与旧偏移标记并存，旧记录仍可解析。 */
+    private const val CHAPTER_INDEX_MARKER = "#i/"
+
     /** EPUB 章节的标记。 */
     private const val HREF_MARKER = "#e/"
 
@@ -51,6 +57,9 @@ object NovelChapterLocator {
          * @param chapterIndex 若调用方已经知道章节表，可直接用这个索引（见 [resolveIndex]）。
          */
         data class TxtOffset(val relativePath: String, val byteOffset: Long) : Target
+
+        /** 单文件 TXT 的当前章节序号（0-based）。 */
+        data class TxtIndex(val relativePath: String, val chapterIndex: Int) : Target
 
         /** EPUB 章节：按 [href] 定位。 */
         data class EpubHref(val relativePath: String, val href: String) : Target
@@ -65,6 +74,10 @@ object NovelChapterLocator {
     /** 单文件 TXT 的虚拟章节 → 定位符。 */
     fun forTxtOffset(relativePath: String, byteOffset: Long): String =
         "$relativePath$BYTE_OFFSET_MARKER${byteOffset.coerceAtLeast(0)}"
+
+    /** 单文件 TXT 当前章节 → 定位符（章节序号，0-based）。 */
+    fun forTxtIndex(relativePath: String, chapterIndex: Int): String =
+        "$relativePath$CHAPTER_INDEX_MARKER${chapterIndex.coerceAtLeast(0)}"
 
     /** EPUB 章节 → 定位符。 */
     fun forEpubHref(relativePath: String, href: String): String =
@@ -81,6 +94,15 @@ object NovelChapterLocator {
      */
     fun parse(value: String?): Target? {
         if (value.isNullOrBlank()) return null
+
+        val indexIdx = value.lastIndexOf(CHAPTER_INDEX_MARKER)
+        if (indexIdx > 0) {
+            val path = value.substring(0, indexIdx)
+            val index = value.substring(indexIdx + CHAPTER_INDEX_MARKER.length).toIntOrNull()
+            if (path.isNotBlank() && index != null && index >= 0) {
+                return Target.TxtIndex(path, index)
+            }
+        }
 
         val offsetIdx = value.lastIndexOf(BYTE_OFFSET_MARKER)
         if (offsetIdx > 0) {
@@ -117,6 +139,8 @@ object NovelChapterLocator {
     ): Int? {
         return when (val target = parse(value)) {
             null -> null
+            is Target.TxtIndex ->
+                target.chapterIndex.takeIf { it in chapterPaths.indices }
             is Target.EpubHref -> chapterPaths.indexOfFirst { it == target.href }.takeIf { it >= 0 }
             is Target.TxtOffset -> {
                 if (starts == null || starts.isEmpty()) return null
@@ -139,10 +163,11 @@ object NovelChapterLocator {
     }
 
     /**
-     * 旧记录（没有定位符）的兜底：按整本进度反算章节下标。
+     * 旧记录（没有定位符）的兜底：按**旧版位置进度**反算章节下标。
      *
-     * 使用全应用统一的 [NovelProgress.resolve] 口径，与阅读器续读、
-     * 底部百分比、搜索结果完全一致 —— 不会出现"详情页说第 3 章、阅读器打开第 5 章"。
+     * 只适用于 0.0.5 之前“`reading_progress` 表示当前章节位置”的旧记录；当时它与
+     * 阅读器续读、搜索结果使用同一套 [NovelProgress.resolve] 口径。0.0.5 起整体进度
+     * 改为按已读章节记录计算，新保存的位置会带 `#i/` / `#e/` 定位符，不再走这里。
      */
     fun legacyFallbackIndex(progress: Double, chapterCount: Int): Int? {
         if (chapterCount <= 0) return null

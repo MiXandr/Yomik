@@ -148,6 +148,15 @@ class LibraryPreferences(
         "pref_hide_missing_chapter_indicators",
         false,
     )
+
+    /**
+     * 同名小说 / 漫画快速切换（章节列表标题区域的类型切换按钮）。默认开启。
+     * 关闭后两侧详情页都不显示切换按钮；已保存的阅读进度、排序等不受影响。
+     */
+    val sameNameBookSwitch: Preference<Boolean> = preferenceStore.getBoolean(
+        "pref_same_name_book_switch",
+        true,
+    )
     // endregion
 
     // region Swipe Actions

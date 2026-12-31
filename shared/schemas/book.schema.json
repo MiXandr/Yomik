@@ -1,0 +1,248 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://yomik.app/schemas/v1/book.schema.json",
+  "title": "Yomik 书架与目录快照 v1",
+  "description": "安卓与 Windows 的语义交换格式，不是 SQLite 表结构，也不要求任一端沿用另一端的类。书架、来源目录、书、章节与扫描问题分别以稳定身份表达。可由实现导出或转换为本快照；0.0.3 不包含设备间同步传输实现。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "device_id",
+    "exported_at",
+    "libraries",
+    "locations",
+    "books",
+    "chapters",
+    "scan_issues"
+  ],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "device_id": {
+      "$ref": "#/$defs/device_id",
+      "description": "生成快照的安装实例 ID；跨设备比较时不要用它替换书的 UUID。"
+    },
+    "exported_at": { "$ref": "#/$defs/timestamp" },
+    "libraries": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/library" },
+      "uniqueItems": true
+    },
+    "locations": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/location" },
+      "uniqueItems": true
+    },
+    "books": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/book" },
+      "uniqueItems": true
+    },
+    "chapters": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/chapter" },
+      "uniqueItems": true
+    },
+    "scan_issues": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/scan_issue" },
+      "uniqueItems": true
+    }
+  },
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "device_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "应用生成的不透明安装实例标识。不编码硬件序列号、账号、密码或密钥。"
+    },
+    "timestamp": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Unix 纪元起的秒数（UTC 瞬时）。不同于表示本地日历日的 reading.statistics.day。"
+    },
+    "sha256": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "description": "对原始文件或约定字节流计算的小写 SHA-256 十六进制摘要。"
+    },
+    "relative_path": {
+      "type": "string",
+      "minLength": 1,
+      "pattern": "^[^/\\\\][^\\\\]*$",
+      "description": "相对来源目录的路径；以 / 分隔，不以 / 开头，不含 .. 段。不是设备唯一标识，也不作为书或章节的 ID。"
+    },
+    "library_kind": {
+      "type": "string",
+      "enum": ["comic", "novel"],
+      "description": "comic 与 novel 是彼此隔离的书架类别，不通过文件扩展名混用。"
+    },
+    "book_format": {
+      "type": "string",
+      "enum": ["txt", "epub", "pdf", "zip", "cbz", "rar", "cbr", "7z", "cb7"],
+      "description": "v0.0.3 仅 txt/epub/pdf/zip/cbz 有实际识别器；rar/cbr/7z/cb7 为预留词汇，不可被报告为已成功解析。"
+    },
+    "library": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "name", "created_at"],
+      "properties": {
+        "id": { "$ref": "#/$defs/uuid" },
+        "kind": { "$ref": "#/$defs/library_kind" },
+        "name": { "type": "string", "minLength": 1 },
+        "created_at": { "$ref": "#/$defs/timestamp" }
+      }
+    },
+    "location": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "id",
+        "library_id",
+        "name",
+        "path",
+        "relative_path",
+        "enabled",
+        "scan_scope",
+        "sort_order",
+        "last_scanned_at",
+        "last_scan_status",
+        "last_error",
+        "created_at",
+        "updated_at"
+      ],
+      "properties": {
+        "id": { "$ref": "#/$defs/uuid" },
+        "library_id": { "$ref": "#/$defs/uuid" },
+        "name": { "type": "string", "minLength": 1 },
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "description": "该设备上目录的绝对路径。交换到另一设备时，仅作品元数据可迁移；路径不能假定仍指向相同文件，必须重新定位或重新扫描。"
+        },
+        "relative_path": {
+          "oneOf": [
+            { "type": "null" },
+            { "type": "string", "minLength": 1, "pattern": "^[^/\\\\][^\\\\]*$" }
+          ],
+          "description": "只有随应用目录携带的内置来源才为相对路径。空值表示外部目录，不做猜测性重定位。"
+        },
+        "enabled": { "type": "boolean" },
+        "scan_scope": { "type": "string", "enum": ["current_directory", "recursive"] },
+        "sort_order": { "type": "integer", "minimum": 0 },
+        "last_scanned_at": { "oneOf": [{ "$ref": "#/$defs/timestamp" }, { "type": "null" }] },
+        "last_scan_status": {
+          "oneOf": [
+            { "type": "string", "enum": ["completed", "cancelled", "failed"] },
+            { "type": "null" }
+          ]
+        },
+        "last_error": { "type": ["string", "null"] },
+        "created_at": { "$ref": "#/$defs/timestamp" },
+        "updated_at": { "$ref": "#/$defs/timestamp" }
+      }
+    },
+    "book": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "id 是记录的稳定身份，跨设备同步、重命名和重排不得重新分配。相同 fingerprint 的不同记录是多个副本，不互相覆盖。",
+      "required": [
+        "id",
+        "library_id",
+        "location_id",
+        "relative_path",
+        "format",
+        "title",
+        "author",
+        "language",
+        "identifier",
+        "file_size",
+        "file_modified_at",
+        "fingerprint",
+        "page_count",
+        "chapter_count",
+        "metadata",
+        "added_at",
+        "updated_at"
+      ],
+      "properties": {
+        "id": { "$ref": "#/$defs/uuid" },
+        "library_id": { "$ref": "#/$defs/uuid" },
+        "location_id": { "$ref": "#/$defs/uuid" },
+        "relative_path": { "$ref": "#/$defs/relative_path" },
+        "format": { "$ref": "#/$defs/book_format" },
+        "title": { "type": "string" },
+        "author": { "type": ["string", "null"] },
+        "language": { "type": ["string", "null"] },
+        "identifier": { "type": ["string", "null"] },
+        "file_size": { "type": "integer", "minimum": 0 },
+        "file_modified_at": { "$ref": "#/$defs/timestamp" },
+        "fingerprint": { "$ref": "#/$defs/sha256" },
+        "page_count": { "type": ["integer", "null"], "minimum": 0 },
+        "chapter_count": { "type": "integer", "minimum": 0 },
+        "metadata": {
+          "type": "object",
+          "description": "格式探针附带的信息（如文本编码、PDF 页数来源或 EPUB 元数据），是可扩展对象；不得放设备绝对路径或密钥。"
+        },
+        "added_at": { "$ref": "#/$defs/timestamp" },
+        "updated_at": { "$ref": "#/$defs/timestamp" }
+      }
+    },
+    "chapter": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "重扫同一书时，同一排序位置的章节复用原 UUID。阅读进度与超分 PageRef 只认 UUID，不认章节序号。",
+      "required": [
+        "id",
+        "book_id",
+        "title",
+        "sort_order",
+        "locator",
+        "page_count",
+        "created_at",
+        "updated_at"
+      ],
+      "properties": {
+        "id": { "$ref": "#/$defs/uuid" },
+        "book_id": { "$ref": "#/$defs/uuid" },
+        "title": { "type": "string" },
+        "sort_order": { "type": "integer", "minimum": 0 },
+        "locator": {
+          "type": "object",
+          "description": "格式相关的定位提示，例如 TXT 偏移范围、EPUB spine 索引或归档条目路径。它不是跨实现字节等价的缓存键。"
+        },
+        "page_count": { "type": ["integer", "null"], "minimum": 0 },
+        "created_at": { "$ref": "#/$defs/timestamp" },
+        "updated_at": { "$ref": "#/$defs/timestamp" }
+      }
+    },
+    "scan_issue": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["location_id", "relative_path", "error_code", "message", "file_size", "detected_at"],
+      "properties": {
+        "location_id": { "$ref": "#/$defs/uuid" },
+        "relative_path": {
+          "type": "string",
+          "minLength": 1,
+          "description": "无法识别的文件可能没有规范相对路径；此处保留来源目录内原始条目的相对表示，不是书。"
+        },
+        "error_code": { "type": "string", "minLength": 1 },
+        "message": { "type": "string" },
+        "file_size": { "type": ["integer", "null"], "minimum": 0 },
+        "detected_at": { "$ref": "#/$defs/timestamp" }
+      }
+    }
+  },
+  "x-yomik-invariants": [
+    "libraries.id、locations.id、books.id、chapters.id 在各自集合内唯一；引用必须指向同一快照内存在的记录。",
+    "location.library_id、book.library_id、chapter.book_id 为必填引用；所有书只属于一个来源和一个书架。",
+    "同一 (location_id, relative_path) 不重复；书格式与其书架类别在写入前必须由该实现验证。",
+    "取消的扫描保留上一次成功索引；未识别或损坏的候选只进入 scan_issues，不能计为 books。",
+    "相对路径只用于在本机来源目录内定位文件。外部目录在便携移动后可能 missing，由用户重新定位，不按同名路径猜测。"
+  ]
+}

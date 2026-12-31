@@ -16,6 +16,8 @@ import androidx.compose.ui.unit.dp
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.components.AppBarActions
 import eu.kanade.presentation.components.AppBarTitle
+import eu.kanade.presentation.components.BookFileMenuActions
+import eu.kanade.presentation.components.BookFileMenuButton
 import eu.kanade.presentation.manga.ChapterViewMode
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
@@ -41,6 +43,10 @@ fun MangaToolbar(
     chapterViewMode: ChapterViewMode? = null,
     onToggleChapterViewMode: (() -> Unit)? = null,
 
+    // 书籍文件管理菜单（与小说详情页同一个 BookFileMenuButton）：null 时不显示按钮。
+    // 位置固定在视图模式切换按钮左侧（actions 里先于 AppBarActions 渲染）。
+    fileMenuActions: BookFileMenuActions? = null,
+
     titleAlphaProvider: () -> Float,
     backgroundAlphaProvider: () -> Float,
     modifier: Modifier = Modifier,
@@ -61,6 +67,11 @@ fun MangaToolbar(
         navigateUp = navigateUp,
         actions = {
             val filterTint = if (hasFilters) MaterialTheme.colorScheme.active else LocalContentColor.current
+            // 文件管理按钮必须位于视图切换按钮的**左侧**；AppBarActions 自己的 ⋮（网络漫画
+            // 的刷新/编辑分类/分享）仍在其后，互不合并。action mode 下不显示文件管理按钮。
+            if (!isActionMode && fileMenuActions != null) {
+                BookFileMenuButton(actions = fileMenuActions)
+            }
             AppBarActions(
                 actions = buildList {
                     if (isActionMode) {

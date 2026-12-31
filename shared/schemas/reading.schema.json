@@ -1,0 +1,203 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://yomik.app/schemas/v1/reading.schema.json",
+  "title": "Yomik 阅读记录交换格式 v1",
+  "description": "三端可独立实现的阅读领域契约：带类型的阅读位置、每个安装实例的进度、追加式完成会话，以及由同一数据库事务物化的日统计。设备之间同步时应保留原 record id、device_id、updated_at、version；此处不规定传输、冲突合并算法或身份认证。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "device_id", "exported_at", "progress", "sessions", "statistics"],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "device_id": { "$ref": "#/$defs/device_id" },
+    "exported_at": { "$ref": "#/$defs/timestamp" },
+    "progress": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/progress" },
+      "uniqueItems": true
+    },
+    "sessions": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/session" },
+      "uniqueItems": true
+    },
+    "statistics": {
+      "type": "array",
+      "items": { "$ref": "#/$defs/statistics" },
+      "uniqueItems": true
+    }
+  },
+  "$defs": {
+    "uuid": {
+      "type": "string",
+      "format": "uuid",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "device_id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "description": "产生该阅读记录的安装实例标识。阅读进度按 (book_id, device_id) 区分，累计统计按设备过滤。"
+    },
+    "timestamp": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Unix 秒，UTC 瞬时。"
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "记录自创建起从 1 开始单调递增的版本。重复写入必须保留 id 并增加 version，同时更新 updated_at。"
+    },
+    "position": {
+      "description": "带类型的显式位置。必须与稳定的 book_id 和 chapter_id 一同解释，不能只存一个无单位的小数或文件路径。",
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "page_index", "page_count"],
+          "properties": {
+            "kind": { "const": "paged" },
+            "page_index": { "type": "integer", "minimum": 0 },
+            "page_count": { "type": "integer", "minimum": 0 }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "char_offset"],
+          "properties": {
+            "kind": { "const": "text" },
+            "char_offset": { "type": "integer", "minimum": 0 }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "locator"],
+          "properties": {
+            "kind": { "const": "cfi" },
+            "locator": { "type": "string", "minLength": 1 }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["kind", "value"],
+          "properties": {
+            "kind": { "const": "percent" },
+            "value": { "type": "number", "minimum": 0, "maximum": 1 }
+          }
+        }
+      ]
+    },
+    "nullable_position": {
+      "oneOf": [{ "$ref": "#/$defs/position" }, { "type": "null" }]
+    },
+    "nullable_uuid": {
+      "oneOf": [{ "$ref": "#/$defs/uuid" }, { "type": "null" }]
+    },
+    "progress": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "一个设备在某本书上的当前进度。同一 (book_id, device_id) 只有一条逻辑记录，更新保留原 id 并提升 version。",
+      "required": [
+        "id",
+        "book_id",
+        "chapter_id",
+        "device_id",
+        "position",
+        "percent",
+        "updated_at",
+        "version"
+      ],
+      "properties": {
+        "id": { "$ref": "#/$defs/uuid" },
+        "book_id": { "$ref": "#/$defs/uuid" },
+        "chapter_id": { "$ref": "#/$defs/nullable_uuid" },
+        "device_id": { "$ref": "#/$defs/device_id" },
+        "position": { "$ref": "#/$defs/position" },
+        "percent": { "type": "number", "minimum": 0, "maximum": 1 },
+        "updated_at": { "$ref": "#/$defs/timestamp" },
+        "version": { "$ref": "#/$defs/version" }
+      }
+    },
+    "session": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "一次已完成并提交的阅读会话。id 一经生成不可复用；进行中的临时计时不属于已完成会话。结束时间早于开始时间、active_seconds 为负或大于实际经过时间均无效。",
+      "required": [
+        "id",
+        "book_id",
+        "chapter_id",
+        "device_id",
+        "started_at",
+        "ended_at",
+        "active_seconds",
+        "pages_turned",
+        "chapters_completed",
+        "start_position",
+        "end_position",
+        "updated_at",
+        "version"
+      ],
+      "properties": {
+        "id": { "$ref": "#/$defs/uuid" },
+        "book_id": { "$ref": "#/$defs/uuid" },
+        "chapter_id": { "$ref": "#/$defs/nullable_uuid" },
+        "device_id": { "$ref": "#/$defs/device_id" },
+        "started_at": { "$ref": "#/$defs/timestamp" },
+        "ended_at": { "$ref": "#/$defs/timestamp" },
+        "active_seconds": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "有效阅读秒数，必须满足 active_seconds <= ended_at - started_at。"
+        },
+        "pages_turned": { "type": "integer", "minimum": 0 },
+        "chapters_completed": { "type": "integer", "minimum": 0 },
+        "start_position": { "$ref": "#/$defs/nullable_position" },
+        "end_position": { "$ref": "#/$defs/nullable_position" },
+        "updated_at": { "$ref": "#/$defs/timestamp" },
+        "version": { "$ref": "#/$defs/version" }
+      }
+    },
+    "statistics": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "由已完成会话派生的物化日统计，不是虚构的演示趋势。同一 (device_id, day, library_kind) 只有一条逻辑记录；每个完成会话与对应增量的写入必须处于同一事务。",
+      "required": [
+        "id",
+        "device_id",
+        "day",
+        "library_kind",
+        "duration_seconds",
+        "pages_turned",
+        "sessions_count",
+        "updated_at",
+        "version"
+      ],
+      "properties": {
+        "id": { "$ref": "#/$defs/uuid" },
+        "device_id": { "$ref": "#/$defs/device_id" },
+        "day": {
+          "type": "string",
+          "format": "date",
+          "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$",
+          "description": "会话 ended_at 在所属设备本地时区对应的日历日，不代表 UTC 日界。"
+        },
+        "library_kind": { "type": "string", "enum": ["comic", "novel"] },
+        "duration_seconds": { "type": "integer", "minimum": 0 },
+        "pages_turned": { "type": "integer", "minimum": 0 },
+        "sessions_count": { "type": "integer", "minimum": 0 },
+        "updated_at": { "$ref": "#/$defs/timestamp" },
+        "version": { "$ref": "#/$defs/version" }
+      }
+    }
+  },
+  "x-yomik-invariants": [
+    "progress.id 在同一书的同一 device_id 上跨更新保持不变；重试同一同步记录不得创建第二个逻辑进度。",
+    "paged.page_index 必须小于 page_count（若 page_count > 0）；percent 视图总是 [0,1] 的归一化值，不能替代带类型的位置。",
+    "只有提交成功的已完成会话才累加 statistics；一个会话对 duration_seconds、pages_turned、sessions_count 的增量与其正文一致，并且写入同一事务。",
+    "未读的今天、空书架、损坏文件不计入阅读时长、阅读册数或连续天数；连续天数按有真实会话的本地日期计算。",
+    "统计卡与阅读历史必须能追溯到真实数据库记录。0.0.3 的阅读记录以真实已落库数据为准；未实现阅读器的端不得伪造自动生成的会话。"
+  ]
+}

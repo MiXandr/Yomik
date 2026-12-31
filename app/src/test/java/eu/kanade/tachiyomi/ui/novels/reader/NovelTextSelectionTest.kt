@@ -488,4 +488,91 @@ class NovelTextSelectionTest {
         assertEquals(5f, NovelGlyphGeometry.step(extra = 10f, glyphCount = 3))
         assertEquals(10f, NovelGlyphGeometry.step(extra = 10f, glyphCount = 1))
     }
+
+    // ---- 点击选区内文字：在旧选区上扩成整句（并集，不缩小、不吞别的句子） ------------
+
+    private val sentenceRaw = "第一句。第二句话，继续。第三句！"
+    // Layout prefixes are injected before bodyStart; sentence selection must ignore them.
+    private val sentenceDisplay = "\u3000\u3000$sentenceRaw"
+    private val sentenceBodyStart = 2
+
+    // "第二句话，继续。" is raw [4, 12); "二" is raw index 5.
+    private val secondSentenceStart = 4
+    private val secondSentenceEnd = 12
+    private val secondSentenceChar = 5
+
+    private fun sentenceFor(displayOffset: Int): NovelSelection? = NovelSelectionMath.sentenceSelectionAt(
+        segmentIndex = 0,
+        display = sentenceDisplay,
+        raw = sentenceRaw,
+        bodyStart = sentenceBodyStart,
+        displayOffset = displayOffset,
+    )
+
+    @Test
+    fun `tapping inside a single glyph selection expands it to the whole sentence`() {
+        // Long press selected only "二"; tapping it expands to that complete sentence.
+        val charOffset = sentenceBodyStart + secondSentenceChar
+        val single = NovelSelection(0, charOffset, 0, charOffset + 1)
+        val sentence = sentenceFor(charOffset)!!
+        val expanded = single.union(sentence)
+        val expectedStart = sentenceBodyStart + secondSentenceStart
+        val expectedEnd = sentenceBodyStart + secondSentenceEnd
+        assertEquals(expectedStart, expanded.startOffset)
+        assertEquals(expectedEnd, expanded.endOffset)
+        assertEquals(sentence, expanded)
+        // The prefix and the neighbouring sentences are untouched.
+        assertEquals("第二句话，继续。", sentenceRaw.substring(
+            expanded.startOffset - sentenceBodyStart,
+            expanded.endOffset - sentenceBodyStart,
+        ))
+    }
+
+    @Test
+    fun `tapping an already expanded sentence keeps it unchanged`() {
+        val sentence = sentenceFor(sentenceBodyStart + secondSentenceChar)!!
+        assertEquals(sentence, sentence.union(sentence))
+    }
+
+    @Test
+    fun `union never shrinks a manually dragged multi-sentence selection`() {
+        val manual = NovelSelection(
+            startSegment = 0,
+            startOffset = sentenceBodyStart + 2,
+            endSegment = 0,
+            endOffset = sentenceBodyStart + 10,
+        )
+        val sentence = sentenceFor(sentenceBodyStart + secondSentenceChar)!!
+        val expanded = manual.union(sentence)
+        // The manual start (inside sentence 1) is kept and the partially covered sentence 2 is
+        // completed to its end; no third sentence is pulled in and nothing is lost.
+        assertEquals(sentenceBodyStart + 2, expanded.startOffset)
+        assertEquals(sentenceBodyStart + secondSentenceEnd, expanded.endOffset)
+        assertTrue(expanded.endOffset <= sentenceBodyStart + sentenceRaw.indexOf("第", secondSentenceEnd))
+        assertTrue(expanded.startOffset <= manual.startOffset)
+        assertTrue(expanded.endOffset >= manual.endOffset)
+    }
+
+    @Test
+    fun `union spans segments when selection and sentence are in different paragraphs`() {
+        val inFirstParagraph = NovelSelection(0, 3, 0, 4)
+        val inSecondParagraph = NovelSelection(1, 2, 1, 5)
+        val a = inFirstParagraph.union(inSecondParagraph)
+        assertEquals(NovelSelection(0, 3, 1, 5), a)
+        // symmetric
+        assertEquals(a, inSecondParagraph.union(inFirstParagraph))
+    }
+
+    @Test
+    fun `expanding a selection to its sentence does not merge neighbouring sentences`() {
+        val sentence = sentenceFor(sentenceBodyStart + secondSentenceChar)!!
+        val expanded = NovelSelection(0, sentence.startOffset, 0, sentence.startOffset + 1).union(sentence)
+        val rawText = sentenceRaw.substring(
+            expanded.startOffset - sentenceBodyStart,
+            expanded.endOffset - sentenceBodyStart,
+        )
+        assertEquals("第二句话，继续。", rawText)
+        assertFalse(rawText.contains("第三句"))
+        assertFalse(rawText.contains("第一句"))
+    }
 }

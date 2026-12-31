@@ -28,8 +28,231 @@ Development builds made before the first public release carried Mihon's version 
 | 0.0.4-4 | 2026-12-24 | Underline geometry, pinyin annotation layer, settings cleanup, cover-transition and dashboard-bar fixes |
 | 0.0.4-5 | 2026-12-24 | Remote deletion auth fix, library settings cleanup/unification, reader spacing and mode refinements |
 | 0.0.4 | 2026-12-25 | Unified comic/novel library UI, single-choice reading filters and stable library settings sheet |
+| 0.0.5-1 | 2026-12-26 | Novel text-selection highlight follows glyph metrics and underline ink instead of the scaled line box |
+| 0.0.5-2 | 2026-12-30 | Bottom-bar swipe/tap fixes, novel text-selection tap rules, continuous solid underlines and double dashed underline |
+| 0.0.5-3 | 2026-12-31 | TXT fast-open crash fix, unified novel/comic chapter statistics and sorting, comic file-management menu, reliable open-location, same-name novel/comic quick switch |
+| 0.0.5-4 | 2026-12-31 | Novel detail fast-scroll thumb no longer runs off-screen when the TOC is folded; bottom bar drag restored to pre-0.0.5-2 behaviour and bottom-bar taps switch instantly |
+| 0.0.5-5 | 2026-12-31 | Bottom-bar tab taps slide again (short tween instead of the 0.0.5-4 instant jump); tapping Manga on the Dashboard no longer pops the comics Filter/Sort/Display sheet; easier horizontal page swipes |
+| 0.0.5-6 | 2026-12-31 | Tapping the already-selected Novels tab opens the novels library's Filter/Sort/Display panel, matching the comics tab |
+| 0.0.5 | 2026-12-31 | Novel overall reading progress is monotonic and computed from read chapters, independent of the current reading position |
 
 ## [Unreleased]
+
+## [0.0.5] - 2026-12-31
+
+### Fixed
+
+- **Reopening a previously read novel chapter no longer rolls the overall reading progress
+  backwards.** Saving a reading position now always updates the current chapter and
+  within-chapter position (`current_chapter_path` / `current_chapter_position`), while the
+  overall `reading_progress` is computed from the chapter-level read records:
+  `(finished chapters + progress in the first unread frontier chapter) / chapter count`.
+  The persisted value is retained as a historical high-water mark, so reopening chapter 1
+  after finishing all 100 chapters keeps the overall progress at 100%, and revisiting chapter
+  20 after reading 50 chapters keeps it at the previous level. Reading the first new chapter
+  after that point grows the percentage normally.
+- **Chapter read state is now loaded for every novel format.** Single-file TXT and EPUB
+  chapters map their persisted `novel_chapters.read/position` back into the reader by
+  `sort_index` / EPUB href (previously only directory novels did), preventing repeated
+  completion credits and keeping the chapter list's read marks consistent across restarts.
+- **Legacy progress is migrated into chapter read records once** via database migration 23:
+  each novel's existing `reading_progress` marks the corresponding prefix of chapters as read
+  without unmarking existing read chapters or deleting rows. Existing users therefore keep
+  their progress and can continue increasing it.
+- **Single-file TXT current-chapter tracking no longer depends on overall progress.** New
+  saves store the current chapter index (`#i/<index>`); the detail page resolves that index
+  directly, while the old byte-offset locator (`#@<offset>`) and legacy path-only records
+  remain readable. This keeps “current chapter” correct when the overall percentage is 100%
+  and the user is rereading chapter 1.
+
+## [0.0.5-6] - 2026-12-31
+
+### Added
+
+- **Tapping the already-selected Novels tab now opens the novels library's Filter/Sort/Display
+  panel**, the same way the comics tab does: `NovelsTab.onReselect` sends a non-buffered
+  rendezvous event (`requestSettingsSheetEvent.trySend(Unit)` — dropped if the novels page is not
+  composed to receive it, never queued), `NovelLibraryScreen` collects it and opens its own
+  settings dialog only while the novels slot is the selected tab, and closes that dialog again
+  if the selected tab stops being the novels tab (mirroring the comics library's stale-sheet
+  guard). The 0.0.5-5 reselect anti-mis-touch window is shared by both library tabs, so quickly
+  tapping Novels on the Dashboard still just switches to the novels shelf without popping a
+  panel. The previous no-op behaviour of a second tap on the selected Novels tab is replaced.
+
+## [0.0.5-5] - 2026-12-31
+
+### Fixed
+
+- **Switching tabs from the bottom bar had lost its animation (0.0.5-4)**: the 0.0.5-4 fix made
+  bottom-bar taps jump with `scrollToPage`, which removed the slide. Bottom-bar taps now animate
+  again with a short fixed-duration tween (`BOTTOM_BAR_TAP_SCROLL_MILLIS = 280`,
+  `FastOutSlowInEasing`): the page and the highlighted slab slide to the tapped tab, while rapid
+  alternating taps on the leftmost/rightmost tabs each start a fresh 280 ms slide instead of
+  restarting the long default spring, so the last tap still lands quickly. External tab changes
+  (open-tab events, back to Dashboard, sidebar, same-name switch, the Dashboard library cards)
+  keep the default Pager animation.
+- **Tapping Manga on the Dashboard could pop the comics Filter/Sort/Display sheet again**: with
+  the 0.0.5-4 instant switch, a quick second tap on the Manga tab arrived when the pager was
+  already resting on the Manga page, so it was treated as "tap the already-selected tab again"
+  (the deliberate reselect that opens the comics library sheet). The reselect action now only
+  fires when the selected tab has been committed for at least 500 ms
+  (`RESELECT_MIN_STABLE_MILLIS`), and taps that arrive during a switch animation simply re-target
+  the slide to the tapped tab. Tapping the Manga tab (or the Dashboard "My comic library → Open
+  library" card) from the Dashboard no longer shows that sheet, even when tapped twice quickly.
+- **Swiping between pages (Manga ↔ Dashboard ↔ Novels) often needed two swipes**: the Pager used
+  the default snap positional threshold of 50 % of the page width, so a normal swipe that moved
+  less than half a page and did not fling hard enough snapped back. The home Pager now uses
+  `PagerDefaults.flingBehavior(snapPositionalThreshold = 0.3f)`: dragging past roughly 30 % of the
+  page width commits to the next page. Only the user-gesture snap decision changed; the bottom
+  bar drag / tap behaviour and page content are untouched.
+
+## [0.0.5-4] - 2026-12-31
+
+### Fixed
+
+- **The fast-scroll thumb could slide out of the screen while the novel TOC was collapsed**: the
+  chapter list's `VerticalFastScroller` estimated "remaining" content from the full scroller
+  height instead of the list's real viewport. The novel detail applies its bottom insets (the
+  Scaffold bottom inset plus the 88 dp reserved for the floating button) as modifier padding on
+  the `LazyColumn`, which moves the inner viewport bottom up; with an EPUB whose table of contents
+  is folded down to a handful of top-level groups (e.g. 总目录 + 14 groups of an 1346-chapter book)
+  that constant error is a large fraction of the whole list, so the thumb reached the end while
+  the list still had rows to scroll, and any further scrolling pushed it below the screen.
+  The list scroller now derives the visible range from `LazyListState.layoutInfo`'s real
+  `viewportStartOffset` / `viewportEndOffset` (so it is correct whether padding is applied via
+  the list's modifier or its `contentPadding`), clamps the thumb position to its track, and the
+  novel detail passes the bottom clearance to the scroller so the track ends at the list's visible
+  bottom. Expanded lists, manga chapter lists and the reader TOC sheet keep the same behaviour
+  (their viewport bounds equal the previous calculation).
+- **Bottom navigation bar drag regression (0.0.5-2) reverted**: the 0.0.5-2 change that made the
+  bar's highlight follow the finger *relatively* and added a velocity-based one-page flick was a
+  misreading of the earlier report ("taps on the leftmost / rightmost tabs don't keep up"). It made
+  an ordinary short drag from 漫画 to 仪表盘 fail to switch, and a longer drag jump straight to
+  小说. `FloatingNavigationBar` is back to its pre-0.0.5-2 implementation (absolute slot mapping,
+  spring settle), unchanged in look and geometry.
+- **Quick taps on the bottom bar now register immediately**: switching tabs from the bottom bar
+  uses `scrollToPage` (instant) instead of `animateScrollToPage`, and a tap on the already
+  selected tab while the pager is still moving lands on that page at once. Rapidly alternating
+  taps between 漫画 (leftmost) and 小说 (rightmost) no longer keep restarting a two-page slide
+  animation, so the last tap always wins right away. External tab changes (open-tab events, back
+  to Dashboard, sidebar, same-name switch) still animate as before, and the 0.0.5-2 fix that
+  prevents a repeated Dashboard tap from firing the comics filter sheet during an animation is
+  kept.
+
+## [0.0.5-3] - 2026-12-31
+
+### Fixed
+
+- **Opening a TXT quickly could crash with `NovelEncodingOverrideStore.overrideOf(long)` on a
+  null object reference**: `NovelReaderViewModel` started `initialize()` from an `init` block
+  that sat before `encodingOverrides` (and `largeCache`, `_encodingOverride`, `epubParser`, …)
+  were assigned, using the immediate main dispatcher. On a synchronous SQLite driver the initial
+  query can finish without suspending, so `loadChapters()` could read those fields before the
+  constructor had finished (a retry worked only because the object was then complete). The
+  start is now an `init` block placed after every field declaration and posts with
+  non-immediate `Dispatchers.Main`; it cannot run before construction completes. A source-level
+  regression test pins both properties.
+- **Novel and comic chapter headers differed**: both now share `ChapterOverviewHeader`,
+  `ChapterStats` and the same gap algorithm. Left: total chapters, ascending/descending toggle
+  and read progress (`read/total`), with the missing-chapter count shown inline on the same
+  second line. Right: quick switch to the same-name book of the other type; that region sizes to
+  its label (so English labels are never truncated) and the left region takes the remaining width.
+  The header's height is determined by the always-present two-line content, so showing or
+  hiding the missing count never changes the layout height; text, icons and both click areas
+  are vertically centred. Manga chapter numbering still uses `Chapter.chapterNumber`; novels
+  parse their titles (`第X章/回/节/话`, `Chapter N`, `Ch. N`, `Part N`, Chinese numerals)
+  through `NovelChapterNumbers` and then reuse the same missing-chapter calculation. Novel sort
+  direction is persisted per book by `NovelChapterSortStore`; manga keeps its existing
+  `chapterFlags` direction. Clicking the stats area always flips the direction for both.
+- **Comic missing-chapter dashed separators are removed**: the `MissingChapterCountListItem`
+  rows and the `insertSeparators` pass are gone. Missing chapters are reported only in the
+  shared stats area (still respecting "Hide missing chapter indicators").
+- **「打开所在位置」 failed for the default library root**: the default root is a `file://`
+  URI, which cannot be put into an outgoing `ACTION_VIEW` on Android 7+ (the old code swallowed
+  `FileUriExposedException`). Opening now goes through one shared helper for novels and local
+  comics: resolve the real entry under `root/novel` or `root/comic` and first map its containing
+  folder to an ExternalStorageProvider document URI (`primary:Yomik/novel`, `primary:Yomik/comic/…`),
+  which makes the system file manager (DocumentsUI) open directly at that folder. When the root is
+  not external storage or the file manager does not accept the URI, the fallback uses a narrow
+  FileProvider grant for file-based roots (or the SAF content URI for tree roots), tries the file
+  first and its folder next, tries resolved/directory/fallback MIME types, and reports distinct
+  messages for missing files, no handling app, or an unusable root. `provider_paths.xml` only
+  exposes `Yomik/novel/` and `Yomik/comic/`.
+
+### Added
+
+- **Comic file-management button**: the comic chapter screen's top-right now has a file
+  management button (the same overflow icon and `BookFileMenuButton` used by the novel detail
+  toolbar) immediately to the left of the existing view-mode switch, available for local comics.
+  It offers the same four actions as novels — rescan, open location, reset progress, remove from
+  shelf or delete files — using the same confirmation dialogs and `UnifiedBookActionHandler`
+  for the current comic only.
+- **Quick switch between same-name novel and comic**: when the shelf has a novel and a local
+  comic whose normalized file names match (known extension stripped, NFKC, case and whitespace
+  insensitive), the unified chapter header shows the target type on the right. Switching replaces
+  the current detail screen with the counterpart (new ViewModel, progress and sort state remain
+  per-book) and posts the matching Home tab (`Novels` / `Comics`) so returning to the shelf
+  lands on the correct side. A different name, an empty name, or a book not on the shelf hides the
+  button rather than guess; when several shelf comics share the same normalized name, an exact
+  raw-name candidate is preferred, otherwise the first one in book order is used.
+- **Setting**: `同名小说与漫画快速切换` (default on) in Library → Behavior, also indexed by
+  settings search.
+
+## [0.0.5-2] - 2026-12-30
+
+### Fixed
+
+- **Bottom navigation bar was sluggish to swipe left/right**: the bar used the finger's absolute
+  x to pick a page, so a short quick swipe stopped on the same page and the highlight jumped to
+  the touched slot. Dragging is now relative to where the gesture starts, follows the finger 1:1
+  after touch slop, moves the pager by the same continuous offset, and a flick faster than
+  250 dp/s switches one page in the flick direction. Taps still reach the buttons (horizontal
+  drag detection only claims the gesture after touch slop and consumes its movement, so a
+  drag never fires a click and a tap never turns into a drag). Layout, icons and visual styling
+  are unchanged.
+- **Repeatedly tapping the Dashboard could leave the comics Filter / Sort / Display sheet on
+  screen**: the "tap the already-selected tab again" decision used the eagerly updated
+  `TabNavigator.current` while the pager could still be in transit, and the comics tab's reselect
+  request waited (suspended) in a rendezvous channel that could deliver it later. A reselect is
+  now recognised only when the pager is idle and resting on the tapped page; the reselect event
+  is delivered immediately or dropped (never queued), and a stale comics settings sheet is closed
+  as soon as the selected tab leaves the comics slot. Tapping Dashboard only switches to it (or
+  refreshes it when already resting there); tapping the already-selected comics slot still opens
+  the filter sheet as before.
+- **Novel text selection auto-selected a new sentence when tapping outside the selection**: once
+  a selection existed, any tap on body text queued "expand to sentence". Now only a tap inside
+  the current selection expands it (by union with the sentence, so a manually dragged, larger
+  selection never shrinks and neighbouring sentences are not pulled in). A tap on blank space or
+  unselected text clears the selection immediately, hides its toolbar and both handles, and
+  suppresses page-turn/control toggling for that touch. Long-pressing a character selects exactly
+  that character (one code point, never the layout indent prefix); drag handles still extend the
+  selection manually across sentences and paragraphs.
+- **Novel solid underlines were drawn per character with gaps**: Single Solid and Double Solid
+  are now painted once per laid-out line as continuous rules from the first to the last body
+  glyph, crossing ordinary and repeated spaces, punctuation and mixed CJK/Latin text, and at
+  justified glyph positions. Dashed styles keep their dashed character pattern; the old dashed
+  style is now "Single Dashed" and a new "Double Dashed" draws two parallel dashed rules with the
+  same dash length, gap and row spacing as the solid pair. Wavy stays readable for already-saved
+  preferences. Line wrapping, paragraph spacing, fonts and the underline preference key are
+  unchanged.
+
+## [0.0.5-1] - 2026-12-26
+
+### Fixed
+
+- **Novel text-selection highlight covered the line spacing below the text**: the highlight
+  rectangle used the scaled line box (`getLineTop/getLineBottom` after the reader's line-spacing
+  multiplier), and this reader's line spacing adds all extra leading below the baseline. The
+  old highlight therefore extended into the gap between the current and next line, most visibly
+  at large font sizes and larger line spacing. Selection bands now come from the actual text
+  render geometry — the line's scaled baseline plus the segment paint's `ascent`/`descent` — for
+  single-character, continuous, multi-line, wrapped and cross-paragraph selections. The band
+  follows font size, zoom/scale and typeface changes (no fixed height or clipping), and adjacent
+  lines keep the leading gap unhighlighted. When a selected slice contains a drawn underline,
+  the band bottom is extended by the same geometry the renderer uses (`NovelUnderlineGeometry`,
+  including DOUBLE and WAVY ink below `descent`), so decorations never fall outside the
+  highlight. Selection handles are anchored to the same band bottom. Copy text, selection
+  expansion, dragging and all reader layout are unchanged.
 
 ## [0.0.4] - 2026-12-25
 

@@ -54,6 +54,41 @@ data class NovelSelection(
         val to = if (segmentIndex == s.endSegment) s.endOffset else Int.MAX_VALUE
         return from until to
     }
+
+    /**
+     * Smallest selection that covers both [this] and [other] (both are normalized first).
+     *
+     * Used when a tap expands a selection to its sentence: a manually dragged selection that
+     * already reaches further than the tapped sentence must never shrink, and the expansion must
+     * not drag in any sentence the user did not already cover.
+     */
+    fun union(other: NovelSelection): NovelSelection {
+        val a = normalized()
+        val b = other.normalized()
+        val first = if (NovelSelectionMath.compare(
+                a.startSegment,
+                a.startOffset,
+                b.startSegment,
+                b.startOffset,
+            ) <= 0
+        ) {
+            a
+        } else {
+            b
+        }
+        val last = if (NovelSelectionMath.compare(
+                a.endSegment,
+                a.endOffset,
+                b.endSegment,
+                b.endOffset,
+            ) >= 0
+        ) {
+            a
+        } else {
+            b
+        }
+        return NovelSelection(first.startSegment, first.startOffset, last.endSegment, last.endOffset)
+    }
 }
 
 /** 被拖动的那一端。与 [NovelSelection] 的字典序方向无关（归一化后仍保持指向手指下的手柄）。 */
@@ -110,7 +145,7 @@ object NovelSelectionDragMath {
 }
 
 /**
- * 文本选择相关的**纯函数**：分词边界、整句范围、坐标归一化、复制文本。
+ * 文本选择相关的**纯函数**：词边界工具、整句范围、坐标归一化、复制文本。
  *
  * 全部不依赖 Android 的 `Layout` / `Paint`，因此可以用 JVM 单测把中文分词、标点、
  * 中英混排这三种最容易出错的场景钉死（见 `NovelTextSelectionTest`）。
@@ -118,9 +153,9 @@ object NovelSelectionDragMath {
  * ## 为什么分词要由外部传边界进来
  *
  * 中文没有空格，正确切词必须用 ICU 的字典分词（Android 上是
- * `android.icu.text.BreakIterator`，见 `NovelPagedView.wordBoundaries`）。
- * 那个类在 JVM 单测里不可用，所以这里把「边界数组」作为参数接收：
- * 生产代码传 ICU 的结果，单测传手工边界 —— 两边跑的是**同一段**选择逻辑。
+ * `android.icu.text.BreakIterator`）。那个类在 JVM 单测里不可用，所以词边界
+ * 纯函数把「边界数组」作为参数接收（单测传手工边界）。0.0.5-2 起阅读器的长按
+ * 选择的是手指压住的那一个字形，词边界函数保留为纯工具与回归测试对象。
  */
 object NovelSelectionMath {
 
@@ -245,11 +280,10 @@ object NovelSelectionMath {
     }
 
     /**
-     * 长按初始选词用的实际字符范围（**闭开区间**，`last + 1` 为独占结束下标）。
+     * 按字符下标取完整词范围的实际字符范围（**闭开区间**，`last + 1` 为独占结束下标）。
      *
-     * 必须经过这一层转换：旧版在 `wordRangeAt` 里对 [wordRangeFromBoundaries] 的
-     * `IntRange.last` 又减了一次 1，把 ICU 的 `决定` (1 until 3) 截成了 `决` (1 until 2)。
-     * 那正是「能组词却只选中单个字」的根因，而不是 ICU 的分词能力不足。
+     * 纯工具函数：0.0.5-2 起阅读器长按选中单个字形（见 `NovelPagedView.glyphSelectionAt`），
+     * 不再调用本函数；这里保留原有词边界回归测试所验证的行为，供未来复用。
      *
      * @return 词有意义时返回完整词边界；纯标点/空白或无可用边界时回退到单字符。
      */

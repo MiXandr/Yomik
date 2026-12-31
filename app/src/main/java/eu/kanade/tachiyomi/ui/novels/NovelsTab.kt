@@ -20,6 +20,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import cafe.adriel.voyager.navigator.LocalNavigator
+import cafe.adriel.voyager.navigator.Navigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import cafe.adriel.voyager.navigator.tab.TabOptions
 import eu.kanade.presentation.category.components.CategoryCreateDialog
@@ -40,7 +41,9 @@ import eu.kanade.tachiyomi.ui.home.HomeScreen
 import eu.kanade.tachiyomi.ui.main.MainActivity
 import eu.kanade.tachiyomi.ui.search.GlobalSearchScreen
 import eu.kanade.tachiyomi.util.system.toast
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.receiveAsFlow
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
 import uy.kohesive.injekt.Injekt
@@ -56,12 +59,23 @@ data object NovelsTab : Tab {
             icon = rememberVectorPainter(Icons.Outlined.AutoStories),
         )
 
+    override suspend fun onReselect(navigator: Navigator) {
+        // 与漫画 Tab（LibraryTab）一致：再次点击已选中的小说 Tab 打开小说书库自己的
+        // 筛选/排序/显示面板。Never suspend waiting for the library page: a reselect request
+        // belongs to the tap that produced it. If the page is not composed to receive it right
+        // now (or the user has already navigated elsewhere), drop it instead of leaving it
+        // queued to pop the panel at some later, unrelated moment.
+        requestOpenSettingsSheet()
+    }
+
     @Composable
     override fun Content() {
         val context = LocalContext.current
         val navigator = LocalNavigator.currentOrThrow
         val viewModel = viewModel<NovelLibraryViewModel>()
         val haptic = LocalHapticFeedback.current
+        // remember：Channel.receiveAsFlow() 每个 Channel 只允许取一次，重组时重复取会抛异常。
+        val settingsSheetEvents = remember { requestSettingsSheetEvent.receiveAsFlow() }
 
         val scanState by viewModel.scanState.collectAsStateWithLifecycle()
         val novels by viewModel.novels.collectAsStateWithLifecycle()
@@ -182,6 +196,7 @@ data object NovelsTab : Tab {
             onClickUnselectAll = viewModel::clearSelection,
             onClickSelectAll = viewModel::selectAll,
             onClickInvertSelection = viewModel::invertSelection,
+            settingsSheetEvents = settingsSheetEvents,
             // 底部动作栏：与漫画端共用同一组件（分类 / 删除），由 Scaffold 摆放到底部。
             bottomBar = {
                 LibraryBottomActionMenu(
@@ -347,5 +362,13 @@ data object NovelsTab : Tab {
             viewModel.checkRootOnly()
             viewModel.scanAuto()
         }
+    }
+
+    // For opening the settings sheet from the bottom navigation's "tap the selected tab again".
+    // RENDEZVOUS + trySend: delivered immediately only while the library page is collecting;
+    // never buffered, so no stale event can surface on another tab later.
+    private val requestSettingsSheetEvent = Channel<Unit>()
+    private fun requestOpenSettingsSheet() {
+        requestSettingsSheetEvent.trySend(Unit)
     }
 }

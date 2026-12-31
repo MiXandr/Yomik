@@ -1,7 +1,10 @@
 package eu.kanade.tachiyomi.ui.home
 
+import android.os.SystemClock
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
@@ -15,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerDefaults
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.Icon
@@ -24,9 +28,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -70,6 +77,7 @@ import tachiyomi.presentation.core.components.material.floatingNavigationBarOccu
 import tachiyomi.presentation.core.util.collectAsState
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import kotlin.math.abs
 
 object HomeScreen : Screen() {
 
@@ -82,6 +90,26 @@ object HomeScreen : Screen() {
 
     @Suppress("ConstPropertyName")
     private const val TAB_NAVIGATOR_KEY = "HomeTabs"
+
+    /**
+     * 底栏点击切页的滑动时长（毫秒）。既要能看见整页「滑过去」的切换过程（0.0.5-4 的瞬切
+     * 让切换变得生硬、没有动效），又要让快速左右交替连点最左/最右 Tab 时每一次点击都能在
+     * 很短时间内落到所点页（旧版默认弹簧动画跨两页较慢，每次点击只会打断上一段）。
+     */
+    private const val BOTTOM_BAR_TAP_SCROLL_MILLIS = 280
+
+    /**
+     * 「再次点击已选中的 Tab」只在所选 Tab 已提交超过该时长后才生效（防误触）。
+     * 刚切到某个 Tab 后紧跟着的连点（例如从仪表盘点漫画时连点两下）不应被当成「再次点击
+     * 已选中的漫画 Tab」而弹出筛选/排序/显示面板。
+     */
+    private const val RESELECT_MIN_STABLE_MILLIS = 500L
+
+    /**
+     * 横向滑动翻页的位置阈值（占页宽比例）。默认 0.5 要拖过一半屏幕宽才翻页，轻扫经常弹回
+     * 原页（用户体感「要划两次才能划过来」）；调到 0.3 后拖过约三成页宽即可翻到下一页。
+     */
+    private const val PAGER_SNAP_POSITIONAL_THRESHOLD = 0.3f
 
     /**
      * 底部导航（左 → 右，固定三项）：漫画 → 仪表盘 → 小说（仪表盘居中）。
@@ -145,13 +173,45 @@ object HomeScreen : Screen() {
                 initialPage = tabs.indexOfFirst { isSelectedSlot(tabNavigator.current, it) }.coerceAtLeast(0),
                 pageCount = { tabs.size },
             )
+            // 由底栏点击触发的目标页（-1 = 无）。
+            //
+            // 底栏点击要保留「切换」的滑动动效，但不能像旧版那样每次都启动一段默认弹簧动画：
+            // 快速左右交替连点最左/最右 Tab 时，旧版每次点击都打断上一段并重起一段跨两页的
+            // 长弹簧，页面长期停在途中 —— 用户感受到的就是「按不过来、反应特别愚钝」。
+            // 因此底栏点击单独用一段**短时长**的平移滑动（[BOTTOM_BAR_TAP_SCROLL_MILLIS]）：
+            // 有整页滑动的切换感，也能在很短时间内落到所点页。外部入口（openTabEvent、返回键、
+            // 侧栏、同名切换、仪表盘书库卡片等）不经过这里，仍用默认的 Pager 滑行动画。
+            var quickTapTarget by remember { mutableIntStateOf(-1) }
+            val bottomBarTapSpec = remember {
+                tween<Float>(
+                    durationMillis = BOTTOM_BAR_TAP_SCROLL_MILLIS,
+                    easing = FastOutSlowInEasing,
+                )
+            }
+            // 当前 Tab 被提交（切换）的时刻：用于「再次点击已选中的 Tab」的防误触。
+            // 快速连点（如从仪表盘点漫画时连点两下）的第二下若落在已经静止的所点页上，
+            // 不应被误判为「再次点击已选中的漫画 Tab」而弹出筛选/排序/显示面板。
+            var tabCommitUptime by remember { mutableLongStateOf(0L) }
 
             // External tab changes (sidebar/shortcut/back/openTabEvent or a link on a page) are
             // animated by the same Pager that handles horizontal swipes.
             LaunchedEffect(tabNavigator.current) {
+                tabCommitUptime = SystemClock.elapsedRealtime()
                 val target = tabs.indexOfFirst { isSelectedSlot(tabNavigator.current, it) }
-                if (target >= 0 && pagerState.currentPage != target) {
-                    pagerState.animateScrollToPage(target)
+                // Check that the pager is really *resting* on the target, not merely that its
+                // closest page equals it: an in-flight scroll to another page must be driven back
+                // to the selected tab instead of being mistaken for an already-completed move.
+                if (target >= 0 && !pagerRestingAt(pagerState, target)) {
+                    if (quickTapTarget == target) {
+                        // 底栏点击：短时长滑动，保留切换动效（见 quickTapTarget 的说明）。
+                        quickTapTarget = -1
+                        pagerState.animateScrollToPage(target, animationSpec = bottomBarTapSpec)
+                    } else {
+                        quickTapTarget = -1
+                        pagerState.animateScrollToPage(target)
+                    }
+                } else {
+                    quickTapTarget = -1
                 }
             }
             // A user swipe or a programmatic page jump commits the Voyager Tab only when the
@@ -161,11 +221,20 @@ object HomeScreen : Screen() {
                     .distinctUntilChanged()
                     .collect { page ->
                         val target = tabs.getOrNull(page) ?: return@collect
-                        if (!isSelectedSlot(tabNavigator.current, target)) {
+                        // 只有 Pager 真正静止在该页（不是动画被打断后停在半路）才提交 Tab：
+                        // 快速连点时上一条翻页动画会被打断，`settledPage` 会短暂变成「最近的页」，
+                        // 若据此回写 Tab 就会把用户刚点下的目标改回去（最后一击不生效）。
+                        if (pagerRestingAt(pagerState, page) && !isSelectedSlot(tabNavigator.current, target)) {
                             tabNavigator.current = target
                         }
                     }
             }
+            // 横向滑动翻页用更低的「位置阈值」：拖过约三成页宽即可翻页（旧默认 0.5 要拖过半屏，
+            // 轻扫容易弹回原页，需要再划一次）。只改用户手势的翻页判定，不影响底栏点击动画。
+            val pagerFlingBehavior = PagerDefaults.flingBehavior(
+                state = pagerState,
+                snapPositionalThreshold = PAGER_SNAP_POSITIONAL_THRESHOLD,
+            )
 
             // Provide usable navigator to content screen
             CompositionLocalProvider(
@@ -214,6 +283,7 @@ object HomeScreen : Screen() {
                             // jump even though the pager offset itself is continuous.
                             beyondViewportPageCount = 1,
                             userScrollEnabled = extraTab == null,
+                            flingBehavior = pagerFlingBehavior,
                         ) { page ->
                             val tab = tabs[page]
                             tabNavigator.saveableState(key = "homeTab-${tab.key}", tab) {
@@ -243,11 +313,35 @@ object HomeScreen : Screen() {
                                     tabs = tabs,
                                     pagerState = pagerState,
                                     onSelect = { index ->
-                                        val tab = tabs[index]
-                                        if (isSelectedSlot(tabNavigator.current, tab)) {
+                                        val tab = tabs.getOrNull(index) ?: return@HomeFloatingNavigationBar
+                                        // "Tap the already-selected tab again" is judged against
+                                        // the pager's real resting page, not against the eagerly
+                                        // updated TabNavigator.current. A repeated tap on the
+                                        // Dashboard while a page switch is still animating is
+                                        // therefore never reinterpreted as a reselect of whatever
+                                        // tab happened to be selected before (the comics tab's
+                                        // reselect opens the Filter/Sort/Display sheet).
+                                        val atRestOnClickedPage = pagerRestingAt(pagerState, index)
+                                        val wasCommitted = isSelectedSlot(tabNavigator.current, tab)
+                                        val tabStable = SystemClock.elapsedRealtime() - tabCommitUptime >=
+                                            RESELECT_MIN_STABLE_MILLIS
+                                        if (atRestOnClickedPage && wasCommitted && tabStable) {
                                             scope.launch { tab.onReselect(navigator) }
                                         } else {
-                                            tabNavigator.current = tab
+                                            if (!wasCommitted) {
+                                                // 底栏点击：短时长滑动，LaunchedEffect 按 quickTapTarget 走快动画。
+                                                quickTapTarget = index
+                                                tabNavigator.current = tab
+                                            } else if (!atRestOnClickedPage) {
+                                                // 已经提交但 Pager 还在旅途（动画途中）：用短滑动落到所点页，
+                                                // 避免旧动画继续把页面带走；保留切换动效。
+                                                scope.launch {
+                                                    pagerState.animateScrollToPage(
+                                                        index,
+                                                        animationSpec = bottomBarTapSpec,
+                                                    )
+                                                }
+                                            }
                                         }
                                     },
                                     onDragPosition = { fraction ->
@@ -386,6 +480,20 @@ object HomeScreen : Screen() {
                 tint = if (selected) selectedTint else idleTint,
             )
         }
+    }
+
+    /**
+     * True only when the home pager is idle and exactly on [index].
+     *
+     * [PagerState.currentPage] alone is not enough: while an animated page change is in flight
+     * it already reports the destination page even though the pager is still scrolling, and a
+     * swipe that is still settling may momentarily report the old page. Requiring an idle pager
+     * with zero offset makes every navigation decision use the page the user can actually see.
+     */
+    private fun pagerRestingAt(pagerState: PagerState, index: Int): Boolean {
+        return !pagerState.isScrollInProgress &&
+            pagerState.currentPage == index &&
+            abs(pagerState.currentPageOffsetFraction) < 1e-4f
     }
 
     /**

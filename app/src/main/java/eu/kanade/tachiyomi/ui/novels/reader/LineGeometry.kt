@@ -1,5 +1,6 @@
 package eu.kanade.tachiyomi.ui.novels.reader
 
+import tachiyomi.domain.novel.service.NovelUnderlineStyle
 import kotlin.math.roundToInt
 
 /**
@@ -159,5 +160,132 @@ object LineGeometry {
         val start = (first.coerceIn(0, maxLine) - linesAbove.coerceAtLeast(0)).coerceAtLeast(0)
         val end = (last.coerceIn(0, maxLine) + linesBelow.coerceAtLeast(0)).coerceAtMost(maxLine)
         return if (start <= end) start..end else IntRange.EMPTY
+    }
+}
+
+/**
+ * Geometry of the reader's decoration-only underline, read by **both** the renderer and the
+ * selection highlight.
+ *
+ * `drawUnderlineSegment` used to inline these formulas while `selectionRects` only knew about
+ * the line box. Any decoration drawn below `descent` (DOUBLE and WAVY do, especially on fonts
+ * with a tight descent) could therefore sit outside the highlight. Sharing one source means
+ * the decoration rectangle cannot drift from what is actually painted.
+ */
+object NovelUnderlineGeometry {
+
+    /** Underline thickness in physical px; scales with the glyph but stays visible. */
+    fun strokeWidth(textSize: Float): Float = maxOf(1.8f, textSize * 0.055f)
+
+    /** Distance from the baseline to the middle of a single underline. */
+    fun centerOffset(textSize: Float): Float = textSize * 0.17f
+
+    /** Centre-to-centre separation of the DOUBLE pair (also the gap used by dashes). */
+    fun rowGap(strokeWidth: Float, textSize: Float): Float = maxOf(strokeWidth * 1.7f, textSize * 0.10f)
+
+    fun dashLength(strokeWidth: Float, textSize: Float): Float = maxOf(strokeWidth * 2.8f, textSize * 0.18f)
+
+    fun wavePeriod(strokeWidth: Float, textSize: Float): Float = maxOf(strokeWidth * 4f, textSize * 0.34f)
+
+    fun waveAmplitude(strokeWidth: Float, textSize: Float): Float = maxOf(strokeWidth * 0.9f, textSize * 0.05f)
+
+    fun waveStep(textSize: Float): Float = maxOf(1.5f, textSize * 0.045f)
+
+    /**
+     * The farthest below-baseline ink of [style], in px relative to the baseline.
+     *
+     * The stroke is centred on its path, so half of [strokeWidth] is part of the painted ink.
+     * DOUBLE and WAVY reach further down than the single rule; all four styles are derived from
+     * the same formulas `drawUnderlineSegment` uses, never from a guessed fixed height.
+     */
+    fun lowestInkOffset(textSize: Float, style: NovelUnderlineStyle): Float {
+        if (style == NovelUnderlineStyle.NONE) return 0f
+        val stroke = strokeWidth(textSize)
+        val half = stroke * 0.5f
+        val centre = centerOffset(textSize)
+        return when (style) {
+            NovelUnderlineStyle.SINGLE, NovelUnderlineStyle.DASHED -> centre + half
+            NovelUnderlineStyle.DOUBLE, NovelUnderlineStyle.DOUBLE_DASHED -> centre + rowGap(stroke, textSize) + half
+            NovelUnderlineStyle.WAVY -> centre + waveAmplitude(stroke, textSize) + half
+            NovelUnderlineStyle.NONE -> 0f
+        }
+    }
+}
+
+/** One line's selection band in the coordinate space it was computed for. */
+data class NovelTextBand(val top: Float, val bottom: Float)
+
+/**
+ * The **rendered** vertical band of body glyphs, used as the selection highlight's top/bottom.
+ *
+ * Root cause of the old oversized highlight: `selectionRects` used
+ * `Layout.getLineTop/getLineBottom` after applying this reader's line-spacing multiplier. The
+ * reader's line spacing is implemented by multiplying the natural line box while keeping the
+ * baseline offset fixed, so **all** of the extra leading appears below the baseline. Using that
+ * scaled line box made the highlight cover the entire gap between the current and next line.
+ *
+ * `Paint.FontMetrics.ascent/descent` describe the glyph area itself, independent of line
+ * spacing. The baseline is already positioned by [LineGeometry.scaledBaseline], so a band built
+ * from `baseline + ascent` .. `baseline + descent` stays glued to the text at every multiplier,
+ * font size, scale and typeface. If the selected slice really contains a drawn underline, the
+ * bottom is extended by [NovelUnderlineGeometry.lowestInkOffset] so DOUBLE/WAVY rules cannot
+ * fall outside the highlight. No fixed height and no clipping are involved.
+ */
+object NovelTextBandGeometry {
+
+    fun of(
+        baseline: Float,
+        ascent: Float,
+        descent: Float,
+        textSize: Float,
+        underlineStyle: NovelUnderlineStyle,
+        underlineDrawn: Boolean,
+    ): NovelTextBand {
+        val glyphBottom = baseline + descent
+        val bottom = if (underlineDrawn) {
+            maxOf(glyphBottom, baseline + NovelUnderlineGeometry.lowestInkOffset(textSize, underlineStyle))
+        } else {
+            glyphBottom
+        }
+        return NovelTextBand(baseline + ascent, bottom)
+    }
+
+    /**
+     * Unions the measured glyph ink bounds (relative to the same baseline) into [band].
+     *
+     * `Paint.getTextBounds` rounds its integer bounds outward, so a real glyph can paint a
+     * fraction of a pixel past the (float) ascent/descent on some font/size combinations.
+     * Unioning — never shrinking — keeps the footer band as tight as the metrics while
+     * guaranteeing that every actually painted glyph stays inside the selection highlight.
+     * An empty ink rect (whitespace-only slice) leaves the band unchanged.
+     */
+    fun includeInk(
+        band: NovelTextBand,
+        baseline: Float,
+        inkTop: Float,
+        inkBottom: Float,
+    ): NovelTextBand {
+        if (inkBottom <= inkTop) return band
+        return NovelTextBand(
+            top = minOf(band.top, baseline + inkTop),
+            bottom = maxOf(band.bottom, baseline + inkBottom),
+        )
+    }
+
+    /**
+     * Whether the drawn slice `[from, to)` contains at least one decorated (non-whitespace)
+     * glyph. Mirrors `drawInlineDecoration`, which paints no underline for whitespace, so a
+     * whitespace-only selection does not reserve space for an underline that is never drawn.
+     */
+    fun hasUnderlineInk(text: CharSequence, from: Int, to: Int): Boolean {
+        val start = from.coerceIn(0, text.length)
+        val end = to.coerceIn(start, text.length)
+        var i = start
+        while (i < end) {
+            val cp = Character.codePointAt(text, i)
+            if (!Character.isWhitespace(cp) && !Character.isSpaceChar(cp)) return true
+            i += Character.charCount(cp)
+        }
+        return false
     }
 }

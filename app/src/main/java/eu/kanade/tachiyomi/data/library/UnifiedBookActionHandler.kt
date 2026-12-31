@@ -66,6 +66,7 @@ class UnifiedBookActionHandler(
     private val coverCache: CoverCache,
     private val tocExpansionStore: NovelTocExpansionStore,
     private val encodingOverrides: NovelEncodingOverrideStore,
+    private val novelChapterSortStore: tachiyomi.domain.novel.service.NovelChapterSortStore,
     private val appContext: android.content.Context,
 ) {
 
@@ -295,6 +296,8 @@ class UnifiedBookActionHandler(
                     // 编码覆盖也按 novelId 存，而 SQLite rowid 会被复用；不清会让新书
                     // 继承上一本书的强制编码（表现为新书突然乱码，且用户找不到原因）。
                     runCatching { encodingOverrides.clear(target.id) }
+                    // 章节排序方向同样按 novelId 持久化，删书后一并清理（同样涉及 rowid 复用）。
+                    runCatching { novelChapterSortStore.clear(target.id) }
                 }
             }
         } catch (e: Exception) {

@@ -27,13 +27,17 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import cafe.adriel.voyager.navigator.tab.LocalTabNavigator
 import eu.kanade.presentation.category.visualName
 import eu.kanade.presentation.library.components.LibraryLocateUi
 import eu.kanade.presentation.library.components.LibraryScrollableTabRow
 import eu.kanade.presentation.library.components.LibraryToolbar
 import eu.kanade.presentation.library.components.LibraryToolbarTitle
 import eu.kanade.tachiyomi.data.novel.NovelLibraryState
+import eu.kanade.tachiyomi.ui.novels.NovelsTab
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import tachiyomi.domain.category.model.Category
@@ -144,10 +148,32 @@ fun NovelLibraryScreen(
     locate: LibraryLocateUi? = null,
     /** 与漫画书库一致：搜索状态首行提供全局搜索入口。 */
     onGlobalSearchClicked: (() -> Unit)? = null,
+    /** 外部要求打开筛选/排序/显示面板（再次点击已选中的小说 Tab）。null = 不组合该 effect。 */
+    settingsSheetEvents: Flow<Unit>? = null,
     bottomBar: @Composable () -> Unit = {},
 ) {
     var searchActive by rememberSaveable { mutableStateOf(false) }
     var showSettingsDialog by rememberSaveable { mutableStateOf(false) }
+
+    // 与漫画端（LibraryTab → ComicLibraryPage）同构：「再次点击已选中的小说 Tab」由
+    // NovelsTab 的 RENDEZVOUS Channel 送来一个事件，这里只在小说槽位被选中时打开小说自己的
+    // 筛选/排序/显示面板；其它时候收到的迟到事件一律忽略。
+    val tabNavigator = LocalTabNavigator.current
+    if (settingsSheetEvents != null) {
+        LaunchedEffect(settingsSheetEvents) {
+            settingsSheetEvents.collectLatest {
+                if (tabNavigator.current is NovelsTab) showSettingsDialog = true
+            }
+        }
+    }
+    // Pager 会让相邻页保持组合：从小说页离开（程序化切 Tab）时若面板还开着，它会继续盖在
+    // 别的 Tab 上。与漫画端一致：一旦当前选中的不是小说槽位就把它关掉。
+    val selectedTab = tabNavigator.current
+    LaunchedEffect(selectedTab) {
+        if (selectedTab !is NovelsTab && showSettingsDialog) {
+            showSettingsDialog = false
+        }
+    }
 
     // 列数：与漫画书架同一套规则（0 = 自适应 128dp；否则固定列数），
     // 由 ViewModel 传入的偏好值 + 当前屏幕方向决定。

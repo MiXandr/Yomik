@@ -247,6 +247,7 @@ class AppModule(val app: Application) : InjektModule {
                 coverCache = get(),
                 tocExpansionStore = get(),
                 encodingOverrides = get(),
+                novelChapterSortStore = get(),
                 appContext = app,
             )
         }

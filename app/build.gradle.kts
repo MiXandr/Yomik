@@ -148,16 +148,13 @@ android {
         // 更低的**降级安装**，那是 `adb install -d` 的场景，与覆盖安装无关）。
         // 本次 0.0.3 → 0.0.4-1 正常递增（300 → 401）。
         // ============================================================
-val appVersionName = "0.0.4"
+val appVersionName = "0.0.5"
+        // 正式版本名不带 "-构建号" 时推导值会回落到 500，低于已发布并安装的 0.0.5-6（506）。
+        // 0.0.5 正式版沿用这一轮迭代的递增序号 507，保证可通过 adb install -r 覆盖升级。
+        val appVersionCode = 507
 
         versionName = appVersionName
-        versionCode = appVersionName
-            .split('-', limit = 2)
-            .let { parts ->
-                val nums = parts[0].split('.').map { it.toIntOrNull() ?: 0 } + List(3) { 0 }
-                val build = parts.getOrNull(1)?.toIntOrNull() ?: 0
-                nums[0] * 1_000_000 + nums[1] * 10_000 + nums[2] * 100 + build
-            }
+        versionCode = appVersionCode
 
         buildConfigField("String", "COMMIT_COUNT", "\"${getLatestCommitCount()}\"")
         buildConfigField("String", "COMMIT_SHA", "\"${getLatestCommitSha()}\"")

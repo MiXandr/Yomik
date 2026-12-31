@@ -3,21 +3,21 @@ package tachiyomi.domain.novel.content
 import kotlin.math.roundToLong
 
 /**
- * 整本小说的阅读进度模型 —— 全应用唯一进度口径。
+ * 整本小说的阅读进度模型。
  *
- * 三个功能（搜索结果里的阅读进度、阅读器底部百分比、手动输入百分比跳转）必须使用同一套
- * 计算与反算规则，否则会出现「搜索结果写 53.2%，跳过去底部显示 52.9%」这类不一致。
+ * 这里有两套**不能混用**的口径：
  *
- * ## 口径
+ * 1. **整体阅读进度**（[overallFromReadState] / [nextOverall]）：按已读章节记录计算，
+ *    供阅读器底部、详情页、书架/仪表盘使用，只增不减；回看旧章节不会降低它。
+ * 2. **位置换算**（[overall] / [resolve]）：把“当前章节下标 + 章内比例”与百分数互转，
+ *    只用于按百分比跳转和搜索命中位置展示。它不表示读完了多少章节，绝不能拿它覆盖
+ *    持久化的整体阅读进度。
  *
- * `overall = (chapterIndex + withinChapterFraction) / chapterCount`
+ * 位置换算公式：`position = (chapterIndex + withinChapterFraction) / chapterCount`
  *
  * - [chapterCount] = 阅读器实际加载的章节数（EPUB 已剔除纯封面页、TXT 已按识别出的章节切分）。
  * - [withinChapterFraction] = 该章在自己的**已排版文档**中的位置（`ChapterDoc.fractionAt`），
  *   即「本章可滚动范围」的比例 —— 不是字节比例，也不是字符比例。
- * - 该口径与 `novels.reading_progress` 现有落库值、小说详情页/书库/仪表盘显示的进度完全一致，
- *   因此不需要新增任何持久化字段，也不会让旧数据失真。
- *
  * 反算（跳转）是上式在**同一份章节结构**上的精确逆运算：先按章节数定位章节，再把章内余量
  * 作为章内 fraction。绝不按文件字节数乘百分比 —— 那样对多章节 TXT / EPUB 必然错位。
  *
@@ -52,6 +52,75 @@ object NovelProgress {
         val i = chapterIndex.coerceIn(0, chapterCount - 1)
         val f = fraction.coerceIn(0f, 1f).toDouble()
         return ((i.toDouble() + f) / chapterCount.toDouble()).coerceIn(0.0, 1.0)
+    }
+
+    /**
+     * 按**已读章节记录**计算整本阅读进度（与 [overall] 的“当前位置”口径严格区分）。
+     *
+     * 公式：
+     *
+     * `overall = (已读完章节数 + 当前未读章节的章内进度) / 章节总数`
+     *
+     * - [readChapterCount] 是 `novel_chapters.read` 中已标记读完的章节数。当前打开的章节
+     *   就算在中间位置，只要还没读完，就不计入已读章节数。
+     * - 章内进度只加给**阅读前沿**（[firstUnreadChapterIndex]）：用户顺着读到的下一章。
+     *   回看旧章节、跳到后面的未读章节，或者打开的是已读章节，都不会额外增加百分比。
+     * - 不使用 [currentChapterIndex] 的章节序号乘以均分来估算整体进度；它只用于判断当前
+     *   打开的章节是不是阅读前沿。因此全书读完后回看第 1 章，读过的章节数仍是
+     *   [chapterCount]，结果仍为 100%。
+     *
+     * 这是只考虑“已读记录”的计算；历史最高进度由调用方通过 [nextOverall] 保留。
+     */
+    fun overallFromReadState(
+        readChapterCount: Int,
+        chapterCount: Int,
+        firstUnreadChapterIndex: Int?,
+        currentChapterIndex: Int,
+        currentFraction: Float,
+        currentChapterRead: Boolean,
+    ): Double {
+        if (chapterCount <= 0) return 0.0
+        val read = readChapterCount.coerceIn(0, chapterCount)
+        if (read >= chapterCount) return 1.0
+        val onFrontier = !currentChapterRead && currentChapterIndex == firstUnreadChapterIndex
+        val partial = if (onFrontier && currentFraction.isFinite()) {
+            currentFraction.coerceIn(0f, 1f).toDouble()
+        } else {
+            0.0
+        }
+        return ((read.toDouble() + partial) / chapterCount.toDouble()).coerceIn(0.0, 1.0)
+    }
+
+    /**
+     * 计算新的**整体阅读进度**：在历史最高进度 [storedProgress] 与按已读记录算出的值之间
+     * 取较大者，确保普通阅读/回看永远不降低进度。
+     *
+     * 显式“重置阅读进度”不走这里（它由 `resetReadingProgress` 直接清零），否则用户将无法
+     * 重置已读完的书。
+     */
+    fun nextOverall(
+        storedProgress: Double,
+        readChapterCount: Int,
+        chapterCount: Int,
+        firstUnreadChapterIndex: Int?,
+        currentChapterIndex: Int,
+        currentFraction: Float,
+        currentChapterRead: Boolean,
+    ): Double {
+        val stored = if (storedProgress.isFinite()) {
+            storedProgress.coerceIn(0.0, 1.0)
+        } else {
+            0.0
+        }
+        val fromReads = overallFromReadState(
+            readChapterCount = readChapterCount,
+            chapterCount = chapterCount,
+            firstUnreadChapterIndex = firstUnreadChapterIndex,
+            currentChapterIndex = currentChapterIndex,
+            currentFraction = currentFraction,
+            currentChapterRead = currentChapterRead,
+        )
+        return maxOf(stored, fromReads)
     }
 
     /**

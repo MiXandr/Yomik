@@ -83,6 +83,40 @@ class NovelChapterLocatorTest {
     }
 
     @Test
+    fun `txt locator can encode the current chapter index independently of progress`() {
+        val encoded = NovelChapterLocator.forTxtIndex("n01.txt", 29)
+        encoded shouldBe "n01.txt#i/29"
+
+        val parsed = NovelChapterLocator.parse(encoded)
+        parsed.shouldBeInstanceOf<NovelChapterLocator.Target.TxtIndex>()
+        (parsed as NovelChapterLocator.Target.TxtIndex).relativePath shouldBe "n01.txt"
+        parsed.chapterIndex shouldBe 29
+
+        // 无论整本阅读进度是什么，章节序号都直接解析为第 30 个虚拟章节。
+        NovelChapterLocator.resolveIndex(
+            value = encoded,
+            relativePath = txt,
+            chapterPaths = List(100) { txt },
+        ) shouldBe 29
+    }
+
+    @Test
+    fun `txt index locator rejects an out of range chapter`() {
+        NovelChapterLocator.resolveIndex(
+            value = NovelChapterLocator.forTxtIndex(txt, 100),
+            relativePath = txt,
+            chapterPaths = List(100) { txt },
+        ) shouldBe null
+    }
+
+    @Test
+    fun `legacy byte offset marker is still parsed after chapter index support`() {
+        val parsed = NovelChapterLocator.parse("n01.txt#@9000")
+        parsed.shouldBeInstanceOf<NovelChapterLocator.Target.TxtOffset>()
+        (parsed as NovelChapterLocator.Target.TxtOffset).byteOffset shouldBe 9000L
+    }
+
+    @Test
     fun `offset beyond the last chapter start resolves to the last chapter`() {
         val starts = listOf(0L, 1200L, 9000L)
         // 文件被追加了内容：偏移超过最后一章起始 → 仍是最后一章，绝不回到第一章。

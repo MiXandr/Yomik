@@ -1,6 +1,5 @@
 package eu.kanade.tachiyomi.ui.novels
 
-import android.content.Intent
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -23,11 +22,7 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.Check
-import androidx.compose.material.icons.outlined.MoreVert
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -65,12 +60,18 @@ import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.Navigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import com.hippo.unifile.UniFile
+import eu.kanade.presentation.chapters.ChapterOverviewHeader
+import eu.kanade.presentation.chapters.ChapterSwitchTarget
+import eu.kanade.presentation.components.BookFileMenuActions
+import eu.kanade.presentation.components.BookFileMenuButton
+import eu.kanade.presentation.components.ResetBookProgressDialog
 import eu.kanade.presentation.library.DeleteLibraryMangaDialog
 import eu.kanade.presentation.novel.NovelCover
 import eu.kanade.presentation.util.Screen
 import eu.kanade.tachiyomi.data.library.BookshelfTarget
 import eu.kanade.tachiyomi.data.library.ShelfActionResult
 import eu.kanade.tachiyomi.data.library.UnifiedBookActionHandler
+import eu.kanade.tachiyomi.data.library.handleShelfActionResult
 import eu.kanade.tachiyomi.data.novel.NovelLibraryScanner
 import eu.kanade.tachiyomi.data.novel.epub.EpubChapter
 import eu.kanade.tachiyomi.data.novel.epub.EpubNovelParser
@@ -78,25 +79,37 @@ import eu.kanade.tachiyomi.data.novel.epub.NovelTocLeaf
 import eu.kanade.tachiyomi.data.novel.epub.NovelTocNode
 import eu.kanade.tachiyomi.data.novel.epub.buildNovelTocTree
 import eu.kanade.tachiyomi.data.novel.epub.expandableTocPaths
+import eu.kanade.tachiyomi.ui.home.HomeScreen
+import eu.kanade.tachiyomi.ui.manga.MangaScreen
 import eu.kanade.tachiyomi.ui.novels.reader.NovelReaderEntry
 import eu.kanade.tachiyomi.ui.novels.reader.NovelReaderScreen
 import eu.kanade.tachiyomi.ui.novels.reader.NovelTocRow
 import eu.kanade.tachiyomi.ui.novels.reader.UniFileByteSource
 import eu.kanade.tachiyomi.ui.novels.reader.buildTocRows
+import eu.kanade.tachiyomi.util.system.openBookLocationWithFeedback
 import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.lang.launchNonCancellable
+import tachiyomi.domain.chapter.service.ChapterStats
+import tachiyomi.domain.chapter.service.chapterStatsOf
+import tachiyomi.domain.library.model.SameNameBookMatcher
+import tachiyomi.domain.library.service.LibraryPreferences
+import tachiyomi.domain.manga.model.Manga
+import tachiyomi.domain.manga.repository.MangaRepository
 import tachiyomi.domain.novel.content.LargeTxtIndexCache
 import tachiyomi.domain.novel.content.NovelChapterLocator
+import tachiyomi.domain.novel.content.NovelChapterNumbers
 import tachiyomi.domain.novel.content.NovelProgress
 import tachiyomi.domain.novel.content.TxtNovelParser
 import tachiyomi.domain.novel.model.MetadataStatus
@@ -106,8 +119,10 @@ import tachiyomi.domain.novel.model.NovelFormat
 import tachiyomi.domain.novel.model.NovelType
 import tachiyomi.domain.novel.model.ReadingStatus
 import tachiyomi.domain.novel.repository.NovelRepository
+import tachiyomi.domain.novel.service.NovelChapterSortStore
 import tachiyomi.domain.novel.service.NovelTocExpansionStore
 import tachiyomi.domain.storage.service.LocalLibraryRoot
+import tachiyomi.source.local.LocalSource
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.VerticalFastScroller
 import tachiyomi.presentation.core.components.material.Scaffold
@@ -137,6 +152,9 @@ class NovelDetailScreen(
         val tocLeaves by viewModel.tocLeaves.collectAsStateWithLifecycle()
         val tocExpanded by viewModel.tocExpanded.collectAsStateWithLifecycle()
         val tocReady by viewModel.tocReady.collectAsStateWithLifecycle()
+        val sortDescending by viewModel.sortDescending.collectAsStateWithLifecycle()
+        val hideMissingChapters by viewModel.hideMissingChapters.collectAsStateWithLifecycle()
+        val switchToMangaId by viewModel.switchToMangaId.collectAsStateWithLifecycle()
 
         val snackbarHostState = remember { SnackbarHostState() }
         val scope = rememberCoroutineScope()
@@ -170,7 +188,13 @@ class NovelDetailScreen(
                     onBack = { navigator.pop() },
                     onRescan = viewModel::rescan,
                     onOpenLocation = {
-                        openLocation(context, rootUri, currentNovel, snackbarHostState, scope)
+                        openBookLocationWithFeedback(
+                            context = context,
+                            snackbarHostState = snackbarHostState,
+                            scope = scope,
+                            libraryDir = LocalLibraryRoot.NOVEL_DIR,
+                            relativePath = currentNovel.relativePath,
+                        )
                     },
                     onDeleteRecord = { showDeleteDialog = true },
                     onResetProgress = { showResetProgressDialog = true },
@@ -188,6 +212,16 @@ class NovelDetailScreen(
                 tocExpanded = tocExpanded,
                 tocReady = tocReady,
                 contentPadding = contentPadding,
+                sortDescending = sortDescending,
+                hideMissingChapters = hideMissingChapters,
+                switchToMangaId = switchToMangaId,
+                onFlipSort = viewModel::flipChapterSortDirection,
+                onSwitchToManga = { mangaId ->
+                    // 导航状态同步：先把 Home 当前槽位切到漫画（返回书架即落漫画 Tab），
+                    // 再用漫画详情替换当前小说详情、不把旧页留在返回栈。
+                    HomeScreen.openTabNow(HomeScreen.Tab.ComicShelf)
+                    navigator.replace(MangaScreen(mangaId))
+                },
                 // 本页已不再有「收藏 / 标记完成」入口（用户要求只保留「开始阅读」）。
                 // ViewModel 里的 toggleFavorite()/markCompleted() 及其数据链路仍然保留，
                 // 供书库、备份恢复等其它位置使用，未删除任何业务逻辑。
@@ -232,25 +266,10 @@ class NovelDetailScreen(
         }
 
         if (showResetProgressDialog) {
-            AlertDialog(
+            // 与漫画详情页共用同一个确认框（文案与确认逻辑同源）。
+            ResetBookProgressDialog(
                 onDismissRequest = { showResetProgressDialog = false },
-                title = { Text(stringResource(MR.strings.novel_reset_progress)) },
-                text = { Text(stringResource(MR.strings.novel_reset_progress_message)) },
-                confirmButton = {
-                    TextButton(
-                        onClick = {
-                            showResetProgressDialog = false
-                            viewModel.resetProgress()
-                        },
-                    ) {
-                        Text(stringResource(MR.strings.action_ok))
-                    }
-                },
-                dismissButton = {
-                    TextButton(onClick = { showResetProgressDialog = false }) {
-                        Text(stringResource(MR.strings.action_cancel))
-                    }
-                },
+                onConfirm = { viewModel.resetProgress() },
             )
         }
 
@@ -266,21 +285,8 @@ class NovelDetailScreen(
                 onDeleteFiles = {
                     showDeleteDialog = false
                     viewModel.deleteFiles { result ->
-                        // 与漫画端**同一套判定**（ShelfActionResult.succeeded = 移除 + 删除 +
-                        // 本来就不在）：只有 refused / failed / sharedReference 才算真的失败。
-                        // 旧实现在这里检查的是 LocalFileRemover.Result，与书架页的分支不一致。
-                        when {
-                            result.busy -> Unit // 已有批次在跑：什么都不做，不当成失败上报。
-                            result.succeeded > 0 -> {
-                                // 记录已清理（或本来就不存在），退出详情页。
-                                navigator.pop()
-                            }
-                            result.sharedReference > 0 -> context.toast(
-                                MR.strings.delete_files_shared_reference,
-                            )
-                            result.refused > 0 -> context.toast(MR.strings.delete_files_refused)
-                            else -> context.toast(MR.strings.delete_files_failed)
-                        }
+                        // 与漫画端共用同一套结果判定（handleShelfActionResult）。
+                        handleShelfActionResult(context, result) { navigator.pop() }
                     }
                 },
             )
@@ -297,8 +303,6 @@ private fun NovelDetailToolbar(
     onResetProgress: () -> Unit,
     scrollBehavior: androidx.compose.material3.TopAppBarScrollBehavior,
 ) {
-    var menuExpanded by remember { mutableStateOf(false) }
-
     TopAppBar(
         title = {},
         navigationIcon = {
@@ -307,39 +311,15 @@ private fun NovelDetailToolbar(
             }
         },
         actions = {
-            IconButton(onClick = { menuExpanded = true }) {
-                Icon(Icons.Outlined.MoreVert, contentDescription = stringResource(MR.strings.action_more))
-            }
-            DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
-                DropdownMenuItem(
-                    text = { Text(stringResource(MR.strings.novel_rescan)) },
-                    onClick = {
-                        menuExpanded = false
-                        onRescan()
-                    },
-                )
-                DropdownMenuItem(
-                    text = { Text(stringResource(MR.strings.novel_open_location)) },
-                    onClick = {
-                        menuExpanded = false
-                        onOpenLocation()
-                    },
-                )
-                DropdownMenuItem(
-                    text = { Text(stringResource(MR.strings.novel_reset_progress)) },
-                    onClick = {
-                        menuExpanded = false
-                        onResetProgress()
-                    },
-                )
-                DropdownMenuItem(
-                    text = { Text(stringResource(MR.strings.novel_remove_or_delete)) },
-                    onClick = {
-                        menuExpanded = false
-                        onDeleteRecord()
-                    },
-                )
-            }
+            // 与漫画详情页右上角的功能按钮共用同一个菜单组件（四项动作与文案同源）。
+            BookFileMenuButton(
+                actions = BookFileMenuActions(
+                    onRescan = onRescan,
+                    onOpenLocation = onOpenLocation,
+                    onResetProgress = onResetProgress,
+                    onRemoveOrDelete = onDeleteRecord,
+                ),
+            )
         },
         scrollBehavior = scrollBehavior,
     )
@@ -355,6 +335,11 @@ private fun NovelDetailContent(
     tocExpanded: Set<String>,
     tocReady: Boolean,
     contentPadding: androidx.compose.foundation.layout.PaddingValues,
+    sortDescending: Boolean,
+    hideMissingChapters: Boolean,
+    switchToMangaId: Long?,
+    onFlipSort: () -> Unit,
+    onSwitchToManga: (Long) -> Unit,
     onStartReading: () -> Unit,
     onOpenChapter: (NovelChapter) -> Unit,
     onOpenLeaf: (String?, Int?) -> Unit,
@@ -362,7 +347,30 @@ private fun NovelDetailContent(
 ) {
     // 树形目录的可见行只依赖（树, 展开集合），在可组合作用域内预计算一次；
     // 展开/折叠只增删受影响的行，不重建整树、不重新解析。
-    val tocRows = remember(tocTree, tocExpanded) { buildTocRows(tocTree, tocExpanded) }
+    // 倒序时镜像整棵树（顶层与各层 children 都反转），可见行恰好是正序的逆序；
+    // 节点 path / chapterIndex 不变，因此展开状态与点击跳转章节都不受影响。
+    val tocRows = remember(tocTree, tocExpanded, sortDescending) {
+        buildTocRows(if (sortDescending) mirrorTocTree(tocTree) else tocTree, tocExpanded)
+    }
+    // 统一章节统计（与漫画共用 ChapterStats / chapterStatsOf / ChapterOverviewHeader）：
+    // 小说没有 chapterNumber 列，编号从章节标题解析（NovelChapterNumbers），缺章算法共用。
+    val chapterStats: ChapterStats = remember(tocLeaves, chapters) {
+        if (tocLeaves.isNotEmpty()) {
+            val readIds = chapters.asSequence().filter { it.read }.map { it.id }.toHashSet()
+            chapterStatsOf(
+                numbers = tocLeaves.map { NovelChapterNumbers.fromTitle(it.title) ?: -1.0 },
+                readFlags = tocLeaves.map { leaf -> leaf.chapterId != null && leaf.chapterId in readIds },
+            )
+        } else {
+            chapterStatsOf(
+                numbers = chapters.map { NovelChapterNumbers.fromTitle(it.title) ?: -1.0 },
+                readFlags = chapters.map { it.read },
+            )
+        }
+    }
+    val displayedChapters = remember(chapters, sortDescending) {
+        if (sortDescending) chapters.asReversed() else chapters
+    }
     // 真机性能（2026-12-08 / 0.21.3.16）：已读章节判定原本写成
     // `chapters.any { it.id == chapterId && it.read }`，位于**行级 trailing lambda** 里 ——
     // 每个可见目录行、每次重组都要对整章列表做一次线性扫描；大部头 EPUB 上是
@@ -390,6 +398,10 @@ private fun NovelDetailContent(
             // 列表内容已自带 contentPadding（含状态栏内边距），拇指轨道同样要让开，
             // 否则顶部一段轨道会被工具栏遮住。
             topContentPadding = contentPadding.calculateTopPadding(),
+            // LazyColumn 的底部留白（Scaffold 底部内边距 + 给悬浮按钮预留的 88dp）是加在
+            // modifier 上的；滚动条轨道要按同样留白收底，否则拇指会一路画到屏幕最底、
+            // 盖住底部区域（折叠目录时最明显）。
+            bottomContentPadding = contentPadding.calculateBottomPadding() + 88.dp,
             endContentPadding = contentPadding.calculateEndPadding(LocalLayoutDirection.current),
         ) {
             LazyColumn(
@@ -512,15 +524,17 @@ private fun NovelDetailContent(
                     }
                 }
 
-                if (chapters.isNotEmpty()) {
-                    item {
-                        Text(
-                            text = stringResource(MR.strings.chapters),
-                            style = MaterialTheme.typography.titleMedium,
-                            modifier = Modifier.padding(
-                                horizontal = MaterialTheme.padding.medium,
-                                vertical = MaterialTheme.padding.small,
-                            ),
+                if (tocLeaves.isNotEmpty() || chapters.isNotEmpty()) {
+                    item(key = "chapter-overview-header") {
+                        // 与漫画详情页共用同一个固定高度章节统计区域：左侧章节总数+排序切换
+                        // （含阅读进度、缺章数量），右侧同名小说/漫画切换（不存在时不渲染）。
+                        ChapterOverviewHeader(
+                            stats = chapterStats,
+                            descending = sortDescending,
+                            hideMissingChapters = hideMissingChapters,
+                            switchTarget = switchToMangaId?.let { ChapterSwitchTarget.COMIC },
+                            onFlipSort = onFlipSort,
+                            onSwitchTarget = switchToMangaId?.let { id -> { onSwitchToManga(id) } },
                         )
                     }
                     when {
@@ -591,7 +605,7 @@ private fun NovelDetailContent(
                         }
                         else -> {
                             // 非 EPUB（TXT 单文件/目录小说）或 EPUB 解析失败回退：平铺章节列表（最终态）。
-                            items(chapters, key = { it.id }) { chapter ->
+                            items(displayedChapters, key = { it.id }) { chapter ->
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -688,6 +702,10 @@ private fun resolveCurrentChapterTitle(novel: Novel, chapters: List<NovelChapter
             }?.title
                 ?: chapters.firstOrNull { it.relativePath == target.href }?.title
 
+        // 当前版本：单文件 TXT 直接存章节序号（0-based），不再依赖整体进度反算。
+        is NovelChapterLocator.Target.TxtIndex ->
+            chapters.getOrNull(target.chapterIndex)?.title
+
         // 单文件 TXT 新记录：按章节起始字节精确定位。
         // 章节行里没有字节偏移列，因此用 sortIndex 作为章节序号的反算依据：
         // 扫描器写入的 sortIndex 就是阅读顺序下标，与阅读器的章节序列一一对应。
@@ -748,35 +766,14 @@ private fun formatBytes(bytes: Long): String {
     }
 }
 
-/** 小说存储目录（相对于「本地阅读库」根）。与 NovelLibraryScanner / Reader 保持一致。 */
-private const val NOVEL_DIR = "novel"
-
-private fun openLocation(
-    context: android.content.Context,
-    rootUri: String,
-    novel: Novel,
-    snackbarHostState: SnackbarHostState,
-    scope: kotlinx.coroutines.CoroutineScope,
-) {
-    try {
-        val root = UniFile.fromUri(context, rootUri.toUri())
-        val novelDir = root?.findFile(NOVEL_DIR)
-        val target = novel.relativePath.split('/').fold(novelDir) { current, segment -> current?.findFile(segment) }
-        val uri = target?.uri
-        if (uri != null) {
-            val intent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, if (target.isDirectory) "resource/folder" else "*/*")
-                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            }
-            context.startActivity(intent)
-            return
-        }
-    } catch (_: Exception) {
+/**
+ * 章节倒序显示用的 TOC 镜像：顶层与每层 children 顺序同时反转，path / chapterIndex 不变。
+ * 镜像树的前序遍历结果恰好是原树前序遍历的逆序（正序 ↔ 倒序）。
+ */
+private fun mirrorTocTree(nodes: List<NovelTocNode>): List<NovelTocNode> =
+    nodes.asReversed().map { node ->
+        if (node.children.isEmpty()) node else node.copy(children = mirrorTocTree(node.children))
     }
-    scope.launch {
-        snackbarHostState.showSnackbar(context.stringResource(MR.strings.novel_open_location_failed))
-    }
-}
 
 /** A tree leaf of the home-page navigation: a real chapter the leaf opens. */
 data class NovelDetailLeaf(
@@ -829,6 +826,9 @@ class NovelDetailViewModel(
     /** 与阅读器/扫描器共享的大 TXT 字节索引缓存（P1-12）。 */
     private val largeTxtIndexCache: LargeTxtIndexCache = Injekt.get(),
     private val context: android.content.Context = Injekt.get(),
+    private val libraryPreferences: LibraryPreferences = Injekt.get(),
+    private val mangaRepository: MangaRepository = Injekt.get(),
+    private val chapterSortStore: NovelChapterSortStore = Injekt.get(),
 ) : ViewModel() {
 
     val novel: StateFlow<Novel?> = repository.getNovelByIdAsFlow(novelId)
@@ -840,6 +840,28 @@ class NovelDetailViewModel(
     // 与 LocalLibraryRoot 保持一致：novelLibraryRoot 未显式设置时回退到默认存储目录，
     // 否则默认配置（未设置小说 root）下列表能扫描到小说但详情/阅读器打不开文件。
     val rootUri: StateFlow<String> = MutableStateFlow(localLibraryRoot.getRootUri())
+
+    /** 章节列表是否倒序显示（按书持久化，默认正序）。点击统计区域左侧切换。 */
+    private val _sortDescending = MutableStateFlow(chapterSortStore.isDescending(novelId))
+    val sortDescending: StateFlow<Boolean> = _sortDescending.asStateFlow()
+
+    /** 全局「隐藏缺失章节提示符」偏好：与漫画端读取同一个 key。 */
+    val hideMissingChapters: StateFlow<Boolean> = libraryPreferences.hideMissingChapters.changes()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), libraryPreferences.hideMissingChapters.get())
+
+    /**
+     * 同名漫画快速切换目标（mangaId）；不存在 / 开关关闭 / 当前小说不在书架上时恒为 null。
+     * 随小说、本地书架漫画与全局开关实时更新：删除漫画或关闭开关后按钮立即消失。
+     */
+    val switchToMangaId: StateFlow<Long?> = combine(
+        repository.getNovelByIdAsFlow(novelId),
+        mangaRepository.getFavoritesBySourceId(LocalSource.ID),
+        libraryPreferences.sameNameBookSwitch.changes(),
+    ) { novel, shelfMangas, enabled ->
+        resolveSwitchToMangaId(novel, shelfMangas, enabled)
+    }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /** 主页导航目录树（EPUB 保留原始层级；非 EPUB 为无层级的叶子列表）。 */
     private val _tocTree = MutableStateFlow<List<NovelTocNode>>(emptyList())
@@ -873,6 +895,24 @@ class NovelDetailViewModel(
         val next = if (path in current) current - path else current + path
         _tocExpanded.value = next
         NovelDetailTocExpansion.save(tocExpansionStore, novelId, expandablePaths, next)
+    }
+
+    /** 翻转当前小说的章节排序方向（正序 ↔ 倒序），按书持久化，不改章节内容/阅读进度。 */
+    fun flipChapterSortDirection() {
+        _sortDescending.value = chapterSortStore.flip(novelId)
+    }
+
+    /**
+     * 解析同名漫画（快速切换目标）：规范化文件名后完全相等才算关联。
+     * 只匹配书架上（favorite）、非隐藏的本地漫画；当前小说不在书架上或开关关闭时返回 null。
+     */
+    private fun resolveSwitchToMangaId(novel: Novel?, shelfMangas: List<Manga>, enabled: Boolean): Long? {
+        if (!enabled || novel == null || !novel.onShelf || novel.hidden) return null
+        return SameNameBookMatcher.findMatch(
+            sourcePath = novel.relativePath,
+            candidates = shelfMangas.filter { it.favorite && !it.hidden },
+            pathOf = { it.url },
+        )?.id
     }
 
     /**
@@ -951,7 +991,7 @@ class NovelDetailViewModel(
             // 这里对单文件 TXT 直接用与阅读器**同一份**流式索引（共享 LargeTxtIndexCache）
             // 生成目录，保证章名、章数、顺序与阅读器完全一致；索引失败才回退 DB。
             val liveChapters = if (n.format == NovelFormat.TXT && n.type == NovelType.SINGLE_FILE) {
-                txtChaptersForDetail(n)
+                txtChaptersForDetail(n, dbChapters)
             } else {
                 null
             }
@@ -994,7 +1034,10 @@ class NovelDetailViewModel(
      *  - 文件未变时几乎零成本（读缓存），不会每次进详情页都重扫大文件；
      *  - 索引失败（文件不可读/过大）返回 null，调用方回退 DB，不阻断页面。
      */
-    private fun txtChaptersForDetail(novel: Novel): List<NovelDetailLeaf>? = runCatching {
+    private fun txtChaptersForDetail(
+        novel: Novel,
+        dbChapters: List<NovelChapter>,
+    ): List<NovelDetailLeaf>? = runCatching {
         val file = resolveNovelFile(novel.relativePath) ?: return@runCatching null
         val size = file.length()
         if (size <= 0L) return@runCatching null
@@ -1010,7 +1053,19 @@ class NovelDetailViewModel(
         if (index.chapters.isEmpty()) return@runCatching null
         // 单文件 TXT 的各章共享 relativePath，阅读器用 sortIndex 定位；
         // 详情页只需要可读的章名列表（点击时按 index 跳章，由 TOC_CHAPTER + index 处理）。
-        index.chapters.map { ch -> NovelDetailLeaf(ch.title, novel.relativePath, null) }
+        // 同时把扫描器写入的 DB 章节行 id 对应回来：统一章节统计里的「已读 a/b」与目录
+        // 勾选依赖 readChapterIds（按章节 id 匹配），没有 id 时实时目录永远显示 0 已读。
+        // 优先按「同下标 + 同标题」匹配（扫描器与阅读器共用同一份流式索引，顺序一致），
+        // 下标对不上（旧版 DB 过期）时按同标题兜底，仍找不到则为 null（宁可不标已读）。
+        val dbSamePath = dbChapters.filter { it.relativePath == novel.relativePath }
+        val dbByTitle = dbSamePath.groupBy { it.title }
+        index.chapters.mapIndexed { i, ch ->
+            val id = dbSamePath.getOrNull(i)
+                ?.takeIf { it.title == ch.title }
+                ?.id
+                ?: dbByTitle[ch.title]?.firstOrNull()?.id
+            NovelDetailLeaf(ch.title, novel.relativePath, id)
+        }
     }.getOrNull()
 
     private fun resolveNovelFile(relativePath: String): UniFile? {
@@ -1018,7 +1073,7 @@ class NovelDetailViewModel(
         if (uri.isBlank()) return null
         return try {
             val root = UniFile.fromUri(context, uri.toUri())
-            val novelDir = root?.findFile(NOVEL_DIR)
+            val novelDir = root?.findFile(LocalLibraryRoot.NOVEL_DIR)
             relativePath.split('/').fold(novelDir) { acc, segment -> acc?.findFile(segment) }
         } catch (_: Exception) {
             null
@@ -1070,6 +1125,9 @@ class NovelDetailViewModel(
             // （需求二第 6 条：已删除的目录不应继续保留无效状态）。此前只清了进度，
             // 漏了这一步。
             tocExpansionStore.clear(current.id)
+            // 章节排序方向按 novelId 持久化：同 SQLite rowid 复用风险，一并清掉。
+            chapterSortStore.clear(current.id)
+            _sortDescending.value = false
             // 目录树磁盘缓存同样要清：缓存文件名就是 novelId，而 SQLite 的 rowid 会被复用，
             // 留着会让"新书"命中"旧书"的目录树（指纹 size:lastModified 只能挡住大多数情况，
             // 同一本书的副本会同时满足）。invalidate() 此前没有任何调用点。

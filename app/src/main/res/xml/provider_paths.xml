@@ -53,4 +53,15 @@
     <external-path
         name="ext_pictures"
         path="Pictures" />
+
+    <!-- 0.0.5-3：「打开文件所在位置」把默认本地阅读库里的书籍条目交给文件管理器/查看器。
+         只暴露默认库根（<共享存储>/Yomik）下的 novel/ 与 comic/ 两个窄目录 —— 不含
+         autobackup、下载或共享存储的其它内容；库根被用户改成 SAF 目录时走 content:// URI，
+         不依赖这里的映射。 -->
+    <external-path
+        name="library_novel"
+        path="Yomik/novel/" />
+    <external-path
+        name="library_comic"
+        path="Yomik/comic/" />
 </paths>

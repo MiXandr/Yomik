@@ -10,8 +10,8 @@ import java.io.File
  * `NovelPagedView` 触摸状态机的源码回归约束（2026-12-24 修复）。
  *
  * 这些是语句顺序/职责归属问题：
- *  - 已有选区时点正文只准调用选句函数，不得调用复制回调；
- *  - 停止惯性、点空白只收起/停住，不得翻页或选句；
+ *  - 已有选区时只有点在选区矩形内才准备扩句；点在选区外的文字/空白立即取消选区；
+ *  - 停止惯性、点选区外只收起/停住，不得翻页或选句；
  *  - 长按只能由实际 glyph 的 strict hit 启动。
  *
  * 真正的坐标命中、句子边界、缩进切片由 [NovelTextSelectionTest] 的纯函数测试覆盖；
@@ -39,13 +39,15 @@ class NovelSelectionTapCopyTest {
     }
 
     @Test
-    fun `tapping actual text while a selection exists arms sentence selection and never copy`() {
+    fun `tapping inside the selection arms sentence expansion and never copy`() {
         val src = viewSource()
         val down = downBlock(src)
 
-        // Existing selection + a tap on a real glyph: pending sentence selection (not copy).
-        down shouldContain "hitTestText(event.x, event.y) != null"
+        // Existing selection + a tap inside the current selection: pending sentence expansion
+        // (not copy). A tap on any other text must NOT reach this branch.
+        down shouldContain "if (!stoppedInertia && tapInsideSelection(event.x, event.y))"
         down shouldContain "pendingSentenceSelection = true"
+        down shouldNotContain "if (!stoppedInertia && hitTestText(event.x, event.y) != null)"
         down shouldNotContain "onCopySelection"
         down shouldNotContain "copySelectionToClipboard()"
         down shouldNotContain "copyCurrentSelection()"
@@ -56,23 +58,44 @@ class NovelSelectionTapCopyTest {
     }
 
     @Test
-    fun `ACTION_UP sentence selection only changes the selection so another tap can switch it`() {
+    fun `a tap outside the selection clears it immediately and never queues sentence selection`() {
         val src = viewSource()
-        val selectBlock = src.substringAfter("private fun selectSentenceAt(").substringBefore("\n    }")
+        val down = downBlock(src)
+        val handleBranch = down.substringAfter("val handle = handleAt(event.x, event.y)")
+        val insideBranch = handleBranch.substringAfter("if (!stoppedInertia && tapInsideSelection(event.x, event.y))")
 
+        // After the inside-selection branch returns, every other position (blank OR other text)
+        // falls through to clearSelection() + suppressTapForTouch; there is no hitTestText /
+        // sentence-selection call on that path.
+        val outsideBranch = insideBranch.substringAfter("return true", "")
+        (outsideBranch.isNotEmpty()) shouldBe true
+        outsideBranch shouldContain "clearSelection()"
+        outsideBranch shouldContain "suppressTapForTouch = true"
+        outsideBranch shouldNotContain "pendingSentenceSelection = true"
+        outsideBranch shouldNotContain "hitTestText"
+        outsideBranch shouldNotContain "selectSentenceAt"
+        outsideBranch shouldNotContain "expandSelectionToSentenceAt"
+    }
+
+    @Test
+    fun `ACTION_UP expands the current selection to its sentence without copying`() {
+        val src = viewSource()
+        val selectBlock = src.substringAfter("private fun expandSelectionToSentenceAt(").substringBefore("\n    }")
+
+        selectBlock shouldContain "val current = selection?.normalized() ?: return false"
         selectBlock shouldContain "NovelSelectionMath.sentenceSelectionAt("
-        selectBlock shouldContain "selection = sentence"
+        selectBlock shouldContain "selection = current.union(sentence)"
         selectBlock shouldContain "publishSelectionUi()"
         selectBlock shouldNotContain "onCopySelection"
         selectBlock shouldNotContain "copyCurrentSelection"
         selectBlock shouldNotContain "clearSelection"
 
-        // The ACTION_UP branch hands the tap to selectSentenceAt, not to the clipboard.
+        // The ACTION_UP branch hands the tap to expandSelectionToSentenceAt, not to the clipboard.
         val upStart = src.indexOf("MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->")
         (upStart >= 0) shouldBe true
         val up = src.substring(upStart)
         up shouldContain "pendingSentenceSelection"
-        up shouldContain "selectSentenceAt(event.x, event.y)"
+        up shouldContain "expandSelectionToSentenceAt(event.x, event.y)"
         up shouldNotContain "copySentenceFromSelection"
     }
 
@@ -101,7 +124,8 @@ class NovelSelectionTapCopyTest {
         val down = downBlock(src)
         down shouldContain "val stoppedInertia = flingActive"
         down shouldContain "if (selection != null)"
-        down shouldContain "if (!stoppedInertia && hitTestText(event.x, event.y) != null)"
+        down shouldContain "if (!stoppedInertia && tapInsideSelection(event.x, event.y))"
+        down shouldContain "clearSelection()"
         down shouldContain "suppressTapForTouch = true"
         down shouldContain "if (stoppedInertia)"
 
@@ -122,8 +146,23 @@ class NovelSelectionTapCopyTest {
         schedule shouldContain
             "if (dragging || !isAttachedToWindow || windowVisibility != View.VISIBLE) return@Runnable"
         schedule shouldContain "val hit = hitTestText(x, y) ?: return@Runnable"
-        schedule shouldContain "wordSelectionAt(hit)"
+        schedule shouldContain "glyphSelectionAt(hit)"
+        schedule shouldNotContain "wordSelectionAt"
         schedule shouldNotContain "onCopySelection"
+    }
+
+    @Test
+    fun `long press selects exactly the pressed glyph and stays out of layout prefixes`() {
+        val src = viewSource()
+        val glyphBlock = src.substringAfter("private fun glyphSelectionAt(").substringBefore("private fun selectionRects(")
+        glyphBlock shouldContain "hit.segment.bodyStart"
+        glyphBlock shouldContain "Character.codePointAt(text, start)"
+        glyphBlock shouldContain "Character.charCount(codePoint)"
+        glyphBlock shouldContain "NovelSelection(hit.segmentIndex, start, hit.segmentIndex, end)"
+        glyphBlock shouldNotContain "BreakIterator"
+        glyphBlock shouldNotContain "wordBoundaries"
+        // Tapping inside the selection is the only path that expands the selection to a sentence.
+        glyphBlock shouldNotContain "sentenceSelectionAt"
     }
 
     @Test
@@ -165,5 +204,52 @@ class NovelSelectionTapCopyTest {
         dragBlock shouldContain "val anchorX = fingerX - dragGrabOffsetX"
         dragBlock shouldContain "val anchorY = fingerY - dragGrabOffsetY"
         dragBlock shouldContain "hitTestTextForDrag(anchorX, anchorY - 0.5f)"
+    }
+
+    @Test
+    fun `selection rectangles use the glyph band and share underline geometry with the renderer`() {
+        val src = viewSource()
+        val rectBlock = src.substringAfter("private fun selectionRects(")
+            .substringBefore("private fun selectionBand(")
+        // The highlight must be anchored to the real baseline + paint metrics, not the scaled
+        // line box (the old bug made it cover the leading below the text).
+        rectBlock shouldContain "val band = selectionBand(seg, layout, line, selStart, visualEnd)"
+        rectBlock shouldContain "bandBase + band.top"
+        rectBlock shouldContain "bandBase + band.bottom"
+        rectBlock shouldNotContain "scaledLineTop"
+        rectBlock shouldNotContain "getLineBottom(line)"
+        rectBlock shouldNotContain "getLineHeight("
+
+        val bandBlock = src.substringAfter("private fun selectionBand(")
+            .substringBefore("private fun handlePositions(")
+        bandBlock shouldContain "NovelTextBandGeometry.of("
+        bandBlock shouldContain "ascent = segPaint.ascent()"
+        bandBlock shouldContain "descent = segPaint.descent()"
+        bandBlock shouldContain "textSize = segPaint.textSize"
+        bandBlock shouldContain "LineGeometry.scaledBaseline("
+        bandBlock shouldContain "NovelTextBandGeometry.hasUnderlineInk(layout.text, selStart, visualEnd)"
+        bandBlock shouldContain "segPaint.getTextBounds(inkText, selStart, visualEnd, ink)"
+        bandBlock shouldContain
+            "NovelTextBandGeometry.includeInk(band, baseline, ink.top.toFloat(), ink.bottom.toFloat())"
+
+        // One geometry source: the renderer and the band must never disagree on how far the
+        // underline reaches below the baseline.
+        val underlineBlock = src.substringAfter("private fun drawUnderlineSegment(")
+            .substringBefore("private fun drawDoc(")
+        underlineBlock shouldContain "NovelUnderlineGeometry.strokeWidth(textSize)"
+        underlineBlock shouldContain "NovelUnderlineGeometry.centerOffset(textSize)"
+        underlineBlock shouldContain "NovelUnderlineGeometry.rowGap(stroke, textSize)"
+        underlineBlock shouldContain "NovelUnderlineGeometry.dashLength(stroke, textSize)"
+        underlineBlock shouldContain "NovelUnderlineGeometry.wavePeriod(stroke, textSize)"
+        underlineBlock shouldContain "NovelUnderlineGeometry.waveAmplitude(stroke, textSize)"
+        underlineBlock shouldContain "NovelUnderlineGeometry.waveStep(textSize)"
+        underlineBlock shouldNotContain "textSize * 0.17f"
+        underlineBlock shouldNotContain "textSize * 0.055f"
+
+        // Handles stay attached to the selection band instead of the old scaled line bottom.
+        val handleBlock = src.substringAfter("private fun handlePositions(")
+            .substringBefore("private fun drawSelection(")
+        handleBlock shouldContain "selectionBand(seg, layout, line, sliceStart, sliceEnd)"
+        handleBlock shouldContain "val y = topPad + seg.docY - viewTop + band.bottom"
     }
 }

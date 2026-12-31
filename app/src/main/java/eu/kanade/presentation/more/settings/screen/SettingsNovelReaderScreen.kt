@@ -191,7 +191,8 @@ object SettingsNovelReaderScreen : SearchableSettings {
             preferenceItems = listOf(
                 Preference.PreferenceItem.ListPreference(
                     preference = preferences.underlineStyle,
-                    entries = NovelUnderlineStyle.entries.associateWith { stringResource(it.labelRes()) },
+                    entries = NovelUnderlineStyle.optionsFor(preferences.underlineStyle.get())
+                        .associateWith { stringResource(it.labelRes()) },
                     title = stringResource(MR.strings.novel_underline_style),
                 ),
                 Preference.PreferenceItem.SwitchPreference(
