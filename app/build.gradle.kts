@@ -247,6 +247,9 @@ val appVersionName = "0.0.5"
     }
 
     sourceSets {
+        // 第三方法律声明集中放在仓库根 meta/，但 OpenCC 的许可证/声明仍须随 APK 打包到
+        // opencc/ 原有路径（运行时字典仍在 src/main/resources/opencc）。
+        getByName("main").resources.srcDir(rootProject.file("meta/apk-resources"))
         getByName("preview").res.directories.add("src/debug/res")
         getByName("benchmark").res.directories.add("src/debug/res")
     }

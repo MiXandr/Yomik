@@ -63,7 +63,6 @@ these checks.
 
 ## Getting help
 
-- Read the [project README](https://github.com/MiXandr/Yomik/blob/main/README.md).
 - Search and open [issues](https://github.com/MiXandr/Yomik/issues).
 - Yomik is based on [Mihon](https://github.com/mihonapp/mihon); upstream documentation describes
   Mihon, not Yomik-specific behaviour, and upstream services are not run by this project.
