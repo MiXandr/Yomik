@@ -34,7 +34,7 @@ Development builds made before the first public release carried Mihon's version 
 | 0.0.5-4 | 2026-12-31 | Novel detail fast-scroll thumb no longer runs off-screen when the TOC is folded; bottom bar drag restored to pre-0.0.5-2 behaviour and bottom-bar taps switch instantly |
 | 0.0.5-5 | 2026-12-31 | Bottom-bar tab taps slide again (short tween instead of the 0.0.5-4 instant jump); tapping Manga on the Dashboard no longer pops the comics Filter/Sort/Display sheet; easier horizontal page swipes |
 | 0.0.5-6 | 2026-12-31 | Tapping the already-selected Novels tab opens the novels library's Filter/Sort/Display panel, matching the comics tab |
-| 0.0.5 | 2026-12-31 | Novel overall reading progress is monotonic and computed from read chapters, independent of the current reading position |
+| 0.0.5 | 2026-12-31 | Novel overall reading progress is monotonic and computed from read chapters; stable toolbar same-name switch, underline spacing/dashes and right-edge selection fixes |
 
 ## [Unreleased]
 
@@ -64,6 +64,26 @@ Development builds made before the first public release carried Mihon's version 
   directly, while the old byte-offset locator (`#@<offset>`) and legacy path-only records
   remain readable. This keeps “current chapter” correct when the overall percentage is 100%
   and the user is rereading chapter 1.
+- **The same-name comic/novel switch now stays in one fixed spot on both detail pages.**
+  The switch no longer lives inside the chapter overview header (whose vertical position
+  follows each page's different cover/info/action layout). Both pages use the shared
+  `BookSwitchButton`, a fixed 48dp icon-only action placed after all other actions (the
+  right-most slot) in the novel toolbar and in the manga toolbar for phone list, phone grid
+  and tablet layouts. Tapping the same position twice switches there and back; the comic
+  multi-select action mode keeps its existing toolbar and hides the switch.
+- **All underline styles now sit with a clearly visible gap below the text.** The shared
+  underline baseline offset increased from 0.17em to 0.28em, moving single, double, dashed,
+  double-dashed and legacy wavy rules away from the glyph bottoms. Selection bands follow
+  `NovelUnderlineGeometry.lowestInkOffset`, so the highlight still contains the decoration.
+- **Dashed and double-dashed underlines are now continuous per line instead of per glyph.**
+  Each line is drawn as one run across its body glyphs (spaces included); dashes are longer
+  (0.32em) with a separate 0.16em horizontal gap, flat ends and equal full-length dashes
+  centred in the run with no clipped final stub. The horizontal gap is independent of the
+  vertical double-row spacing; legacy wavy is also continuous with the same offset.
+- **The right-most glyph on a justified novel line can be selected directly again.** Strict
+  long-press/tap hit testing now bounds the stretched text by the real drawn glyph edges
+  (`stretched.first()..stretched.last()`) instead of the natural `Layout.getLineRight()`,
+  which the rendered line exceeds whenever justification adds spacing.
 
 ## [0.0.5-6] - 2026-12-31
 

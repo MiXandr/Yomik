@@ -468,6 +468,23 @@ class NovelTextSelectionTest {
     }
 
     @Test
+    fun `rightmost stretched glyph is addressed beyond the natural line right`() {
+        // Natural line right = 130 (100..110, 110..120, 120..130). With 20px extra spread
+        // across two gaps, the renderer draws the last glyph at 140..150 — entirely to the
+        // right of Layout.getLineRight(). Hit testing must accept that drawn extent.
+        val starts = NovelGlyphGeometry.starts(
+            lineLeft = 100f,
+            widths = floatArrayOf(10f, 10f, 10f),
+            step = 10f,
+        )
+        val naturalLineRight = 130f
+        assertTrue(starts.last() > naturalLineRight)
+        assertEquals(150f, starts.last())
+        assertEquals(2, NovelGlyphGeometry.charIndexAt(starts, 145f))
+        assertEquals(3, NovelGlyphGeometry.nearestBoundary(starts, 149f))
+    }
+
+    @Test
     fun `justified nearest boundary maps handle drags to real glyph edges`() {
         val starts = NovelGlyphGeometry.starts(0f, floatArrayOf(10f, 10f, 10f), 5f)
         assertEquals(0, NovelGlyphGeometry.nearestBoundary(starts, -2f))

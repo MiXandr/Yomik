@@ -376,4 +376,55 @@ class NovelTextBandGeometryTest {
         assertFalse(NovelUnderlineStyle.NONE.isSolid)
         assertFalse(NovelUnderlineStyle.NONE.isDashed)
     }
+
+    @Test
+    fun `every underline style leaves a visible gap below the baseline`() {
+        for (size in listOf(18f, 24f, 36f, 48f, 54f, 72f, 96f)) {
+            val stroke = NovelUnderlineGeometry.strokeWidth(size)
+            val topInkOffset = NovelUnderlineGeometry.centerOffset(size) - stroke * 0.5f
+            // The old 0.17em centre offset put the top of the rule at ~0.1425em, touching the
+            // bottom of CJK glyphs. The new geometry starts at least 0.22em below the baseline
+            // for every style (all styles share centerOffset).
+            assertTrue(
+                topInkOffset >= size * 0.22f,
+                "size=$size: top of underline ink at ${topInkOffset / size}em is too close to text",
+            )
+        }
+    }
+
+    @Test
+    fun `dashed rhythm uses longer dashes with a common two to one gap`() {
+        for (size in listOf(18f, 24f, 36f, 48f, 54f, 72f, 96f)) {
+            val stroke = NovelUnderlineGeometry.strokeWidth(size)
+            val dash = NovelUnderlineGeometry.dashLength(stroke, size)
+            val gap = NovelUnderlineGeometry.dashGap(stroke, size)
+            assertTrue(dash >= size * 0.30f, "size=$size: dash ${dash / size}em is too short")
+            assertTrue(gap >= size * 0.15f, "size=$size: gap ${gap / size}em is too small")
+            val ratio = dash / gap
+            assertTrue(ratio in 1.8f..2.2f, "size=$size: dash/gap ratio $ratio is not ~2:1")
+            // The horizontal dash gap is independent from the vertical double-row gap.
+            assertTrue(gap < NovelUnderlineGeometry.rowGap(stroke, size) * 2f)
+        }
+    }
+
+    @Test
+    fun `dash count only uses full length dashes that fit the run`() {
+        val dash = 10f
+        val gap = 5f
+        assertEquals(0, NovelUnderlineGeometry.dashCount(0f, dash, gap))
+        assertEquals(0, NovelUnderlineGeometry.dashCount(20f, 0f, gap))
+        assertEquals(1, NovelUnderlineGeometry.dashCount(10f, dash, gap))
+        assertEquals(1, NovelUnderlineGeometry.dashCount(24.9f, dash, gap))
+        assertEquals(2, NovelUnderlineGeometry.dashCount(25f, dash, gap))
+        assertEquals(2, NovelUnderlineGeometry.dashCount(39.9f, dash, gap))
+        assertEquals(3, NovelUnderlineGeometry.dashCount(40f, dash, gap))
+        assertEquals(4, NovelUnderlineGeometry.dashCount(60f, dash, gap))
+        for (width in listOf(11f, 20f, 25f, 26f, 39.9f, 40f, 100f, 543.2f)) {
+            val count = NovelUnderlineGeometry.dashCount(width, dash, gap)
+            val used = count * dash + (count - 1) * gap
+            assertTrue(used <= width + 1e-4f, "width=$width count=$count used=$used")
+            // One more full dash (plus its separating gap) cannot fit.
+            assertTrue(used + dash + gap > width - 1e-4f, "width=$width count=$count used=$used")
+        }
+    }
 }

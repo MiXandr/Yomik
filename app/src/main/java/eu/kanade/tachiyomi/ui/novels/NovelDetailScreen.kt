@@ -19,7 +19,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
-import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.Check
 import androidx.compose.material3.CircularProgressIndicator
@@ -61,9 +60,10 @@ import cafe.adriel.voyager.navigator.Navigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import com.hippo.unifile.UniFile
 import eu.kanade.presentation.chapters.ChapterOverviewHeader
-import eu.kanade.presentation.chapters.ChapterSwitchTarget
 import eu.kanade.presentation.components.BookFileMenuActions
 import eu.kanade.presentation.components.BookFileMenuButton
+import eu.kanade.presentation.components.BookSwitchButton
+import eu.kanade.presentation.components.BookSwitchTarget
 import eu.kanade.presentation.components.ResetBookProgressDialog
 import eu.kanade.presentation.library.DeleteLibraryMangaDialog
 import eu.kanade.presentation.novel.NovelCover
@@ -176,6 +176,13 @@ class NovelDetailScreen(
             navigator.push(screen)
         }
 
+        // 同名作品切换：先同步 Home 当前槽位到漫画（返回书架即落漫画 Tab），再用漫画
+        // 详情替换当前小说详情、不保留旧页在返回栈。工具栏按钮与内容区使用同一目标 id。
+        val switchToManga: (Long) -> Unit = { mangaId ->
+            HomeScreen.openTabNow(HomeScreen.Tab.ComicShelf)
+            navigator.replace(MangaScreen(mangaId))
+        }
+
         val currentNovel = novel
         if (currentNovel == null) {
             LoadingScreen()
@@ -198,6 +205,8 @@ class NovelDetailScreen(
                     },
                     onDeleteRecord = { showDeleteDialog = true },
                     onResetProgress = { showResetProgressDialog = true },
+                    switchTarget = switchToMangaId?.let { BookSwitchTarget.COMIC },
+                    onSwitchTarget = switchToMangaId?.let { id -> { switchToManga(id) } },
                     scrollBehavior = scrollBehavior,
                 )
             },
@@ -214,14 +223,7 @@ class NovelDetailScreen(
                 contentPadding = contentPadding,
                 sortDescending = sortDescending,
                 hideMissingChapters = hideMissingChapters,
-                switchToMangaId = switchToMangaId,
                 onFlipSort = viewModel::flipChapterSortDirection,
-                onSwitchToManga = { mangaId ->
-                    // 导航状态同步：先把 Home 当前槽位切到漫画（返回书架即落漫画 Tab），
-                    // 再用漫画详情替换当前小说详情、不把旧页留在返回栈。
-                    HomeScreen.openTabNow(HomeScreen.Tab.ComicShelf)
-                    navigator.replace(MangaScreen(mangaId))
-                },
                 // 本页已不再有「收藏 / 标记完成」入口（用户要求只保留「开始阅读」）。
                 // ViewModel 里的 toggleFavorite()/markCompleted() 及其数据链路仍然保留，
                 // 供书库、备份恢复等其它位置使用，未删除任何业务逻辑。
@@ -301,6 +303,8 @@ private fun NovelDetailToolbar(
     onOpenLocation: () -> Unit,
     onDeleteRecord: () -> Unit,
     onResetProgress: () -> Unit,
+    switchTarget: BookSwitchTarget?,
+    onSwitchTarget: (() -> Unit)?,
     scrollBehavior: androidx.compose.material3.TopAppBarScrollBehavior,
 ) {
     TopAppBar(
@@ -320,6 +324,11 @@ private fun NovelDetailToolbar(
                     onRemoveOrDelete = onDeleteRecord,
                 ),
             )
+            switchTarget?.let { target ->
+                onSwitchTarget?.let { action ->
+                    BookSwitchButton(target = target, onClick = action)
+                }
+            }
         },
         scrollBehavior = scrollBehavior,
     )
@@ -337,9 +346,7 @@ private fun NovelDetailContent(
     contentPadding: androidx.compose.foundation.layout.PaddingValues,
     sortDescending: Boolean,
     hideMissingChapters: Boolean,
-    switchToMangaId: Long?,
     onFlipSort: () -> Unit,
-    onSwitchToManga: (Long) -> Unit,
     onStartReading: () -> Unit,
     onOpenChapter: (NovelChapter) -> Unit,
     onOpenLeaf: (String?, Int?) -> Unit,
@@ -527,14 +534,12 @@ private fun NovelDetailContent(
                 if (tocLeaves.isNotEmpty() || chapters.isNotEmpty()) {
                     item(key = "chapter-overview-header") {
                         // 与漫画详情页共用同一个固定高度章节统计区域：左侧章节总数+排序切换
-                        // （含阅读进度、缺章数量），右侧同名小说/漫画切换（不存在时不渲染）。
+                        // （含阅读进度、缺章数量）。同名切换入口统一在顶部工具栏最右侧。
                         ChapterOverviewHeader(
                             stats = chapterStats,
                             descending = sortDescending,
                             hideMissingChapters = hideMissingChapters,
-                            switchTarget = switchToMangaId?.let { ChapterSwitchTarget.COMIC },
                             onFlipSort = onFlipSort,
-                            onSwitchTarget = switchToMangaId?.let { id -> { onSwitchToManga(id) } },
                         )
                     }
                     when {

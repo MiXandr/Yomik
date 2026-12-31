@@ -63,8 +63,8 @@ import androidx.compose.ui.util.fastMap
 import androidx.core.net.toUri
 import coil3.compose.AsyncImage
 import eu.kanade.presentation.chapters.ChapterOverviewHeader
-import eu.kanade.presentation.chapters.ChapterSwitchTarget
 import eu.kanade.presentation.components.BookFileMenuActions
+import eu.kanade.presentation.components.BookSwitchTarget
 import eu.kanade.presentation.components.relativeDateText
 import eu.kanade.presentation.manga.components.MangaActionRow
 import eu.kanade.presentation.manga.components.MangaBottomActionMenu
@@ -306,7 +306,7 @@ private fun MangaScreenSmallImpl(
             readFlags = chapters.map { it.chapter.read },
         )
     }
-    val switchTarget = switchToNovelId?.let { ChapterSwitchTarget.NOVEL }
+    val switchTarget = switchToNovelId?.let { BookSwitchTarget.NOVEL }
     val onSwitchTarget: (() -> Unit)? = switchToNovelId?.let { id ->
         { onSwitchToNovel(id) }
     }
@@ -404,15 +404,15 @@ private fun MangaScreenSmallImpl(
                                     chapterViewMode = chapterViewMode,
                                     onToggleChapterViewMode = onToggleChapterViewMode,
                                     fileMenuActions = fileMenuActions,
+                                    switchTarget = switchTarget,
+                                    onSwitchTarget = onSwitchTarget,
                                     modifier = Modifier.onSizeChanged { toolbarHeightPx = it.height },
                                 )
                                 ChapterOverviewHeader(
                                     stats = chapterStats,
                                     descending = state.manga.sortDescending(),
                                     hideMissingChapters = state.hideMissingChapters,
-                                    switchTarget = switchTarget,
                                     onFlipSort = onFlipChapterSortDirection,
-                                    onSwitchTarget = onSwitchTarget,
                                     enabled = !isAnySelected,
                                 )
                             }
@@ -475,6 +475,8 @@ private fun MangaScreenSmallImpl(
                                         chapterViewMode = chapterViewMode,
                                         onToggleChapterViewMode = onToggleChapterViewMode,
                                         fileMenuActions = fileMenuActions,
+                                        switchTarget = switchTarget,
+                                        onSwitchTarget = onSwitchTarget,
                                         modifier = Modifier.onSizeChanged { toolbarHeightPx = it.height },
                                     )
                                     MangaInfoBox(
@@ -518,9 +520,7 @@ private fun MangaScreenSmallImpl(
                                 stats = chapterStats,
                                 descending = state.manga.sortDescending(),
                                 hideMissingChapters = state.hideMissingChapters,
-                                switchTarget = switchTarget,
                                 onFlipSort = onFlipChapterSortDirection,
-                                onSwitchTarget = onSwitchTarget,
                                 enabled = !isAnySelected,
                             )
                         }
@@ -566,6 +566,8 @@ private fun MangaScreenSmallToolbar(
     chapterViewMode: ChapterViewMode,
     onToggleChapterViewMode: (() -> Unit)?,
     fileMenuActions: BookFileMenuActions?,
+    switchTarget: BookSwitchTarget?,
+    onSwitchTarget: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     val chapters = state.processedChapters
@@ -591,6 +593,8 @@ private fun MangaScreenSmallToolbar(
         onToggleChapterViewMode = onToggleChapterViewMode.takeIf { state.manga.isLocal() },
         // 文件管理菜单：仅本地漫画（与视图切换同一入口；网络漫画沿用原有筛选/刷新菜单）。
         fileMenuActions = fileMenuActions.takeIf { state.manga.isLocal() },
+        switchTarget = switchTarget,
+        onSwitchTarget = onSwitchTarget,
         // 透明悬浮：背景恒 0（无实体色块）、标题恒隐藏——顶部只保留悬浮按钮。
         titleAlphaProvider = { 0f },
         backgroundAlphaProvider = { 0f },
@@ -658,7 +662,7 @@ fun MangaScreenLargeImpl(
             readFlags = chapters.map { it.chapter.read },
         )
     }
-    val switchTarget = switchToNovelId?.let { ChapterSwitchTarget.NOVEL }
+    val switchTarget = switchToNovelId?.let { BookSwitchTarget.NOVEL }
     val onSwitchTarget: (() -> Unit)? = switchToNovelId?.let { id ->
         { onSwitchToNovel(id) }
     }
@@ -698,6 +702,8 @@ fun MangaScreenLargeImpl(
                 fileMenuActions = fileMenuActions.takeIf { state.manga.isLocal() },
                 chapterViewMode = null,
                 onToggleChapterViewMode = null,
+                switchTarget = switchTarget,
+                onSwitchTarget = onSwitchTarget,
                 titleAlphaProvider = { 1f },
                 backgroundAlphaProvider = { 1f },
             )
@@ -809,9 +815,7 @@ fun MangaScreenLargeImpl(
                                     stats = chapterStats,
                                     descending = state.manga.sortDescending(),
                                     hideMissingChapters = state.hideMissingChapters,
-                                    switchTarget = switchTarget,
                                     onFlipSort = onFlipChapterSortDirection,
-                                    onSwitchTarget = onSwitchTarget,
                                     enabled = !isAnySelected,
                                 )
                             }

@@ -2826,7 +2826,7 @@ class NovelPagedView(
         // ---------------------------------------------------------------
         // **快速路径：只变下划线样式和/或颜色 → 纯绘制更新，不重排任何文字**
         //
-        // 下划线由 drawUnderlineSegment 在正文基线下方绘制，不参与 StaticLayout 的断行、
+        // 下划线由 drawUnderlineRun 在正文基线下方绘制，不参与 StaticLayout 的断行、
         // 行高和阅读锚点。以前把 underlineChanged 放进 paramsChanged 会触发三章重排；
         // 现在直接刷新已排好正文段的 seg.underlineStyle，同一帧 invalidate 即显示，
         // 阅读位置、选区、滚动偏移都保持原样。
@@ -3409,11 +3409,12 @@ class NovelPagedView(
             justifiedWidthsBuf = FloatArray(count.coerceAtLeast(128))
         }
         paint.getTextWidths(text, start, last, justifiedWidthsBuf)
-        // Solid styles are one continuous rule for the whole drawn line slice, so they are
-        // accumulated across glyphs (including whitespace between them) and painted once below.
-        val solidStyle = seg.underlineStyle.takeIf { it.isSolid }
-        var solidLeft = Float.NaN
-        var solidRight = Float.NaN
+        // Every underline style is one continuous run for the whole drawn line slice, so the
+        // extent is accumulated across glyphs (including whitespace between them) and painted
+        // once below. Per-glyph restarting produced ragged dash stubs and inconsistent gaps.
+        val underlineStyle = seg.underlineStyle.takeIf { it != NovelUnderlineStyle.NONE }
+        var underlineLeft = Float.NaN
+        var underlineRight = Float.NaN
         var x = layout.getLineLeft(line)
         var i = start
         var w = 0
@@ -3422,28 +3423,26 @@ class NovelPagedView(
             canvas.drawText(text, i, i + 1, x, baseline, paint)
             if (i >= seg.bodyStart) {
                 val cp = text[i].code
-                drawInlineDecoration(
+                drawPinyin(
                     canvas = canvas,
                     seg = seg,
                     paint = paint,
-                    codePoint = cp,
                     startX = x,
                     endX = x + charWidth,
-                    baseline = baseline,
                     lineTop = lineTop,
                     pinyin = seg.pinyin?.getOrNull(i),
                 )
-                if (solidStyle != null && !Character.isWhitespace(cp) && !Character.isSpaceChar(cp)) {
-                    if (solidLeft.isNaN()) solidLeft = x
-                    solidRight = x + charWidth
+                if (underlineStyle != null && !Character.isWhitespace(cp) && !Character.isSpaceChar(cp)) {
+                    if (underlineLeft.isNaN()) underlineLeft = x
+                    underlineRight = x + charWidth
                 }
             }
             x += charWidth + step
             i++
             w++
         }
-        if (solidStyle != null && !solidLeft.isNaN() && solidRight > solidLeft) {
-            drawSolidUnderlineRun(canvas, solidLeft, solidRight, baseline, paint.textSize, solidStyle)
+        if (underlineStyle != null && !underlineLeft.isNaN() && underlineRight > underlineLeft) {
+            drawUnderlineRun(canvas, underlineLeft, underlineRight, baseline, paint.textSize, underlineStyle)
         }
     }
 
@@ -3463,11 +3462,11 @@ class NovelPagedView(
         if (pinyin == null && style == NovelUnderlineStyle.NONE) return
         val text = layout.text
         val lineEnd = layout.getLineEnd(line)
-        // Solid underlines span the whole line slice as one rule (spaces included), so their
+        // All underline styles span the whole line slice as one run (spaces included), so the
         // horizontal extent is accumulated across glyphs and painted after the loop.
-        val solidStyle = style.takeIf { it.isSolid }
-        var solidLeft = Float.NaN
-        var solidRight = Float.NaN
+        val underlineStyle = style.takeIf { it != NovelUnderlineStyle.NONE }
+        var underlineLeft = Float.NaN
+        var underlineRight = Float.NaN
         var i = start
         while (i < last) {
             val cp = Character.codePointAt(text, i)
@@ -3483,75 +3482,62 @@ class NovelPagedView(
             } else {
                 layout.getPrimaryHorizontal(next)
             }
-            drawInlineDecoration(
+            drawPinyin(
                 canvas = canvas,
                 seg = seg,
                 paint = paint,
-                codePoint = cp,
                 startX = minOf(a, b),
                 endX = maxOf(a, b),
-                baseline = baseline,
                 lineTop = lineTop,
                 pinyin = pinyin?.getOrNull(i),
             )
-            if (solidStyle != null && !Character.isWhitespace(cp) && !Character.isSpaceChar(cp)) {
+            if (underlineStyle != null && !Character.isWhitespace(cp) && !Character.isSpaceChar(cp)) {
                 val glyphLeft = minOf(a, b)
                 val glyphRight = maxOf(a, b)
-                if (solidLeft.isNaN()) solidLeft = glyphLeft
-                solidRight = glyphRight
+                if (underlineLeft.isNaN()) underlineLeft = glyphLeft
+                underlineRight = glyphRight
             }
             i += n
         }
-        if (solidStyle != null && !solidLeft.isNaN() && solidRight > solidLeft) {
-            drawSolidUnderlineRun(canvas, solidLeft, solidRight, baseline, paint.textSize, solidStyle)
+        if (underlineStyle != null && !underlineLeft.isNaN() && underlineRight > underlineLeft) {
+            drawUnderlineRun(canvas, underlineLeft, underlineRight, baseline, paint.textSize, underlineStyle)
         }
     }
 
-    private fun drawInlineDecoration(
+    private fun drawPinyin(
         canvas: Canvas,
         seg: TextSegment,
         paint: TextPaint,
-        codePoint: Int,
         startX: Float,
         endX: Float,
-        baseline: Float,
         lineTop: Float,
         pinyin: String?,
     ) {
-        if (pinyin != null) {
-            pinyinPaint.textSize = seg.pinyinSizePx
-            pinyinPaint.typeface = paint.typeface
-            pinyinPaint.color = withAlpha(paint.color, 0.80f)
-            // The scaled line top includes this line's annotation band for lines after the
-            // first (see LineGeometry); the band spans the space just ABOVE lineTop, so draw
-            // the syllable there, never over the Han glyph. Line 0 uses the paragraph's top
-            // gap; its body baseline is unchanged, so toggling pinyin never shifts the text.
-            val pinyinBaseline = lineTop - seg.pinyinLineExtraPx + seg.pinyinSizePx
-            canvas.drawText(pinyin, (startX + endX) / 2f, pinyinBaseline, pinyinPaint)
-        }
-        val style = seg.underlineStyle
-        // Solid styles are painted once per laid-out line by drawSolidUnderlineRun (continuous
-        // across glyph boundaries and spaces). Dashed / wavy keep their per-glyph pattern.
-        if (style == NovelUnderlineStyle.NONE || style.isSolid || Character.isWhitespace(codePoint) ||
-            Character.isSpaceChar(codePoint)
-        ) {
-            return
-        }
-        val width = endX - startX
-        if (width <= 0.01f) return
-        drawUnderlineSegment(canvas, startX, endX, baseline, paint.textSize, style)
+        if (pinyin == null) return
+        pinyinPaint.textSize = seg.pinyinSizePx
+        pinyinPaint.typeface = paint.typeface
+        pinyinPaint.color = withAlpha(paint.color, 0.80f)
+        // The scaled line top includes this line's annotation band for lines after the
+        // first (see LineGeometry); the band spans the space just ABOVE lineTop, so draw
+        // the syllable there, never over the Han glyph. Line 0 uses the paragraph's top
+        // gap; its body baseline is unchanged, so toggling pinyin never shifts the text.
+        val pinyinBaseline = lineTop - seg.pinyinLineExtraPx + seg.pinyinSizePx
+        canvas.drawText(pinyin, (startX + endX) / 2f, pinyinBaseline, pinyinPaint)
     }
 
     /**
-     * Paints a **solid** underline for one contiguous text run on one line.
+     * Paints one underline style for one contiguous non-whitespace run on one line.
      *
-     * Unlike [drawUnderlineSegment] (per-glyph, inset, used by the dashed/wavy styles) this takes
-     * the real left/right glyph edges accumulated by the caller, so a single stroke runs from the
-     * first body glyph to the last one and crosses every space in between without a break.
-     * Line wrapping is naturally handled one line at a time by [drawBodyLine]; no underline can
-     * bridge two lines or two paragraphs.
+     * All styles now use the real left/right glyph edges accumulated by the caller: a single
+     * rule (or one dashed/wavy pattern) spans from the first body glyph to the last one and
+     * crosses spaces without restarting at glyph boundaries. Line wrapping is naturally handled
+     * one line at a time by [drawBodyLine]; no underline can bridge two lines or paragraphs.
+     *
+     * Dashed styles use equal, full-length dashes and a fixed horizontal gap. The pattern is
+     * centred in the run and never draws a clipped partial dash, so no dash looks shorter than
+     * another and the pattern is independent of character widths or spaces.
      */
-    private fun drawSolidUnderlineRun(
+    private fun drawUnderlineRun(
         canvas: Canvas,
         startX: Float,
         endX: Float,
@@ -3564,6 +3550,13 @@ class NovelPagedView(
         val stroke = NovelUnderlineGeometry.strokeWidth(textSize)
         val y = baseline + NovelUnderlineGeometry.centerOffset(textSize)
         underlinePaint.strokeWidth = stroke
+        // Flat dash ends are the common dashed-underline look and make the nominal dash/gap
+        // lengths match the painted ink; a round cap would extend each dash into its gap.
+        underlinePaint.strokeCap = if (style.isDashed) {
+            Paint.Cap.BUTT
+        } else {
+            Paint.Cap.ROUND
+        }
         when (style) {
             NovelUnderlineStyle.SINGLE -> canvas.drawLine(startX, y, endX, y, underlinePaint)
             NovelUnderlineStyle.DOUBLE -> {
@@ -3571,90 +3564,60 @@ class NovelPagedView(
                 canvas.drawLine(startX, y - gap, endX, y - gap, underlinePaint)
                 canvas.drawLine(startX, y + gap, endX, y + gap, underlinePaint)
             }
-            else -> Unit
-        }
-    }
-
-    private fun drawUnderlineSegment(
-        canvas: Canvas,
-        startX: Float,
-        endX: Float,
-        baseline: Float,
-        textSize: Float,
-        style: NovelUnderlineStyle,
-    ) {
-        // 根因（0.0.4-3）：这里从未给 underlinePaint 设色，Paint() 默认纯黑。
-        // 深色/纹理/自定义主题下黑线与背景同色 → 所有下划线样式都"切换无效"。
-        // 下划线属于当前正文段，必须跟随该段实际字色（含可读性对比度门控后的 paint.color）。
-        underlinePaint.color = withAlpha(paint.color, 0.88f)
-        // 0.0.4-4 geometry (all values are physical px; textSize is already scaled by density):
-        // - was 1.2px / 0.034em: hairline-thin on a 3x phone. Scale with the glyph and keep a
-        //   minimum that is still readable at the smallest font.
-        // - drop the line slightly below the baseline (0.11em -> 0.17em) so it clears the glyph
-        //   ink while staying inside the paragraph's leading.
-        // - each *character* gets its own horizontal inset. Round caps would otherwise extend
-        //   back to the character boundary and merge adjacent underlines into one solid rule.
-        val stroke = NovelUnderlineGeometry.strokeWidth(textSize)
-        val y = baseline + NovelUnderlineGeometry.centerOffset(textSize)
-        val rawInset = maxOf(1.4f, textSize * 0.065f)
-        val width = endX - startX
-        val inset = minOf(rawInset, width * 0.24f)
-        val left = startX + inset
-        val right = endX - inset
-        if (right - left <= 0.5f) return
-        underlinePaint.strokeWidth = stroke
-        when (style) {
-            NovelUnderlineStyle.NONE -> return
-            NovelUnderlineStyle.SINGLE -> canvas.drawLine(left, y, right, y, underlinePaint)
-            NovelUnderlineStyle.DOUBLE -> {
-                // Centre-to-centre gap must be > stroke; the old 0.85×stroke made the two
-                // rules overlap into a single thick blob. 1.7×stroke (at least 0.10em) gives
-                // a stable, clearly separated pair at every font size.
-                val gap = NovelUnderlineGeometry.rowGap(stroke, textSize)
-                canvas.drawLine(left, y - gap, right, y - gap, underlinePaint)
-                canvas.drawLine(left, y + gap, right, y + gap, underlinePaint)
-            }
-            NovelUnderlineStyle.DASHED -> {
+            NovelUnderlineStyle.DASHED, NovelUnderlineStyle.DOUBLE_DASHED -> {
                 val dash = NovelUnderlineGeometry.dashLength(stroke, textSize)
-                val gap = NovelUnderlineGeometry.rowGap(stroke, textSize)
-                var x = left
-                while (x < right) {
-                    canvas.drawLine(x, y, minOf(x + dash, right), y, underlinePaint)
-                    x += dash + gap
-                }
-            }
-            NovelUnderlineStyle.DOUBLE_DASHED -> {
-                // Two parallel dashed rules. Both rows reuse the exact same dash length, gap and
-                // starting x as the single dashed style, so the pair stays aligned.
-                val dash = NovelUnderlineGeometry.dashLength(stroke, textSize)
-                val dashGap = NovelUnderlineGeometry.rowGap(stroke, textSize)
-                val rowGap = NovelUnderlineGeometry.rowGap(stroke, textSize)
-                var x = left
-                while (x < right) {
-                    val dashEnd = minOf(x + dash, right)
-                    canvas.drawLine(x, y - rowGap, dashEnd, y - rowGap, underlinePaint)
-                    canvas.drawLine(x, y + rowGap, dashEnd, y + rowGap, underlinePaint)
-                    x += dash + dashGap
+                val dashGap = NovelUnderlineGeometry.dashGap(stroke, textSize)
+                val runWidth = endX - startX
+                if (runWidth <= dash) {
+                    // A run narrower than one nominal dash still gets one complete rule spanning
+                    // the glyph (e.g. a single narrow Latin punctuation mark).
+                    if (style == NovelUnderlineStyle.DASHED) {
+                        canvas.drawLine(startX, y, endX, y, underlinePaint)
+                    } else {
+                        val rowGap = NovelUnderlineGeometry.rowGap(stroke, textSize)
+                        canvas.drawLine(startX, y - rowGap, endX, y - rowGap, underlinePaint)
+                        canvas.drawLine(startX, y + rowGap, endX, y + rowGap, underlinePaint)
+                    }
+                } else {
+                    val count = NovelUnderlineGeometry.dashCount(runWidth, dash, dashGap)
+                    val patternWidth = count * dash + (count - 1) * dashGap
+                    var x = startX + (runWidth - patternWidth) * 0.5f
+                    val rowGap = if (style == NovelUnderlineStyle.DOUBLE_DASHED) {
+                        NovelUnderlineGeometry.rowGap(stroke, textSize)
+                    } else {
+                        0f
+                    }
+                    repeat(count) {
+                        val dashEnd = x + dash
+                        if (rowGap > 0f) {
+                            // Both rows of DOUBLE_DASHED use the exact same dash x-extents.
+                            canvas.drawLine(x, y - rowGap, dashEnd, y - rowGap, underlinePaint)
+                            canvas.drawLine(x, y + rowGap, dashEnd, y + rowGap, underlinePaint)
+                        } else {
+                            canvas.drawLine(x, y, dashEnd, y, underlinePaint)
+                        }
+                        x += dash + dashGap
+                    }
                 }
             }
             NovelUnderlineStyle.WAVY -> {
                 val period = NovelUnderlineGeometry.wavePeriod(stroke, textSize)
                 val amplitude = NovelUnderlineGeometry.waveAmplitude(stroke, textSize)
                 val step = NovelUnderlineGeometry.waveStep(textSize)
-                // Reset the phase at each character's inset edge so every wave starts and
-                // ends on the same baseline; combined with the gap this keeps glyphs distinct.
-                var x = left
+                // One continuous wave across the whole line run (spaces included), with a
+                // stable phase from the first body glyph instead of restarting per character.
+                var x = startX
                 var prevY = y
-                while (x < right) {
-                    val nextX = minOf(x + step, right)
-                    val nextY = y + sin(((nextX - left) / period) * (2.0 * kotlin.math.PI)).toFloat() * amplitude
+                while (x < endX) {
+                    val nextX = minOf(x + step, endX)
+                    val nextY = y + kotlin.math.sin(((nextX - startX) / period) * (2.0 * kotlin.math.PI))
+                        .toFloat() * amplitude
                     canvas.drawLine(x, prevY, nextX, nextY, underlinePaint)
                     x = nextX
                     prevY = nextY
                 }
             }
-            // Solid styles never reach this per-glyph path (see drawInlineDecoration).
-            NovelUnderlineStyle.SINGLE, NovelUnderlineStyle.DOUBLE -> Unit
+            NovelUnderlineStyle.NONE -> Unit
         }
     }
 
@@ -4656,8 +4619,15 @@ class NovelPagedView(
             )
         }
         if (strict) {
-            // Horizontal whitespace outside the line / after its last glyph.
-            if (localX < lineLeft || localX > lineRight) return null
+            // Horizontal whitespace outside the line / after its last glyph. On a justified
+            // (stretched) line `Layout.getLineRight()` is only the NATURAL line right; the
+            // renderer advances glyphs further right using `stretched`. Using the natural edge
+            // here rejected the drawn right-most glyph whenever the extra spacing pushed it
+            // past that edge (long-press directly on it failed; dragging from below worked
+            // because the forgiving path skips this check).
+            val drawnLeft = stretched?.first() ?: lineLeft
+            val drawnRight = stretched?.last() ?: lineRight
+            if (localX < drawnLeft || localX > drawnRight) return null
             val paint = seg.paint ?: return null
             // Vertical glyph band: line-spacing, pinyin band and paragraph gaps are excluded.
             val baseline = LineGeometry.scaledBaseline(

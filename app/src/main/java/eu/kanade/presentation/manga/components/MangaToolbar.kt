@@ -18,6 +18,8 @@ import eu.kanade.presentation.components.AppBarActions
 import eu.kanade.presentation.components.AppBarTitle
 import eu.kanade.presentation.components.BookFileMenuActions
 import eu.kanade.presentation.components.BookFileMenuButton
+import eu.kanade.presentation.components.BookSwitchButton
+import eu.kanade.presentation.components.BookSwitchTarget
 import eu.kanade.presentation.manga.ChapterViewMode
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
@@ -46,6 +48,11 @@ fun MangaToolbar(
     // 书籍文件管理菜单（与小说详情页同一个 BookFileMenuButton）：null 时不显示按钮。
     // 位置固定在视图模式切换按钮左侧（actions 里先于 AppBarActions 渲染）。
     fileMenuActions: BookFileMenuActions? = null,
+
+    // 同名作品快速切换：固定放在动作区最右侧（AppBarActions 之后），action mode 下隐藏。
+    // 与小说详情页工具栏共用同一个 BookSwitchButton（48dp 图标按钮）。
+    switchTarget: BookSwitchTarget? = null,
+    onSwitchTarget: (() -> Unit)? = null,
 
     titleAlphaProvider: () -> Float,
     backgroundAlphaProvider: () -> Float,
@@ -151,6 +158,13 @@ fun MangaToolbar(
                     }
                 },
             )
+            switchTarget?.let { target ->
+                onSwitchTarget?.let { action ->
+                    if (!isActionMode) {
+                        BookSwitchButton(target = target, onClick = action)
+                    }
+                }
+            }
         },
         isActionMode = isActionMode,
         onCancelActionMode = onCancelActionMode,

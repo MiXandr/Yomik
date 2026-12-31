@@ -171,7 +171,8 @@ class NovelSelectionTapCopyTest {
         val hitBlock = src.substringAfter("private fun hitInSegment(").substringBefore("private class TextHit")
         hitBlock shouldContain "strict: Boolean"
         hitBlock shouldContain "if (strict) {"
-        hitBlock shouldContain "localX < lineLeft || localX > lineRight"
+        hitBlock shouldContain "if (localX < drawnLeft || localX > drawnRight) return null"
+        hitBlock shouldNotContain "if (localX < lineLeft || localX > lineRight) return null"
         hitBlock shouldContain "localY < baseline + paint.ascent() || localY > baseline + paint.descent()"
         hitBlock shouldContain "NovelSelectionMath.isSelectableGlyphChar(layout.text, charIndex, seg.bodyStart)"
         hitBlock shouldContain "seg.bodyStart.coerceAtMost(lineEnd)"
@@ -233,23 +234,51 @@ class NovelSelectionTapCopyTest {
             "NovelTextBandGeometry.includeInk(band, baseline, ink.top.toFloat(), ink.bottom.toFloat())"
 
         // One geometry source: the renderer and the band must never disagree on how far the
-        // underline reaches below the baseline.
-        val underlineBlock = src.substringAfter("private fun drawUnderlineSegment(")
+        // underline reaches below the baseline. All styles are drawn as one run per line.
+        val underlineBlock = src.substringAfter("private fun drawUnderlineRun(")
             .substringBefore("private fun drawDoc(")
         underlineBlock shouldContain "NovelUnderlineGeometry.strokeWidth(textSize)"
         underlineBlock shouldContain "NovelUnderlineGeometry.centerOffset(textSize)"
         underlineBlock shouldContain "NovelUnderlineGeometry.rowGap(stroke, textSize)"
         underlineBlock shouldContain "NovelUnderlineGeometry.dashLength(stroke, textSize)"
+        underlineBlock shouldContain "NovelUnderlineGeometry.dashGap(stroke, textSize)"
+        underlineBlock shouldContain "NovelUnderlineGeometry.dashCount(runWidth, dash, dashGap)"
         underlineBlock shouldContain "NovelUnderlineGeometry.wavePeriod(stroke, textSize)"
         underlineBlock shouldContain "NovelUnderlineGeometry.waveAmplitude(stroke, textSize)"
         underlineBlock shouldContain "NovelUnderlineGeometry.waveStep(textSize)"
+        underlineBlock shouldContain "repeat(count)"
+        underlineBlock shouldNotContain "drawUnderlineSegment"
+        underlineBlock shouldNotContain "minOf(x + dash, right)"
         underlineBlock shouldNotContain "textSize * 0.17f"
         underlineBlock shouldNotContain "textSize * 0.055f"
+
+        // Underlines are accumulated over the complete line run (spaces included) and painted
+        // once; the legacy per-glyph decoration path must not return.
+        val pinyinBlock = src.substringAfter("private fun drawPinyin(")
+            .substringBefore("Paints one underline style")
+        pinyinBlock shouldNotContain "underline"
+        src shouldNotContain "private fun drawUnderlineSegment("
+        src shouldContain "drawUnderlineRun(canvas, underlineLeft, underlineRight, baseline, paint.textSize, underlineStyle)"
 
         // Handles stay attached to the selection band instead of the old scaled line bottom.
         val handleBlock = src.substringAfter("private fun handlePositions(")
             .substringBefore("private fun drawSelection(")
         handleBlock shouldContain "selectionBand(seg, layout, line, sliceStart, sliceEnd)"
         handleBlock shouldContain "val y = topPad + seg.docY - viewTop + band.bottom"
+    }
+
+    @Test
+    fun `strict selection hit testing accepts the drawn stretched right edge`() {
+        val src = viewSource()
+        val hitBlock = src.substringAfter("private fun hitInSegment(")
+            .substringBefore("private class TextHit")
+        // A justified line is drawn wider than Layout.getLineRight(): hit testing must use the
+        // same stretched extent, otherwise the right-most glyph cannot be long-pressed or tapped
+        // directly and can only be reached by a forgiving handle drag from below.
+        hitBlock shouldContain "val drawnLeft = stretched?.first() ?: lineLeft"
+        hitBlock shouldContain "val drawnRight = stretched?.last() ?: lineRight"
+        hitBlock shouldContain "if (localX < drawnLeft || localX > drawnRight) return null"
+        hitBlock shouldNotContain "if (localX < lineLeft || localX > lineRight) return null"
+        hitBlock shouldContain "if (localX < stretched[k] || localX > stretched[k + 1]) return null"
     }
 }

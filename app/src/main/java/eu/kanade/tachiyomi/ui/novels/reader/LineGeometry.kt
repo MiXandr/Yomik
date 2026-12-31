@@ -167,7 +167,7 @@ object LineGeometry {
  * Geometry of the reader's decoration-only underline, read by **both** the renderer and the
  * selection highlight.
  *
- * `drawUnderlineSegment` used to inline these formulas while `selectionRects` only knew about
+ * The renderer used to inline these formulas while `selectionRects` only knew about
  * the line box. Any decoration drawn below `descent` (DOUBLE and WAVY do, especially on fonts
  * with a tight descent) could therefore sit outside the highlight. Sharing one source means
  * the decoration rectangle cannot drift from what is actually painted.
@@ -177,13 +177,49 @@ object NovelUnderlineGeometry {
     /** Underline thickness in physical px; scales with the glyph but stays visible. */
     fun strokeWidth(textSize: Float): Float = maxOf(1.8f, textSize * 0.055f)
 
-    /** Distance from the baseline to the middle of a single underline. */
-    fun centerOffset(textSize: Float): Float = textSize * 0.17f
+    /**
+     * Distance from the baseline to the middle of the first underline row.
+     *
+     * 0.28em leaves a clearly visible air gap below CJK glyph bottoms (many fonts' ink
+     * descends ~0.15–0.20em below the baseline). All underline styles share this offset so
+     * solid, dashed, double and legacy wavy rules sit equally clear of the glyphs.
+     */
+    fun centerOffset(textSize: Float): Float = textSize * 0.28f
 
-    /** Centre-to-centre separation of the DOUBLE pair (also the gap used by dashes). */
+    /** Centre-to-centre separation of the two vertical rows in DOUBLE / DOUBLE_DASHED. */
     fun rowGap(strokeWidth: Float, textSize: Float): Float = maxOf(strokeWidth * 1.7f, textSize * 0.10f)
 
-    fun dashLength(strokeWidth: Float, textSize: Float): Float = maxOf(strokeWidth * 2.8f, textSize * 0.18f)
+    /**
+     * Length of every dash in a dashed rule (about 0.32em, ~5.8dp at 18sp).
+     *
+     * The previous 0.18em dashes were shorter than a single glyph's stroke and, because each
+     * glyph restarted its own pattern, produced a ragged sequence of tiny end stubs. A longer
+     * dash with a 2:1 dash:gap rhythm is the common typographic dashed underline.
+     */
+    fun dashLength(strokeWidth: Float, textSize: Float): Float = maxOf(strokeWidth * 5.5f, textSize * 0.32f)
+
+    /**
+     * Horizontal gap between consecutive dashes (about 0.16em, half the dash length).
+     *
+     * Deliberately separate from [rowGap]: that value is the vertical separation of double
+     * rules and must not constrain the horizontal dashed rhythm.
+     */
+    fun dashGap(strokeWidth: Float, textSize: Float): Float = maxOf(strokeWidth * 2.8f, textSize * 0.16f)
+
+    /**
+     * Number of **full-length** dashes that fit one contiguous run of [runWidth].
+     *
+     * Chosen so that `count * dashLength + (count - 1) * gapLength <= runWidth` and one more
+     * dash would not fit. The caller centres this pattern in the run, which keeps every dash
+     * exactly [dashLength] long instead of clipping the last one to a ragged stub. A run
+     * narrower than one dash is painted as a single dash spanning the run.
+     */
+    fun dashCount(runWidth: Float, dashLength: Float, gapLength: Float): Int {
+        if (runWidth <= 0f || dashLength <= 0f) return 0
+        if (runWidth <= dashLength) return 1
+        val gap = gapLength.coerceAtLeast(0f)
+        return ((runWidth + gap) / (dashLength + gap)).toInt().coerceAtLeast(1)
+    }
 
     fun wavePeriod(strokeWidth: Float, textSize: Float): Float = maxOf(strokeWidth * 4f, textSize * 0.34f)
 
@@ -195,8 +231,8 @@ object NovelUnderlineGeometry {
      * The farthest below-baseline ink of [style], in px relative to the baseline.
      *
      * The stroke is centred on its path, so half of [strokeWidth] is part of the painted ink.
-     * DOUBLE and WAVY reach further down than the single rule; all four styles are derived from
-     * the same formulas `drawUnderlineSegment` uses, never from a guessed fixed height.
+     * DOUBLE and WAVY reach further down than the single rule; every style is derived from the
+     * same formulas the renderer's run drawing uses, never from a guessed fixed height.
      */
     fun lowestInkOffset(textSize: Float, style: NovelUnderlineStyle): Float {
         if (style == NovelUnderlineStyle.NONE) return 0f
