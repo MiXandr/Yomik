@@ -410,6 +410,7 @@ class LocalSource(
             }
         }
 
+        android.util.Log.i("ZipPerfTrace", "local_chapters_list_ready count=${chapters.size}")
         chapters
     }
 
@@ -825,10 +826,9 @@ fun Manga.isLocalFolderComic(): Boolean = isLocal() && !isSingleFileLocalComic()
  *  LocalSource 页数统计与章节封面 / 扫描器内容判定），不要在各处另写一套。 */
 fun isComicPageImageName(name: String): Boolean {
     if (isJunkEntryName(name)) return false
-    val base = name.substringAfterLast('/').lowercase()
-    if (base == "thumbs.db") return false
-    if (base.startsWith("cover.")) return false
-    return isImageExtension(base)
+    val start = name.lastIndexOf('/').let { if (it >= 0) it + 1 else 0 }
+    if (name.length - start >= 6 && name.startsWith("cover.", startIndex = start, ignoreCase = true)) return false
+    return isImageExtension(name)
 }
 
 /**

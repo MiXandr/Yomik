@@ -71,7 +71,9 @@ class ChapterLoader(
 
                     // publishLoaded owns the Loaded transition: it drops/recycles the loader if
                     // unref() invalidated this chapter while pages were being read.
-                    chapter.publishLoaded(loader, pages)
+                    if (chapter.publishLoaded(loader, pages)) {
+                        android.util.Log.i("ZipPerfTrace", "chapter_pages_ready count=${pages.size}")
+                    }
                 }
             } catch (e: CancellationException) {
                 chapter.abortLoad(createdLoader, e, cancelled = true)

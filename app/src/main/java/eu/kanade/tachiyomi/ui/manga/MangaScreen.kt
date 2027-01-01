@@ -125,6 +125,11 @@ class MangaScreen(
         }
 
         val successState = state as MangaViewModel.State.Success
+        androidx.compose.runtime.LaunchedEffect(mangaId, successState.chapters.isNotEmpty()) {
+            if (successState.chapters.isNotEmpty()) {
+                android.util.Log.i("ZipPerfTrace", "manga_screen_chapters_ready count=${successState.chapters.size}")
+            }
+        }
         // 本地漫画不显示网络漫画的「书架 / 即将更新 / 进度记录」按钮（MangaActionRow 三按钮）。
         val isLocal = remember { successState.source.isLocal() }
 

@@ -9,6 +9,10 @@ import tachiyomi.core.common.util.system.ImageUtil
 import tachiyomi.core.common.util.system.isJunkEntryName
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.source.local.io.archiveContainsSubdir
+import java.util.concurrent.ArrayBlockingQueue
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 
 /**
  * Loader used to load a chapter from an archive file.
@@ -23,6 +27,14 @@ internal class ArchivePageLoader(
     override var isLocal: Boolean = true
 
     override val retryable: Boolean = true
+
+    @Volatile
+    private var pageNames: List<String> = emptyList()
+
+    @Volatile
+    private var latestRequestedIndex: Int = 0
+
+    private val prefetchInFlight = ConcurrentHashMap.newKeySet<String>()
 
     override suspend fun getPages(): List<ReaderPage> = reader.useEntries { entries ->
         entries
@@ -53,11 +65,48 @@ internal class ArchivePageLoader(
                 }
             }
             .toList()
+            .also { pages -> pageNames = pages.map { it.url } }
     }
 
     override suspend fun loadPage(page: ReaderPage) {
-        // A page holder coroutine may still reach the old loader after recycle; drop the load.
+        // 当前页字节仍由持有者的 page.stream 直接读取（不经预取队列，保证当前页优先）。
+        // 这里只做有界邻页缓存预热：全局最多 2 个后台线程、队列上限 8，快速翻页时远离最新位置
+        // 的排队任务会被直接丢弃，避免旧预取任务与当前页竞争 CPU/I/O。
         if (isRecycled) return
+        latestRequestedIndex = page.index
+        val names = pageNames
+        if (names.isEmpty() || !reader.hasZipDirectoryIndex()) return
+
+        for (delta in PREFETCH_DELTAS) {
+            val targetIndex = page.index + delta
+            if (targetIndex !in names.indices) continue
+            val entryName = names[targetIndex]
+            if (!prefetchInFlight.add(entryName)) continue
+            try {
+                prefetchExecutor.execute {
+                    try {
+                        if (isRecycled || reader.isClosed) return@execute
+                        if (kotlin.math.abs(targetIndex - latestRequestedIndex) > PREFETCH_STALE_DISTANCE) {
+                            return@execute
+                        }
+                        // 流式解压直读流：完整读完才写入共享有界 LRU；若 loader 被回收则提前中断，
+                        // 半截数据不会进缓存，也不会继续消耗 CPU 解压剩余内容。
+                        openEntryStreamOrThrow(entryName, bypassCache = false).use { stream ->
+                            val buf = ByteArray(32 * 1024)
+                            while (!isRecycled) {
+                                if (stream.read(buf, 0, buf.size) <= 0) break
+                            }
+                        }
+                    } catch (_: Throwable) {
+                        // 预取是尽力而为，任何读取/关闭失败都不影响当前阅读。
+                    } finally {
+                        prefetchInFlight.remove(entryName)
+                    }
+                }
+            } catch (_: RuntimeException) {
+                prefetchInFlight.remove(entryName)
+            }
+        }
     }
 
     /**
@@ -81,7 +130,7 @@ internal class ArchivePageLoader(
             val entryName = page.url
             if (entryName.isBlank()) return
             // getInputStream 对关闭的 reader 会抛异常 → 用 runCatching 兜住，避免击穿到 UI。
-            val stream = runCatching { reader.getInputStream(entryName) }
+            val stream = runCatching { reader.getInputStream(entryName, bypassCache = true) }
                 .getOrNull()
                 ?: run {
                     logcat(LogPriority.WARN) {
@@ -105,14 +154,33 @@ internal class ArchivePageLoader(
     override fun recycle() {
         if (isRecycled) return
         super.recycle()
+        pageNames = emptyList()
+        prefetchInFlight.clear()
         reader.close()
     }
 
-    private fun openEntryStreamOrThrow(entryName: String): java.io.InputStream {
+    private fun openEntryStreamOrThrow(entryName: String, bypassCache: Boolean = false): java.io.InputStream {
         if (isRecycled || reader.isClosed) {
             throw java.io.IOException("Archive loader for this chapter has been recycled")
         }
-        return reader.getInputStream(entryName)
+        return reader.getInputStream(entryName, bypassCache)
             ?: throw java.io.IOException("Archive entry not found: $entryName")
+    }
+
+    private companion object {
+        val PREFETCH_DELTAS = intArrayOf(1, -1)
+        const val PREFETCH_STALE_DISTANCE = 2
+
+        val prefetchExecutor: ThreadPoolExecutor = ThreadPoolExecutor(
+            2,
+            2,
+            30L,
+            TimeUnit.SECONDS,
+            ArrayBlockingQueue(4),
+            { r -> Thread(r, "yomik-zip-prefetch").apply { isDaemon = true } },
+            ThreadPoolExecutor.DiscardPolicy(),
+        ).apply {
+            allowCoreThreadTimeOut(true)
+        }
     }
 }

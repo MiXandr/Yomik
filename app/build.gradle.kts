@@ -148,9 +148,9 @@ android {
         // 更低的**降级安装**，那是 `adb install -d` 的场景，与覆盖安装无关）。
         // 本次 0.0.5 → 0.0.6-1 正常递增（507 → 601）。
         // ============================================================
-val appVersionName = "0.0.6-3"
-        // 规则推导：0 * 1_000_000 + 0 * 10_000 + 6 * 100 + 3 = 603。
-        val appVersionCode = 603
+val appVersionName = "0.0.6-4"
+        // 规则推导：0 * 1_000_000 + 0 * 10_000 + 6 * 100 + 4 = 604。
+        val appVersionCode = 604
 
         versionName = appVersionName
         versionCode = appVersionCode

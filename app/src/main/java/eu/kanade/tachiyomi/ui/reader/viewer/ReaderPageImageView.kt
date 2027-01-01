@@ -82,6 +82,7 @@ open class ReaderPageImageView @JvmOverloads constructor(
 
     @CallSuper
     open fun onImageLoaded() {
+        android.util.Log.i("ZipPerfTrace", "image_displayed")
         onImageLoaded?.invoke()
         background = pageBackground
     }

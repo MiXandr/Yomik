@@ -122,8 +122,8 @@ Two signed builds are produced from the same source:
 
 | Build | Application ID | Version name |
 | --- | --- | --- |
-| Main | `app.yomik` | `0.0.6-3` |
-| FOSS | `app.yomik.foss` | `0.0.6-3-foss` |
+| Main | `app.yomik` | `0.0.6-4` |
+| FOSS | `app.yomik.foss` | `0.0.6-4-foss` |
 
 Android treats different application IDs as separate apps. The FOSS build installs alongside the
 main build and cannot replace it. It also ships without All Files Access

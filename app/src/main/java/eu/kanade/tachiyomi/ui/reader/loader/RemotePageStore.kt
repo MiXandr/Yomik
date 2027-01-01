@@ -2,12 +2,18 @@ package eu.kanade.tachiyomi.ui.reader.loader
 
 import eu.kanade.tachiyomi.data.cache.ChapterCache
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
 import logcat.LogPriority
+import okio.Buffer
+import okio.BufferedSource
 import tachiyomi.core.common.util.system.logcat
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
+import kotlin.coroutines.coroutineContext
 
 /**
  * 远程漫画页字节的**存放位置**（P1-18）。
@@ -158,5 +164,26 @@ internal suspend fun openPageStreamOrReload(page: ReaderPage): InputStream {
         // 只有一次重试：重取后仍失败就把原始异常抛给 UI（错误页 + 可手动重试）。
         loader.loadPage(page)
         page.stream?.invoke() ?: throw e
+    }
+}
+
+/**
+ * 以 64 KiB 分块读取页面字节并逐块检查协程取消。
+ *
+ * 解决快速滚动时旧 holder 已回收/换绑（`loadJob.cancel()`），但非挂起的 `Buffer().readFrom`
+ * 仍把几 MB 的解压流完整读完、继续占用 IO 线程与 CPU，导致当前屏幕底部图片排队出现短暂黑屏。
+ * 一旦协程取消立即抛 `CancellationException`，`.use` 关闭输入流（流式归档流随即终止解压并释放句柄计数）。
+ */
+internal suspend fun readPageSourceCancellable(page: ReaderPage): BufferedSource = withContext(Dispatchers.IO) {
+    openPageStreamOrReload(page).use { input ->
+        val out = Buffer()
+        val chunk = ByteArray(64 * 1024)
+        while (true) {
+            coroutineContext.ensureActive()
+            val n = input.read(chunk, 0, chunk.size)
+            if (n <= 0) break
+            out.write(chunk, 0, n)
+        }
+        out
     }
 }

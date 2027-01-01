@@ -8,19 +8,19 @@ import androidx.core.view.isVisible
 import eu.kanade.presentation.util.formattedMessage
 import eu.kanade.tachiyomi.databinding.ReaderErrorBinding
 import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.ui.reader.loader.openPageStreamOrReload
+import eu.kanade.tachiyomi.ui.reader.loader.readPageSourceCancellable
 import eu.kanade.tachiyomi.ui.reader.model.InsertPage
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderPageImageView
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderProgressIndicator
 import eu.kanade.tachiyomi.widget.ViewPagerAdapter
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
 import logcat.LogPriority
-import okio.Buffer
 import okio.BufferedSource
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.lang.launchIO
@@ -152,9 +152,8 @@ class PagerPageHolder(
 
         try {
             val (source, isAnimated, background) = withIOContext {
-                // P1-18：远程页的字节存放在磁盘缓存，缓存被淘汰时这里会自动重取，
-                // 而不是抛 FileNotFoundException 变成错误页。
-                val source = openPageStreamOrReload(page).use { process(item, Buffer().readFrom(it)) }
+                // 64 KiB 分块且逐块检查取消：快速翻页时旧 holder 立即放弃读取，优先当前正在阅读的图片。
+                val source = process(item, readPageSourceCancellable(page))
                 val isAnimated = ImageUtil.isAnimatedAndSupported(source)
                 val background = if (!isAnimated && viewer.config.automaticBackground) {
                     ImageUtil.chooseBackground(context, source.peek().inputStream())
@@ -180,6 +179,8 @@ class PagerPageHolder(
                 }
                 removeErrorLayout()
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Throwable) {
             logcat(LogPriority.ERROR, e)
             withUIContext {

@@ -13,18 +13,18 @@ import com.davemorrissey.labs.subscaleview.SubsamplingScaleImageView
 import eu.kanade.presentation.util.formattedMessage
 import eu.kanade.tachiyomi.databinding.ReaderErrorBinding
 import eu.kanade.tachiyomi.source.model.Page
-import eu.kanade.tachiyomi.ui.reader.loader.openPageStreamOrReload
+import eu.kanade.tachiyomi.ui.reader.loader.readPageSourceCancellable
 import eu.kanade.tachiyomi.ui.reader.model.ReaderPage
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderPageImageView
 import eu.kanade.tachiyomi.ui.reader.viewer.ReaderProgressIndicator
 import eu.kanade.tachiyomi.util.system.dpToPx
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
 import logcat.LogPriority
-import okio.Buffer
 import okio.BufferedSource
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.lang.launchIO
@@ -188,8 +188,8 @@ class WebtoonPageHolder(
 
         try {
             val (source, isAnimated) = withIOContext {
-                // P1-18：远程页字节在磁盘缓存里，被淘汰时自动重取（不会变成空白/错误页）。
-                val source = openPageStreamOrReload(loadedPage).use { process(Buffer().readFrom(it)) }
+                // 64 KiB 分块且逐块检查取消：快速滚动时已滑出/换绑的旧页请求立即中断，不与当前页争抢解压。
+                val source = process(readPageSourceCancellable(loadedPage))
                 val isAnimated = ImageUtil.isAnimatedAndSupported(source)
                 Pair(source, isAnimated)
             }
@@ -205,6 +205,8 @@ class WebtoonPageHolder(
                 )
                 removeErrorLayout()
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Throwable) {
             logcat(LogPriority.ERROR, e)
             withUIContext {

@@ -54,6 +54,7 @@ class LocalComicOpenGuard(
         val source = sourceManager.getOrStubSuspend(manga.source) as? LocalSource
             ?: return LocalComicOpenTarget.OpenChapterSelector
         val validUrls = source.listValidChapterUrls(manga.toSManga())
+        android.util.Log.i("ZipPerfTrace", "open_guard_valid_urls count=${validUrls.size}")
         when (val decision = decideOpenTarget(validUrls, getChaptersByMangaId.await(manga.id))) {
             is OpenDecision.ReadChapter -> {
                 // 保持原有自愈语义：打开前校验章节文件能否解析（健康路径零开销）；

@@ -7,6 +7,14 @@ import com.hippo.unifile.UniFile
 internal fun UniFile.openFileDescriptor(context: Context, mode: String): ParcelFileDescriptor =
     context.contentResolver.openFileDescriptor(uri, mode) ?: error("Failed to open file descriptor: ${filePath ?: uri}")
 
-fun UniFile.archiveReader(context: Context) = openFileDescriptor(context, "r").use { ArchiveReader(it) }
+fun UniFile.archiveReader(context: Context): ArchiveReader {
+    val pfd = openFileDescriptor(context, "r")
+    return try {
+        ArchiveReader(pfd)
+    } catch (t: Throwable) {
+        runCatching { pfd.close() }
+        throw t
+    }
+}
 
 fun UniFile.epubReader(context: Context) = EpubReader(archiveReader(context))

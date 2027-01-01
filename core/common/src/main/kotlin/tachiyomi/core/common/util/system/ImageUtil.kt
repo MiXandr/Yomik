@@ -56,9 +56,17 @@ import kotlin.math.min
  */
 fun isImageExtension(name: String?): Boolean {
     if (name == null) return false
-    val ext = name.substringAfterLast('.').lowercase()
-    return ImageUtil.ImageType.entries.any { it.extension == ext } || ext == "jpeg"
+    val dot = name.lastIndexOf('.')
+    val start = dot + 1 // 无 '.' 时 substringAfterLast('.') 返回原串，这里 start=0 完全等价
+    val len = name.length - start
+    if (len != 3 && len != 4) return false
+    for (ext in SUPPORTED_IMAGE_EXTENSIONS) {
+        if (ext.length == len && name.regionMatches(start, ext, 0, len, ignoreCase = true)) return true
+    }
+    return false
 }
+
+private val SUPPORTED_IMAGE_EXTENSIONS = arrayOf("avif", "gif", "heif", "jpg", "jxl", "png", "webp", "jpeg")
 
 /**
  * 是否为**操作系统/打包工具生成的垃圾条目**，而不是真正的漫画页（P1-6）。
@@ -82,24 +90,22 @@ fun isImageExtension(name: String?): Boolean {
  * 纯函数、不触碰 Android API，JVM 单测可直接覆盖。
  */
 fun isJunkEntryName(name: String?): Boolean {
-    if (name == null) return false
-    val normalized = name.replace('\\', '/')
-    // `__MACOSX/` 目录下的所有内容都是资源分支元数据（含正常的 .jpg 名字）。
-    if (normalized.split('/').any { it.equals("__MACOSX", ignoreCase = true) }) return true
-
-    val base = normalized.substringAfterLast('/').lowercase()
-    if (base.isEmpty()) return false
-    // AppleDouble 伴随文件：`._001.jpg`、`._cover.png`……
-    if (base.startsWith("._")) return true
-    return when (base) {
-        // Windows 缩略图缓存
-        "thumbs.db" -> true
-        // macOS Finder 目录元数据
-        ".ds_store" -> true
-        // Windows Explorer 目录元数据
-        "desktop.ini" -> true
-        else -> false
+    if (name == null || name.isEmpty()) return false
+    // 先用大小写无关子串预筛，只有真含 "__MACOSX" 字样才做逐段精确确认（避免热路径 split 分配 List）。
+    if (name.indexOf("__macosx", ignoreCase = true) >= 0) {
+        val normalized = if ('\\' in name) name.replace('\\', '/') else name
+        if (normalized.split('/').any { it.equals("__MACOSX", ignoreCase = true) }) return true
     }
+
+    val sep = maxOf(name.lastIndexOf('/'), name.lastIndexOf('\\'))
+    val start = sep + 1
+    val len = name.length - start
+    if (len == 0) return false
+    // AppleDouble 伴随文件：`._001.jpg`、`._cover.png`……
+    if (len >= 2 && name[start] == '.' && name[start + 1] == '_') return true
+    return (len == 9 && name.regionMatches(start, "thumbs.db", 0, 9, ignoreCase = true)) ||
+        (len == 9 && name.regionMatches(start, ".ds_store", 0, 9, ignoreCase = true)) ||
+        (len == 11 && name.regionMatches(start, "desktop.ini", 0, 11, ignoreCase = true))
 }
 
 object ImageUtil {
@@ -111,9 +117,7 @@ object ImageUtil {
         // 大小写比对失败 → 落到 openStream 分支 → ArchiveReader.getInputStream 每次**从头
         // 线性扫整个归档**定位条目，N 个大写扩展名条目 = O(N²) 次条目头解析，直接拖慢
         // "打开章节→第一页"。与 `isImageExtension` 一样接受 `jpeg` 标准扩展名。
-        val ext = name.substringAfterLast('.').lowercase()
-        return ImageType.entries.any { it.extension == ext } || ext == "jpeg" ||
-            openStream?.let { findImageType(it) } != null
+        return isImageExtension(name) || openStream?.let { findImageType(it) } != null
     }
 
     fun findImageType(openStream: () -> InputStream): ImageType? {

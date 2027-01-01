@@ -35,5 +35,5 @@ sealed interface Format {
 fun archiveContainsSubdir(subdir: String?, name: String): Boolean = when {
     subdir == null -> true
     subdir.isEmpty() -> '/' !in name
-    else -> name.startsWith("$subdir/")
+    else -> name.length > subdir.length && name.startsWith(subdir) && name[subdir.length] == '/'
 }
