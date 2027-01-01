@@ -53,6 +53,13 @@ data class RemoteServerConfig(
      * never inherited by accident.
      */
     val allowPlaintextDeletion: Boolean = false,
+    /**
+     * F05: explicit consent to send the access token over cleartext HTTP for reads, page loads
+     * and progress sync as well as deletes. Old default configs decode to false; a previously
+     * enabled [allowPlaintextDeletion] also counts as consent because its warning stated that
+     * the access token travels unencrypted.
+     */
+    val allowPlaintextToken: Boolean = false,
 ) {
     /** 是否配置了至少一个可连接地址。 */
     fun hasEndpoint(): Boolean = lan.isNotBlank() || tailscale.isNotBlank()
@@ -63,6 +70,14 @@ data class RemoteServerConfig(
         },
         tailscale.takeIf { it.isNotBlank() },
     )
+
+    /** Whether this server may send its configured bearer token over cleartext HTTP. */
+    val allowsPlaintextCredential: Boolean
+        get() = allowPlaintextToken || allowPlaintextDeletion
+
+    /** A saved token + HTTP config that needs an explicit choice before any token is sent. */
+    val needsPlaintextCredentialConsent: Boolean
+        get() = credential.isConfigured && !https && !allowsPlaintextCredential
 }
 
 /**

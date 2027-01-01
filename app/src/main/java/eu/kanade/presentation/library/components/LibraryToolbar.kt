@@ -2,13 +2,11 @@ package eu.kanade.presentation.library.components
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.FilterList
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.FlipToBack
 import androidx.compose.material.icons.outlined.SelectAll
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarScrollBehavior
@@ -25,7 +23,7 @@ import eu.kanade.presentation.components.SearchToolbar
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.Pill
 import tachiyomi.presentation.core.i18n.stringResource
-import tachiyomi.presentation.core.theme.active
+import eu.kanade.presentation.components.filterAppBarAction
 
 @Composable
 fun LibraryToolbar(
@@ -41,6 +39,8 @@ fun LibraryToolbar(
     scrollBehavior: TopAppBarScrollBehavior?,
     /** 点击标题区域时回调（隐藏空间入口的计数来源，UI 不显示任何提示）。 */
     onTitleTap: (() -> Unit)? = null,
+    /** F08: optional local file import entry (hidden in selection mode). */
+    onImportClick: (() -> Unit)? = null,
 ) = when {
     selectedCount > 0 -> LibrarySelectionToolbar(
         selectedCount = selectedCount,
@@ -56,6 +56,7 @@ fun LibraryToolbar(
         onClickFilter = onClickFilter,
         scrollBehavior = scrollBehavior,
         onTitleTap = onTitleTap,
+        onImportClick = onImportClick,
     )
 }
 
@@ -68,8 +69,8 @@ private fun LibraryRegularToolbar(
     onClickFilter: () -> Unit,
     scrollBehavior: TopAppBarScrollBehavior?,
     onTitleTap: (() -> Unit)? = null,
+    onImportClick: (() -> Unit)? = null,
 ) {
-    val pillAlpha = if (isSystemInDarkTheme()) 0.12f else 0.08f
     SearchToolbar(
         titleContent = {
             Row(
@@ -96,7 +97,10 @@ private fun LibraryRegularToolbar(
                 if (title.numberOfManga != null) {
                     Pill(
                         text = "${title.numberOfManga}",
-                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = pillAlpha),
+                        // Theme tokens follow the app-selected theme, not the system dark-mode
+                        // flag, and match the card surfaces used by the rest of the shelf.
+                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
                         fontSize = 14.sp,
                     )
                 }
@@ -105,16 +109,19 @@ private fun LibraryRegularToolbar(
         searchQuery = searchQuery,
         onChangeSearchQuery = onSearchQueryChange,
         actions = {
-            val filterTint = if (hasFilters) MaterialTheme.colorScheme.active else LocalContentColor.current
             AppBarActions(
-                listOf(
-                    AppBar.Action(
-                        title = stringResource(MR.strings.action_filter),
-                        icon = Icons.Outlined.FilterList,
-                        iconTint = filterTint,
-                        onClick = onClickFilter,
-                    ),
-                ),
+                buildList {
+                    if (onImportClick != null) {
+                        add(
+                            AppBar.Action(
+                                title = stringResource(MR.strings.action_import),
+                                icon = Icons.Outlined.Add,
+                                onClick = onImportClick,
+                            ),
+                        )
+                    }
+                    add(filterAppBarAction(hasActiveFilters = hasFilters, onClick = onClickFilter))
+                },
             )
         },
         scrollBehavior = scrollBehavior,

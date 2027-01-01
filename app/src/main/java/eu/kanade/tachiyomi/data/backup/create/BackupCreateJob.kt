@@ -116,7 +116,7 @@ class BackupCreateJob(private val context: Context, workerParams: WorkerParamete
         /**
          * 取消已经注册的**自动**备份周期任务（不动手工备份 `TAG_MANUAL`）。
          *
-         * 自动备份已随「数据与储存」页的备份分组一起下线（用户要求删除自动备份与还原入口）。
+         * 自动备份保持下线（手工创建/恢复备份入口已恢复）。
          * 只把 `setupTask` 的调用方删掉是不够的：**已经注册到 WorkManager 的周期任务会继续
          * 按原来的间隔跑下去**（WorkManager 的任务在进程重启后依然有效，与代码无关）。
          * 因此必须在启动时显式取消一次，否则老用户升级后仍会在后台被持续写入备份文件，

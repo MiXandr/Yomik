@@ -2,14 +2,17 @@ package tachiyomi.data.migration
 
 import app.cash.sqldelight.db.QueryResult
 import app.cash.sqldelight.db.SqlDriver
+import app.cash.sqldelight.SuspendingTransacter
 
 /**
  * P0-3c: idempotent, transactional schema upgrades.
  *
  * ## The problem
  *
- * SQLDelight's generated `migrate()` runs each `.sqm` statement sequentially **without a
- * transaction**. Two consequences the audit flagged:
+ * Historical note: the current `AndroidxSqliteDriver` wraps the whole `Schema.migrate` call and
+ * the `user_version` update in one SQLite transaction, so a crash during a normal migration rolls
+ * back cleanly. Half-applied schemas can still arrive from legacy non-transactional migrations or
+ * external database copies. Historically those left:
  *
  *  1. A failure halfway through leaves a **half-migrated database** on disk (e.g. `categories.kind`
  *     added, `novels.on_shelf` not) with `user_version` still old;
@@ -66,7 +69,9 @@ object DatabaseMigrations {
                 "ALTER TABLE novels ADD COLUMN current_chapter_path TEXT",
                 "ALTER TABLE novels ADD COLUMN current_chapter_position REAL NOT NULL DEFAULT 0",
                 "ALTER TABLE novels ADD COLUMN reading_progress REAL NOT NULL DEFAULT 0",
-                "ALTER TABLE novels ADD COLUMN favorite INTEGER AS Boolean NOT NULL DEFAULT 0",
+                // Raw SQLite cannot parse SQLDelight's `INTEGER AS Boolean` affinity syntax;
+                // generated DatabaseImpl strips `AS Boolean` to `INTEGER` and so must repair.
+                "ALTER TABLE novels ADD COLUMN favorite INTEGER NOT NULL DEFAULT 0",
                 "ALTER TABLE novels ADD COLUMN reading_status TEXT NOT NULL DEFAULT 'UNREAD'",
                 "ALTER TABLE novels ADD COLUMN metadata_status TEXT NOT NULL DEFAULT 'PENDING'",
             ),
@@ -83,7 +88,7 @@ object DatabaseMigrations {
             statements = listOf(
                 "ALTER TABLE novel_chapters ADD COLUMN volume TEXT",
                 "ALTER TABLE novel_chapters ADD COLUMN volume_index INTEGER",
-                "ALTER TABLE novel_chapters ADD COLUMN read INTEGER AS Boolean NOT NULL DEFAULT 0",
+                "ALTER TABLE novel_chapters ADD COLUMN read INTEGER NOT NULL DEFAULT 0",
                 "ALTER TABLE novel_chapters ADD COLUMN position REAL NOT NULL DEFAULT 0",
             ),
         ),
@@ -147,6 +152,27 @@ object DatabaseMigrations {
             ),
         ),
         Step(
+            description = "ensure hidden system categories",
+            statements = listOf(
+                "INSERT OR IGNORE INTO categories(_id, name, sort, flags, kind) " +
+                    "VALUES (-10, '', 1073741824, 0, 0)",
+                "INSERT OR IGNORE INTO categories(_id, name, sort, flags, kind) " +
+                    "VALUES (-20, '', 1073741825, 0, 1)",
+            ),
+        ),
+        Step(
+            description = "ensure system category rename trigger",
+            statements = listOf(
+                "CREATE TRIGGER IF NOT EXISTS system_category_rename_trigger BEFORE UPDATE OF name\n" +
+                    "ON categories\n" +
+                    "BEGIN SELECT CASE\n" +
+                    "    WHEN old._id <= 0 AND old.name != new.name THEN\n" +
+                    "        RAISE(ABORT, \"System category can't be renamed\")\n" +
+                    "    END;\n" +
+                    "END",
+            ),
+        ),
+        Step(
             description = "ensure novels.on_shelf",
             statements = listOf(
                 "ALTER TABLE novels ADD COLUMN on_shelf INTEGER NOT NULL DEFAULT 1",
@@ -198,6 +224,65 @@ object DatabaseMigrations {
                 "CREATE INDEX IF NOT EXISTS idx_novels_hidden ON novels(hidden) WHERE hidden = 1",
             ),
         ),
+        Step(
+            description = "backfill schema-19 hidden membership",
+            statements = listOf(
+                "UPDATE mangas SET hidden = 1 WHERE _id IN " +
+                    "(SELECT manga_id FROM mangas_categories WHERE category_id = -10)",
+                "UPDATE novels SET hidden = 1 WHERE _id IN " +
+                    "(SELECT novel_id FROM novels_categories WHERE category_id = -20)",
+            ),
+        ),
+        Step(
+            description = "rebuild schema-19 views",
+            statements = listOf(
+                "DROP VIEW IF EXISTS libraryView",
+                "CREATE VIEW libraryView AS " +
+                    "SELECT M.*, " +
+                    "coalesce(C.total, 0) AS totalCount, " +
+                    "coalesce(C.readCount, 0) AS readCount, " +
+                    "coalesce(C.latestUpload, 0) AS latestUpload, " +
+                    "coalesce(C.fetchedAt, 0) AS chapterFetchedAt, " +
+                    "coalesce(C.lastRead, 0) AS lastRead, " +
+                    "coalesce(C.bookmarkCount, 0) AS bookmarkCount, " +
+                    "coalesce(MC.categories, '0') AS categories " +
+                    "FROM mangas M " +
+                    "LEFT JOIN (" +
+                    "SELECT chapters.manga_id, count(*) AS total, sum(read) AS readCount, " +
+                    "coalesce(max(chapters.date_upload), 0) AS latestUpload, " +
+                    "coalesce(max(history.last_read), 0) AS lastRead, " +
+                    "coalesce(max(chapters.date_fetch), 0) AS fetchedAt, " +
+                    "sum(chapters.bookmark) AS bookmarkCount " +
+                    "FROM chapters " +
+                    "LEFT JOIN excluded_scanlators " +
+                    "ON chapters.manga_id = excluded_scanlators.manga_id " +
+                    "AND chapters.scanlator = excluded_scanlators.scanlator " +
+                    "LEFT JOIN history ON chapters._id = history.chapter_id " +
+                    "WHERE excluded_scanlators.scanlator IS NULL " +
+                    "GROUP BY chapters.manga_id" +
+                    ") AS C ON M._id = C.manga_id " +
+                    "LEFT JOIN (" +
+                    "SELECT manga_id, group_concat(category_id) AS categories " +
+                    "FROM mangas_categories GROUP BY manga_id" +
+                    ") AS MC ON MC.manga_id = M._id " +
+                    "WHERE M.favorite = 1 AND M.hidden = 0",
+                "DROP VIEW IF EXISTS updatesView",
+                "CREATE VIEW updatesView AS " +
+                    "SELECT mangas._id AS mangaId, mangas.title AS mangaTitle, " +
+                    "chapters._id AS chapterId, chapters.name AS chapterName, " +
+                    "chapters.scanlator, chapters.url AS chapterUrl, chapters.read, " +
+                    "chapters.bookmark, chapters.last_page_read, mangas.source, " +
+                    "mangas.favorite, mangas.thumbnail_url AS thumbnailUrl, " +
+                    "mangas.cover_last_modified AS coverLastModified, " +
+                    "chapters.date_upload AS dateUpload, chapters.date_fetch AS datefetch, " +
+                    "excluded_scanlators.scanlator AS excludedScanlator " +
+                    "FROM mangas JOIN chapters ON mangas._id = chapters.manga_id " +
+                    "LEFT JOIN excluded_scanlators ON mangas._id = excluded_scanlators.manga_id " +
+                    "AND chapters.scanlator = excluded_scanlators.scanlator " +
+                    "WHERE favorite = 1 AND mangas.hidden = 0 " +
+                    "AND date_fetch > date_added ORDER BY date_fetch DESC",
+            ),
+        ),
     )
 
     /**
@@ -208,15 +293,15 @@ object DatabaseMigrations {
      *
      * @return descriptions of the steps that did work; empty when nothing was needed.
      */
-    suspend fun repairSchema18(driver: SqlDriver): List<String> =
-        apply(driver, schema18RepairSteps())
+    suspend fun repairSchema18(transacter: SuspendingTransacter, driver: SqlDriver): List<String> =
+        apply(transacter, driver, schema18RepairSteps())
 
     /**
      * Runs the schema-19 repair. Same contract as [repairSchema18]; see [schema19RepairSteps] for why
      * schema 19 needs its own idempotent path.
      */
-    suspend fun repairSchema19(driver: SqlDriver): List<String> =
-        apply(driver, schema19RepairSteps())
+    suspend fun repairSchema19(transacter: SuspendingTransacter, driver: SqlDriver): List<String> =
+        apply(transacter, driver, schema19RepairSteps())
 
     /**
      * Repair plan for the migration that SQLDelight will run **first** when the database reports
@@ -239,30 +324,25 @@ object DatabaseMigrations {
     }
 
     /**
-     * Runs [steps] atomically, skipping statements whose effect is already present.
+     * Runs [steps] atomically in a driver-managed SQLDelight transaction, skipping statements whose
+     * effect is already present. Both probing and DDL run inside the transaction, and any failure
+     * rolls the whole batch back through the driver's own transaction machinery (never raw
+     * `BEGIN`/`COMMIT` statements that could capture unrelated coroutine writes).
      */
-    suspend fun apply(driver: SqlDriver, steps: List<Step>): List<String> {
-        // Nothing to do: probe first so a healthy database never takes a write lock.
-        val work = steps.mapNotNull { step ->
-            val pending = step.statements.filterNot { isAlreadyApplied(driver, it) }
-            if (pending.isEmpty()) null else step to pending
-        }
-        if (work.isEmpty()) return emptyList()
-
+    suspend fun apply(
+        transacter: SuspendingTransacter,
+        driver: SqlDriver,
+        steps: List<Step>,
+    ): List<String> {
         val applied = mutableListOf<String>()
-        driver.execute(null, "BEGIN IMMEDIATE", 0).await()
-        try {
-            for ((step, pending) in work) {
+        transacter.transaction {
+            for (step in steps) {
+                val pending = step.statements.filterNot { isAlreadyApplied(driver, it) }
                 for (sql in pending) {
                     driver.execute(null, sql, 0).await()
                 }
-                applied += step.description
+                if (pending.isNotEmpty()) applied += step.description
             }
-            driver.execute(null, "COMMIT", 0).await()
-        } catch (e: Throwable) {
-            runCatching { driver.execute(null, "ROLLBACK", 0).await() }
-                .onFailure { e.addSuppressed(it) }
-            throw e
         }
         return applied
     }

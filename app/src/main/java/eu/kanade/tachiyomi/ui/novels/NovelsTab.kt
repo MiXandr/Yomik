@@ -11,6 +11,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
@@ -36,6 +37,7 @@ import eu.kanade.presentation.util.Tab
 import eu.kanade.tachiyomi.data.library.HiddenSpaceTapDetector
 import eu.kanade.tachiyomi.data.library.LibraryLocate
 import eu.kanade.tachiyomi.data.library.ScanNotificationCenter
+import eu.kanade.tachiyomi.data.local.LocalFileImporter
 import eu.kanade.tachiyomi.ui.category.CategoryScreen
 import eu.kanade.tachiyomi.ui.home.HomeScreen
 import eu.kanade.tachiyomi.ui.main.MainActivity
@@ -44,6 +46,7 @@ import eu.kanade.tachiyomi.util.system.toast
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.launch
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
 import uy.kohesive.injekt.Injekt
@@ -71,6 +74,7 @@ data object NovelsTab : Tab {
     @Composable
     override fun Content() {
         val context = LocalContext.current
+        val scope = rememberCoroutineScope()
         val navigator = LocalNavigator.currentOrThrow
         val viewModel = viewModel<NovelLibraryViewModel>()
         val haptic = LocalHapticFeedback.current
@@ -151,6 +155,23 @@ data object NovelsTab : Tab {
             }
         }
 
+        // F08: copy user-selected TXT/EPUB files into the current root/novel, then use the normal
+        // scanner. The source document stays untouched and is never persisted as a library entry.
+        val importer = remember { LocalFileImporter(context, Injekt.get()) }
+        val importLauncher = rememberLauncherForActivityResult(
+            ActivityResultContracts.OpenMultipleDocuments(),
+        ) { uris ->
+            if (uris.isNotEmpty()) {
+                scope.launch {
+                    val summary = importer.importDocuments(uris, LocalFileImporter.Target.NOVEL)
+                    if (summary.hasOutcome) {
+                        context.toast(importer.summaryMessage(summary))
+                    }
+                    if (summary.imported > 0) viewModel.scan()
+                }
+            }
+        }
+
         // 与仪表盘、漫画书库共用同一个 ReadingCenter 背景主题，避免三者出现底色色差。
         ReadingCenterTheme {
         NovelLibraryScreen(
@@ -178,6 +199,13 @@ data object NovelsTab : Tab {
             onScan = viewModel::scan,
             onPickRoot = { rootPicker.launch(null) },
             onCreateNovelDir = viewModel::createNovelDirectory,
+            onImportClick = {
+                try {
+                    importLauncher.launch(arrayOf("*/*"))
+                } catch (_: Exception) {
+                    context.toast(MR.strings.file_picker_error)
+                }
+            },
             onOpenNovel = { novelId -> navigator.push(NovelDetailScreen(novelId)) },
             hiddenSpaceUnlocked = hiddenSpaceUnlocked,
             onTitleTap = {

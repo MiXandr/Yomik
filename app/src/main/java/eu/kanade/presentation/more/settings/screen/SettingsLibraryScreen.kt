@@ -8,7 +8,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.util.fastMap
-import androidx.compose.runtime.collectAsState as flowCollectAsState
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.Navigator
 import cafe.adriel.voyager.navigator.currentOrThrow
@@ -29,6 +28,7 @@ import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.util.collectAsState
 import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
+import androidx.compose.runtime.collectAsState as flowCollectAsState
 
 object SettingsLibraryScreen : SearchableSettings {
 
@@ -44,8 +44,8 @@ object SettingsLibraryScreen : SearchableSettings {
     }
 
     /**
-     * 0.0.4-4: local-library settings now use the same dark neutral rounded-card layout as the
-     * settings home. Every existing category/behaviour setting and its preference key is kept;
+     * Local-library settings use the same theme-aware rounded-card layout as the settings home.
+     * Every existing category/behaviour setting and its preference key is kept;
      * only the presentation changes (the old grouped PreferenceScaffold is still used by other
      * categories and remains the source of the live search index via [getPreferences]).
      */

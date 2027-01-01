@@ -40,7 +40,7 @@ import java.io.IOException
  *   [RemotePageException.NotAnImage] / [RemotePageException.EmptyPage]，不再把错误页喂给解码器
  *   （这是"部分文件夹图片打不开"最常见的伪装形态）；
  * - 网络错误 → `Page.State.Error`（Mihon Viewer 显示错误页并允许 Retry），不在主线程等待网络；
- * - **阅读进度桥接**：loadPage 为页面钩子 → 800ms debounce → `syncProgress`
+ * - **阅读进度上传**：loadPage 为页面钩子 → 800ms debounce → `uploadProgress`
  *   （RemoteIndexDb 1-based + /v2/sync）；recycle 时强制补刷最后一次。
  *   应用数据库 的 `chapters.read/last_page_read` 由 内置阅读器 原生写入（权威），本桥接只做镜像同步。
  *
@@ -94,9 +94,9 @@ class RemotePageLoader(
     private var lastLoadedIndex = -1
 
     init {
-        // 进度桥接：**轮询 应用的 last_page_read**（仅在真实当前页变化——onPageSelected——
+        // 进度上传：**轮询 应用的 last_page_read**（仅在真实当前页变化——onPageSelected——
         // 时更新），Pager/Webtoon 通用，且不受 ViewPager 预载页复用影响。
-        // 桥接 debounce 语义：检测到变化后等待 POLL_MS 再同步（等价 ~800ms 防抖）。
+        // debounce 语义：检测到变化后等待 POLL_MS 再上传（等价 ~800ms 防抖）。
         scope.launch {
             var last = chapter.chapter.last_page_read.toInt()
             while (true) {
@@ -104,7 +104,7 @@ class RemotePageLoader(
                 val current = chapter.chapter.last_page_read.toInt()
                 if (current != last) {
                     last = current
-                    bridgeProgress()
+                    uploadLatestProgress()
                 }
             }
         }
@@ -358,25 +358,26 @@ class RemotePageLoader(
     }
 
     override fun recycle() {
+        if (isRecycled) return
         super.recycle()
         // 最后一次强刷（fire-and-forget，不阻塞调用线程；scope 取消前先补刷）。
         if (lastLoadedIndex >= 0) {
-            CoroutineScope(Dispatchers.IO).launch { bridgeProgress() }
+            CoroutineScope(Dispatchers.IO).launch { uploadLatestProgress() }
         }
         scope.cancel()
     }
 
-    // ---- 阅读进度桥接（内置阅读器 → RemoteIndexDb → /v2/sync） ----
+    // ---- 阅读进度上传（内置阅读器 → RemoteIndexDb → /v2/sync） ----
     //
     // "当前页"以 应用的 `chapter.last_page_read` 为准（0-based，onPageSelected 精确更新），
     // 不用 loadPage 的页 index（预载页会偏大）。
 
-    private suspend fun bridgeProgress() {
+    private suspend fun uploadLatestProgress() {
         val pageIndex = chapter.chapter.last_page_read.toInt()
         if (pageIndex < 0) return
         val numPages = source.pageCount().coerceAtLeast(pageIndex + 1)
         val (remotePage, read) = remoteProgress(pageIndex, numPages)
-        source.syncProgress(remotePage, read, numPages)
+        source.uploadProgress(remotePage, read, numPages)
     }
 
     /**

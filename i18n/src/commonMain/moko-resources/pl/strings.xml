@@ -665,9 +665,6 @@
     <string name="exclude_scanlators">Wyklucz skanlatorów</string>
     <string name="pref_webtoon_disable_zoom_out">Wyłącz oddalenie</string>
     <string name="action_add_anyway">Dodaj mimo to</string>
-        <string name="upcoming_calendar_next">Następny miesiąc</string>
-    <string name="upcoming_calendar_prev">Poprzedni miesiąc</string>
-    <string name="label_upcoming">Nadchodzący</string>
     <string name="file_picker_uri_permission_unsupported">Nie udało się uzyskać dostępu do folderu. Aplikacja może się zachowywać nieprzewidywalnie.</string>
     <string name="pref_flash_duration_summary">%1$s ms</string>
     <string name="pref_flash_duration">Długość migania</string>
@@ -686,7 +683,6 @@
                         <string name="pref_hardware_bitmap_threshold_default">Domyślne (%d)</string>
         <string name="non_library_settings">Wszystkie przeczytane wpisy</string>
     <string name="pref_hardware_bitmap_threshold_summary">Jeżeli czytnik załaduje pusty obraz, stopniowo zmniejszaj zakres graniczny.\nWybrany: %s</string>
-        <string name="upcoming_guide">Przewodnik nadchodzących aktualizacji</string>
     <string name="invalid_backup_file_json">Kopia zapasowa JSON nie jest wspierana</string>
     <string name="pref_hardware_bitmap_threshold">Niestandardowy zakres graniczny bitmapy dla urządzenia</string>
     <string name="pref_always_decode_long_strip_with_ssiv_summary">Wpływa na wydajność. Włącz tylko wtedy, gdy zmniejszenie zakresu granicznego bitmapy nie pomaga przy naprawie nieładujących się obrazów</string>

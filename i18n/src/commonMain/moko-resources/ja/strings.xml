@@ -659,10 +659,6 @@
     <string name="pref_webtoon_disable_zoom_out">ズームアウトを無効にする</string>
     <string name="action_add_anyway">追加</string>
     <string name="pref_display_profile">カスタム表示プロファイル</string>
-    <string name="upcoming_calendar_prev">前月</string>
-    <string name="upcoming_calendar_next">翌月</string>
-    <string name="label_upcoming">近々公開</string>
-        <string name="upcoming_guide">今後のご案内</string>
     <string name="pref_flash_duration">点滅時間</string>
     <string name="pref_flash_duration_summary">%1$s ms</string>
     <string name="pref_flash_page_interval">点滅間隔</string>
@@ -714,23 +710,13 @@
     <string name="pref_update_library_manga_titles_summary">警告：マンガのタイトルが変更された場合、ダウンロードキューから削除されます（存在する場合）。</string>
         <string name="action_toggle_private_on">非公開で追跡する</string>
     <string name="action_toggle_private_off">公開で追跡する</string>
-                                <string name="label_support_us">支援する</string>
                                         <string name="considering">検討中</string>
     <string name="action_filter_excluded_scanlators">除外されたスキャンレーターをフィルタリング</string>
     <string name="notes_placeholder">あの場面が面白かった…</string>
-                    <string name="donationCampaign.title">このアプリは気に入っていただけましたか？</string>
-    <string name="donationCampaign.contactPlatform">Discord</string>
-                                                                            <string name="supportUsScreen.perks">支援者は限定チャンネルにアクセスできるほか、今後さらに多くの特典が追加される予定です。</string>
-    <string name="supportUsScreen.donationPlatform.patreon">Patreon（推奨）</string>
-    <string name="supportUsScreen.donationPlatform.opencollective">OpenCollective</string>
-    <string name="supportUsScreen.contactForDetailsMessage">代替案や関連するご質問については、Discord サーバーにご参加ください。</string>
-    <string name="supportUsScreen.contactPlatform">Discord</string>
-    <string name="donationCampaign.dismiss">閉じる</string>
     <string name="pref_vertical_navigator">垂直な章ナビゲーターを使用</string>
     <string name="pref_vertical_navigator_height">垂直ナビゲーターの高さ</string>
     <string name="pref_webtoon_vertical_navigator_on_left">垂直ナビゲーターを左側に配置</string>
                                         <string name="theme_tokyonight">Tokyo Night</string>
         <string name="downloading_with_progress">ダウンロード中… (%d%%)</string>
     <string name="pref_filter_update_categories_details">除外対象カテゴリーに含まれる更新情報は、たとえそれらが対象カテゴリーにも含まれている場合でも表示されません。</string>
-    <string name="pref_filter_upcoming_categories_details">除外対象カテゴリーに含まれるタイトルは、たとえそれらが対象カテゴリーにも含まれている場合でも表示されません。</string>
 </resources>

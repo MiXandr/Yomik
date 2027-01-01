@@ -123,7 +123,11 @@ class BackupCreator(
             return fileUri.toString()
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, e)
-            file?.delete()
+            // A manual backup targets a user-chosen document that may already contain an older
+            // backup. Deleting it on an early failure (before writing even starts) would destroy
+            // that old backup. The system picker owns the overwrite confirmation; only app-owned
+            // automatic backups are safe to remove here.
+            if (isAutoBackup) file?.delete()
             throw e
         }
     }

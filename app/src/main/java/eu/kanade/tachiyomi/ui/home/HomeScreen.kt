@@ -61,7 +61,6 @@ import eu.kanade.tachiyomi.ui.library.LibraryTab
 import eu.kanade.tachiyomi.ui.manga.MangaScreen
 import eu.kanade.tachiyomi.ui.novels.NovelsTab
 import eu.kanade.tachiyomi.ui.servermanga.ServerMangaTab
-import eu.kanade.tachiyomi.ui.setting.SettingsScreen
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -166,8 +165,7 @@ object HomeScreen : Screen() {
             val activeTab = tabNavigator.current
             // Server manga is a full-screen tab outside the three pager slots. It keeps its
             // original content and state; the pager (and its swipe gesture) is suspended while
-            // it is active. The old MoreTab is gone: the reading-centre menu button now pushes
-            // the single unified SettingsScreen directly.
+            // it is active. Settings is reached from the reading centre, not from this pager.
             val extraTab = activeTab.takeIf { active -> tabs.none { it === active } }
             val pagerState = rememberPagerState(
                 initialPage = tabs.indexOfFirst { isSelectedSlot(tabNavigator.current, it) }.coerceAtLeast(0),
@@ -297,7 +295,7 @@ object HomeScreen : Screen() {
                             }
                         }
 
-                if (!isTabletUi()) {
+                        if (!isTabletUi()) {
                             val bottomNavVisible by produceState(initialValue = true) {
                                 showBottomNavEvent.receiveAsFlow().collectLatest { value = it }
                             }
@@ -406,12 +404,6 @@ object HomeScreen : Screen() {
                 }
                 launch {
                     openTabEvent.receiveAsFlow().collectLatest {
-                        if (it is Tab.More) {
-                            // Compatibility for the old "More" deep entry: there is no legacy
-                            // MoreScreen any more, so it opens the unified settings home directly.
-                            navigator.push(SettingsScreen())
-                            return@collectLatest
-                        }
                         tabNavigator.current = when (it) {
                             is Tab.Library -> LibraryTab
                             // 桌面快捷方式「漫画书架 / 小说书架」：只切换底栏 Tab，
@@ -434,23 +426,13 @@ object HomeScreen : Screen() {
      *
      * ## 为什么不再用 Material3 的 `NavigationBarItem`
      *
-     * 原版 Mihon 点击「更多」时有明显的动态反馈，而 Yomik 外观一致却没有。根因不在
-     * `anim_more_enter.xml` 本身（它确实是一份完整的 animated-vector，`MoreTab.options`
-     * 也正确地把 `isSelected` 喂给了 `rememberAnimatedVectorPainter`），而在于**这个反馈
-     * 完全依赖动画矢量图的播放**：
-     *
-     *  - `rememberAnimatedVectorPainter(image, atEnd = isSelected)` 只有在**重组时拿到新的
-     *    `atEnd` 值**才会从头播放。Material3 的 `NavigationBarItem` 内部会把 icon 槽位包进
-     *    自己的 `AnimatedIcon`（交叉淡入淡出），在某些版本/低端机上，图标槽的**位置**是稳定的，
-     *    交叉淡入淡出会先显示新图标、再让矢量动画追上来 —— 观感就是"没有动画，只是换了个图标"。
-     *  - 更深一层：本项目底栏原先用的是自定义 `NavigationBar`（`Surface` + `Row`，80dp），
+     * 本项目底栏用的是自定义 `NavigationBar`（`Surface` + `Row`，80dp），
      *    而不是 Material3 的 `NavigationBar`。`NavigationBarItem` 的选中态指示器依赖
      *    Material3 `NavigationBar` 提供的 `LocalIndicatorColor`/布局参数，脱离它之后
      *    选中态只剩图标换色，**没有任何位移动画**。
      *
      * 因此改用 [FloatingNavigationBarItem]：选中块、图标颜色、图标缩放三者的动画都在
      * 我们自己的代码里显式驱动，与实现无关，保证"点了就有反馈"。
-     * compensated：图标内部的 animated-vector 仍然照常接收 `isSelected`，两者叠加不冲突。
      */
     @Composable
     private fun HomeFloatingNavigationBar(
@@ -576,7 +558,6 @@ object HomeScreen : Screen() {
 
     sealed interface Tab {
         data class Library(val mangaIdToOpen: Long? = null) : Tab
-        data object More : Tab
 
         /**
          * 桌面快捷方式「漫画书架」：直接回到漫画书架。

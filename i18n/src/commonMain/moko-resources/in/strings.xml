@@ -662,12 +662,8 @@
     <string name="manga_interval_expected_update_soon">Segera</string>
         <string name="action_open_repo">Repo sumber terbuka</string>
     <string name="pref_webtoon_disable_zoom_out">Menonaktifkan zoom out</string>
-    <string name="label_upcoming">Yang akan datang</string>
     <string name="action_add_anyway">Tambahkan saja</string>
     <string name="pref_display_profile">Profil tampilan khusus</string>
-        <string name="upcoming_guide">Panduan Mendatang</string>
-    <string name="upcoming_calendar_next">Bulan Depan</string>
-    <string name="upcoming_calendar_prev">Bulan Kemarin</string>
     <string name="manga_interval_expected_update_null">Manga ini sudah selesai, atau belum ada tanggal rilis yang diperkirakan.</string>
     <string name="file_picker_uri_permission_unsupported">Gagal mendapatkan akses folder yang terus-menerus. Aplikasi mungkin berperilaku tak terduga.</string>
     <string name="pref_flash_duration">Durasi lampu kilat</string>
@@ -721,14 +717,5 @@
                                                                                                                                                         <string name="pref_disallow_non_ascii_filenames">Jangan izinkan nama file non-ASCII</string>
     <string name="pref_disallow_non_ascii_filenames_details">Memastikan kompatibilitas dengan beberapa media penyimpanan yang tidak mendukung Unicode. Jika opsi ini diaktifkan, Anda harus mengganti nama folder sumber dan manga secara manual dengan mengganti karakter non-ASCII menjadi representasi heksadesimal UTF-8 huruf kecil. File chapter tidak perlu diganti namanya.</string>
         <string name="action_filter_excluded_scanlators">Filter yang mengecualikan pemindai</string>
-    <string name="label_support_us">Dukung Kami</string>
                                             <string name="pref_webtoon_vertical_navigator_on_left">Tempatkan navigator vertikal di sisi kiri</string>
-    <string name="supportUsScreen.perks">Patrons mendapatkan akses ke saluran eksklusif, dengan lebih banyak keuntungan yang akan datang.</string>
-    <string name="supportUsScreen.donationPlatform.patreon">Patreon (preferred)</string>
-    <string name="supportUsScreen.donationPlatform.opencollective">OpenCollective</string>
-    <string name="supportUsScreen.contactPlatform">Discord</string>
-    <string name="donationCampaign.title">Menikmati aplikasi?</string>
-    <string name="supportUsScreen.contactForDetailsMessage">Untuk opsi lain atau pertanyaan terkait apa pun, silakan bergabung dengan server Discord kami.</string>
-    <string name="donationCampaign.contactPlatform">Discord</string>
-    <string name="donationCampaign.dismiss">Tutup</string>
 </resources>

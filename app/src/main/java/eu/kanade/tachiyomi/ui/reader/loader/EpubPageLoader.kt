@@ -22,7 +22,7 @@ internal class EpubPageLoader(private val reader: EpubReader) : PageLoader() {
                 // P2-23：重试需要按页重新定位 EPUB 内部资源 → 记录其路径。
                 url = path,
             ).apply {
-                stream = { reader.getInputStream(path)!! }
+                    stream = { openEpubStreamOrThrow(path) }
                 status = Page.State.Ready
             }
         }
@@ -54,7 +54,7 @@ internal class EpubPageLoader(private val reader: EpubReader) : PageLoader() {
                     return
                 }
             stream.close()
-            page.stream = { reader.getInputStream(path)!! }
+            page.stream = { openEpubStreamOrThrow(path) }
             if (page.status is Page.State.Error) {
                 page.status = Page.State.Ready
             }
@@ -67,7 +67,13 @@ internal class EpubPageLoader(private val reader: EpubReader) : PageLoader() {
     }
 
     override fun recycle() {
+        if (isRecycled) return
         super.recycle()
         reader.close()
+    }
+
+    private fun openEpubStreamOrThrow(path: String): java.io.InputStream {
+        if (isRecycled) throw java.io.IOException("Epub loader for this chapter has been recycled")
+        return reader.getInputStream(path) ?: throw java.io.IOException("EPUB entry not found: $path")
     }
 }

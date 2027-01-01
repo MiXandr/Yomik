@@ -37,6 +37,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -112,8 +113,19 @@ class ReaderViewModel @JvmOverloads constructor(
 
     val hasValidArgs = mangaId != -1L && initialChapterId != -1L
 
-    private val eventChannel = Channel<Event>()
+    // Buffered so a preload completion cannot be dropped while the UI is busy or between
+    // configuration changes (the old RENDEZVOUS trySend could fail permanently).
+    private val eventChannel = Channel<Event>(Channel.BUFFERED)
     val eventFlow = eventChannel.receiveAsFlow()
+
+    /** Monotonic identity of one reader session; bumped when the Activity opens another book. */
+    private var sessionEpoch = 0L
+
+    /** Monotonic identity of the latest chapter request; older tasks must not publish state. */
+    private var loadGeneration = 0L
+
+    /** The most recent viewer-driven or toolbar-driven chapter load, cancelled on switching. */
+    private var activeChapterLoadJob: Job? = null
 
     /**
      * The manga loaded in the reader. It can be null when instantiated for a short time.
@@ -266,6 +278,12 @@ class ReaderViewModel @JvmOverloads constructor(
         // the tracker's settle is idempotent, so this only covers teardown without onPause/onStop.
         readerInForeground = false
         readingTimeTracker.onReaderLeft()
+        // Invalidate every task first: a preload / chapter continuation may still resume after
+        // teardown and must never publish Loaded/Error or keep a newly-created loader alive.
+        sessionEpoch++
+        loadGeneration++
+        activeChapterLoadJob?.cancel()
+        activeChapterLoadJob = null
 
         val currentChapters = state.value.viewerChapters
         if (currentChapters != null) {
@@ -279,10 +297,15 @@ class ReaderViewModel @JvmOverloads constructor(
      * Failures are reported through [State.initError].
      */
     private suspend fun init() {
+        val expectedSession = sessionEpoch
+        val expectedLoad = loadGeneration
         withIOContext {
             try {
                 val manga = getManga.await(mangaId) ?: error("Requested manga of id $mangaId not found")
                 sourceManager.isInitialized.first { it }
+                if (expectedSession != sessionEpoch || expectedLoad != loadGeneration) {
+                    return@withIOContext
+                }
                 mutableState.update { it.copy(manga = manga) }
                 if (chapterId == -1L) chapterId = initialChapterId
 
@@ -291,12 +314,20 @@ class ReaderViewModel @JvmOverloads constructor(
                 val source = sourceManager.getOrStubSuspend(manga.source)
                 loader = ChapterLoader(context, manga, source)
 
-                loadChapter(loader!!, chapterList.first { chapterId == it.chapter.id })
+                loadChapter(
+                    loader = loader!!,
+                    chapter = chapterList.first { chapterId == it.chapter.id },
+                    expectedSession = expectedSession,
+                    expectedLoad = expectedLoad,
+                    requireReference = false,
+                )
             } catch (e: Throwable) {
                 if (e is CancellationException) {
                     throw e
                 }
-                mutableState.update { it.copy(initError = e) }
+                if (expectedSession == sessionEpoch && expectedLoad == loadGeneration) {
+                    mutableState.update { it.copy(initError = e) }
+                }
             }
         }
     }
@@ -332,19 +363,27 @@ class ReaderViewModel @JvmOverloads constructor(
      *
      * @return true 表示已接受并开始切换；false 表示参数无效（调用方应直接 finish）。
      */
-    suspend fun loadNewIntent(newMangaId: Long?, newChapterId: Long?): Boolean {
+    fun loadNewIntent(newMangaId: Long?, newChapterId: Long?): Boolean {
         if (newMangaId == null || newChapterId == null) return false
 
-        // 串行化：快速连点不同漫画时，每次切换都在前一次完成后再完整走一遍，
-        // 保证"最后一次点击生效"，不会出现两次 init() 交错写入而显示错误的书。
-        return switchMutex.withLock {
-            switchToManga(newMangaId, newChapterId)
-            true
+        // Owned by ViewModel, not Activity.lifecycleScope: a rotation/destroy during the switch
+        // must not leave the ViewModel half-cleared with no task left to finish initialization.
+        viewModelScope.launch {
+            switchMutex.withLock {
+                switchToManga(newMangaId, newChapterId)
+            }
         }
+        return true
     }
 
     /** [loadNewIntent] 的实际切换体（调用方已持有 [switchMutex]）。 */
     private suspend fun switchToManga(newMangaId: Long, newChapterId: Long) {
+        // Cancel and invalidate all old-book loads before releasing their loaders.
+        sessionEpoch++
+        loadGeneration++
+        activeChapterLoadJob?.cancel()
+        activeChapterLoadJob = null
+
         // 1. 旧会话收尾：阅读时长 + 历史写入（必须在清空 state 之前，否则 getCurrentChapter() 已为空）。
         onReaderLeft()
         runCatching { updateHistory() }
@@ -392,28 +431,53 @@ class ReaderViewModel @JvmOverloads constructor(
     private suspend fun loadChapter(
         loader: ChapterLoader,
         chapter: ReaderChapter,
+        expectedSession: Long,
+        expectedLoad: Long,
+        requireReference: Boolean,
     ): ViewerChapters {
-        loader.loadChapter(chapter)
+        loader.loadChapter(chapter, requireReference = requireReference)
 
-        val chapterPos = chapterList.indexOf(chapter)
+        fun stale(): Boolean =
+            expectedSession != sessionEpoch || expectedLoad != loadGeneration
+
+        if (stale()) {
+            chapter.discardIfUnreferenced()
+            throw CancellationException("stale reader chapter load")
+        }
+
+        // Resolve the list only after confirming this task still belongs to the active book.
+        val chapters = chapterList
+        val chapterPos = chapters.indexOf(chapter)
+        if (chapterPos < 0) {
+            chapter.discardIfUnreferenced()
+            throw CancellationException("chapter no longer belongs to the active book")
+        }
         val newChapters = ViewerChapters(
             chapter,
-            chapterList.getOrNull(chapterPos - 1),
-            chapterList.getOrNull(chapterPos + 1),
+            chapters.getOrNull(chapterPos - 1),
+            chapters.getOrNull(chapterPos + 1),
         )
 
+        var committed = false
         withUIContext {
+            if (stale()) {
+                chapter.discardIfUnreferenced()
+                return@withUIContext
+            }
+            // ref/unref are side effects and must stay outside StateFlow.update (CAS retry would
+            // otherwise run them more than once). Add new references before releasing the old set.
+            newChapters.ref()
+            val oldChapters = mutableState.value.viewerChapters
             mutableState.update {
-                // Add new references first to avoid unnecessary recycling
-                newChapters.ref()
-                it.viewerChapters?.unref()
-
                 it.copy(
                     viewerChapters = newChapters,
                     bookmarked = newChapters.currChapter.chapter.bookmark,
                 )
             }
+            oldChapters?.unref()
+            committed = true
         }
+        if (!committed) throw CancellationException("stale reader chapter load")
 
         // The active chapter is only visible from here on. Starting/realigning the reading-stats
         // interval after the state update means it always tracks the chapter that is on screen,
@@ -430,14 +494,25 @@ class ReaderViewModel @JvmOverloads constructor(
     private fun loadNewChapter(chapter: ReaderChapter) {
         val loader = loader ?: return
 
-        viewModelScope.launchIO {
+        activeChapterLoadJob?.cancel()
+        val expectedSession = sessionEpoch
+        val expectedLoad = ++loadGeneration
+        activeChapterLoadJob = viewModelScope.launchIO {
             logcat { "Loading ${SensitiveLog.path(chapter.chapter.url)}" }
 
             updateHistory()
-            restartReadTimer()
 
             try {
-                loadChapter(loader, chapter)
+                loadChapter(
+                    loader = loader,
+                    chapter = chapter,
+                    expectedSession = expectedSession,
+                    expectedLoad = expectedLoad,
+                    requireReference = true,
+                )
+                if (expectedSession == sessionEpoch && expectedLoad == loadGeneration) {
+                    restartReadTimer()
+                }
             } catch (e: Throwable) {
                 if (e is CancellationException) {
                     throw e
@@ -455,22 +530,40 @@ class ReaderViewModel @JvmOverloads constructor(
 
         logcat { "Loading adjacent ${SensitiveLog.path(chapter.chapter.url)}" }
 
+        activeChapterLoadJob?.cancel()
+        val expectedSession = sessionEpoch
+        val expectedLoad = ++loadGeneration
+        val currentJob = currentCoroutineContext()[Job]
+        activeChapterLoadJob = currentJob
         mutableState.update { it.copy(isLoadingAdjacentChapter = true) }
         try {
             withIOContext {
-                loadChapter(loader, chapter)
+                loadChapter(
+                    loader = loader,
+                    chapter = chapter,
+                    expectedSession = expectedSession,
+                    expectedLoad = expectedLoad,
+                    requireReference = true,
+                )
             }
             // Loading an adjacent chapter switches the active chapter, so the legacy history write
             // and the read timer restart here exactly as on a viewer-driven chapter change.
-            updateHistory()
-            restartReadTimer()
+            if (expectedSession == sessionEpoch && expectedLoad == loadGeneration) {
+                updateHistory()
+                restartReadTimer()
+            }
         } catch (e: Throwable) {
             if (e is CancellationException) {
                 throw e
             }
             logcat(LogPriority.ERROR, e)
         } finally {
-            mutableState.update { it.copy(isLoadingAdjacentChapter = false) }
+            if (expectedSession == sessionEpoch && expectedLoad == loadGeneration) {
+                mutableState.update { it.copy(isLoadingAdjacentChapter = false) }
+            }
+            if (activeChapterLoadJob === currentJob) {
+                activeChapterLoadJob = null
+            }
         }
     }
 
@@ -479,25 +572,49 @@ class ReaderViewModel @JvmOverloads constructor(
      * that the user doesn't have to wait too long to continue reading.
      */
     suspend fun preload(chapter: ReaderChapter) {
-        if (chapter.state is ReaderChapter.State.Loaded || chapter.state == ReaderChapter.State.Loading) {
+        if (chapter.state is ReaderChapter.State.Loaded && chapter.pageLoader != null) {
+            // A viewer may have missed the first Reload event; make the wake-up idempotent.
+            eventChannel.send(Event.ReloadViewerChapters)
             return
         }
-
-        if (chapter.state != ReaderChapter.State.Wait && chapter.state !is ReaderChapter.State.Error) {
+        if (chapter.state == ReaderChapter.State.Loading) {
             return
         }
 
         val loader = loader ?: return
+        val expectedSession = sessionEpoch
+        val expectedLoad = loadGeneration
+
+        // Only preload a chapter that still belongs to the active ViewerChapters (current/prev/next).
+        // A preload continuing after a book switch must not reopen the old book's files.
+        val active = state.value.viewerChapters ?: return
+        if (chapter !== active.currChapter && chapter !== active.prevChapter && chapter !== active.nextChapter) {
+            return
+        }
+        if (!chapter.isReferenced()) return
+
         try {
             logcat { "Preloading ${SensitiveLog.path(chapter.chapter.url)}" }
-            loader.loadChapter(chapter)
+            loader.loadChapter(chapter, requireReference = true)
         } catch (e: Throwable) {
             if (e is CancellationException) {
                 throw e
             }
             return
         }
-        eventChannel.trySend(Event.ReloadViewerChapters)
+        if (expectedSession != sessionEpoch || expectedLoad != loadGeneration || loader !== this.loader) {
+            chapter.discardIfUnreferenced()
+            return
+        }
+        val stillActive = state.value.viewerChapters
+        if (stillActive == null ||
+            (chapter !== stillActive.currChapter && chapter !== stillActive.prevChapter &&
+                chapter !== stillActive.nextChapter)
+        ) {
+            chapter.discardIfUnreferenced()
+            return
+        }
+        eventChannel.send(Event.ReloadViewerChapters)
     }
 
     fun onViewerLoaded(viewer: Viewer?) {

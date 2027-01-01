@@ -1,6 +1,5 @@
 package eu.kanade.presentation.more.settings.screen
 
-import android.app.Activity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -45,10 +44,10 @@ import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SmallFloatingActionButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -57,15 +56,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.core.view.WindowCompat
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.Navigator
 import cafe.adriel.voyager.navigator.currentOrThrow
@@ -82,7 +77,7 @@ import tachiyomi.presentation.core.i18n.stringResource
 import cafe.adriel.voyager.core.screen.Screen as VoyagerScreen
 
 /**
- * Settings home, restyled with a deep neutral palette and independent rounded cards.
+ * Settings home, using the same Material theme as the rest of the app with independent cards.
  *
  * Only the settings navigation surface changes here: every destination still pushes the same
  * pre-existing Voyager screen, preserving all settings and their persistence. 0.0.4-4 removes
@@ -100,27 +95,9 @@ object SettingsMainScreen : Screen() {
     fun Content(twoPane: Boolean) {
         val navigator = LocalNavigator.currentOrThrow
         val backPress = LocalBackPress.currentOrThrow
-        val context = LocalContext.current
-        val view = LocalView.current
         val listState = rememberLazyListState()
         val scope = rememberCoroutineScope()
         val layoutDirection = LocalLayoutDirection.current
-
-        // The settings shell is deliberately dark regardless of the app theme so its card
-        // hierarchy stays consistent with the reference visual language. Navigation-bar icons
-        // are switched to light for the duration of this screen and restored on exit.
-        DisposableEffect(view) {
-            val activity = context as? Activity
-            val controller = activity?.window?.let { WindowCompat.getInsetsController(it, view) }
-            val oldStatus = controller?.isAppearanceLightStatusBars
-            val oldNav = controller?.isAppearanceLightNavigationBars
-            controller?.isAppearanceLightStatusBars = false
-            controller?.isAppearanceLightNavigationBars = false
-            onDispose {
-                if (oldStatus != null) controller.isAppearanceLightStatusBars = oldStatus
-                if (oldNav != null) controller.isAppearanceLightNavigationBars = oldNav
-            }
-        }
 
         val currentScreen = navigator.items.firstOrNull()
         val selectedItemIndex = if (twoPane && currentScreen != null) {
@@ -141,8 +118,8 @@ object SettingsMainScreen : Screen() {
         }
 
         Scaffold(
-            containerColor = SettingsPalette.Background,
-            contentColor = SettingsPalette.Text,
+            containerColor = MaterialTheme.colorScheme.background,
+            contentColor = MaterialTheme.colorScheme.onBackground,
             contentWindowInsets = WindowInsets(0),
             topBar = {
                 SettingsTopBar(
@@ -196,8 +173,8 @@ object SettingsMainScreen : Screen() {
                             // it cancels the previous scroll and lands cleanly at the intro.
                             scope.launch { listState.animateScrollToItem(0) }
                         },
-                        containerColor = SettingsPalette.IconContainer,
-                        contentColor = SettingsPalette.Text,
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                         shape = RoundedCornerShape(16.dp),
                         elevation = FloatingActionButtonDefaults.elevation(
                             defaultElevation = 4.dp,
@@ -301,7 +278,7 @@ private fun SettingsTopBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(SettingsPalette.Background)
+            .background(MaterialTheme.colorScheme.background)
             .statusBarsPadding()
             .height(64.dp)
             .padding(horizontal = 8.dp),
@@ -311,12 +288,12 @@ private fun SettingsTopBar(
             Icon(
                 imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
                 contentDescription = stringResource(MR.strings.action_back),
-                tint = SettingsPalette.Text,
+                tint = MaterialTheme.colorScheme.onBackground,
             )
         }
         Text(
             text = title,
-            color = SettingsPalette.Text,
+            color = MaterialTheme.colorScheme.onBackground,
             style = androidx.compose.material3.MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.weight(1f),
@@ -327,7 +304,7 @@ private fun SettingsTopBar(
             Icon(
                 imageVector = Icons.Outlined.Search,
                 contentDescription = stringResource(MR.strings.action_search),
-                tint = SettingsPalette.Text,
+                tint = MaterialTheme.colorScheme.onBackground,
             )
         }
     }
@@ -342,12 +319,13 @@ private fun SettingsLinkCard(
     onClick: () -> Unit,
 ) {
     val shape = RoundedCornerShape(20.dp)
+    val colorScheme = MaterialTheme.colorScheme
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(if (selected) SettingsPalette.CardSelected else SettingsPalette.Card)
-            .border(1.dp, if (selected) SettingsPalette.CardSelectedBorder else SettingsPalette.CardBorder, shape)
+            .background(if (selected) colorScheme.surfaceVariant else colorScheme.surface)
+            .border(1.dp, if (selected) colorScheme.primary else colorScheme.outlineVariant, shape)
             .clickable(onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 14.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -356,13 +334,17 @@ private fun SettingsLinkCard(
             modifier = Modifier
                 .size(48.dp)
                 .clip(RoundedCornerShape(14.dp))
-                .background(SettingsPalette.IconContainer),
+                .background(if (selected) colorScheme.secondaryContainer else colorScheme.surfaceVariant),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = SettingsPalette.Icon,
+                tint = if (selected) {
+                    colorScheme.onSecondaryContainer
+                } else {
+                    colorScheme.onSurfaceVariant
+                },
                 modifier = Modifier.size(24.dp),
             )
         }
@@ -373,7 +355,7 @@ private fun SettingsLinkCard(
         ) {
             Text(
                 text = title,
-                color = SettingsPalette.Text,
+                color = colorScheme.onSurface,
                 style = androidx.compose.material3.MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 1,
@@ -383,7 +365,7 @@ private fun SettingsLinkCard(
                 Spacer(modifier = Modifier.height(3.dp))
                 Text(
                     text = description,
-                    color = SettingsPalette.Muted,
+                    color = colorScheme.onSurfaceVariant,
                     style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -393,22 +375,8 @@ private fun SettingsLinkCard(
         Icon(
             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
             contentDescription = null,
-            tint = SettingsPalette.Arrow,
+            tint = colorScheme.onSurfaceVariant,
             modifier = Modifier.size(22.dp),
         )
     }
-}
-
-/** Neutral, non-blue/non-purple tokens for the settings-only dark surface. */
-internal object SettingsPalette {
-    val Background = Color(0xFF0C0C0C)
-    val Card = Color(0xFF191919)
-    val CardSelected = Color(0xFF222222)
-    val CardBorder = Color(0xFF292929)
-    val CardSelectedBorder = Color(0xFF4A4A48)
-    val IconContainer = Color(0xFF262626)
-    val Icon = Color(0xFFE4E4E0)
-    val Text = Color(0xFFF1F1EE)
-    val Muted = Color(0xFF989894)
-    val Arrow = Color(0xFF777773)
 }

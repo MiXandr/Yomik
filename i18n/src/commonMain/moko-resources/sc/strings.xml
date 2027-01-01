@@ -639,7 +639,6 @@
     <string name="pref_flash_style_white">Biancu</string>
     <string name="pref_flash_style_white_black">Biancu e nieddu</string>
     <string name="invalid_backup_file_error">Errore intreu:</string>
-    <string name="upcoming_guide">Ghia a sas atualizatziones imbenientes</string>
     <string name="pref_onboarding_guide">Ghia de introdutzione</string>
     <string name="onboarding_heading">Bene bènnidu!</string>
     <string name="onboarding_action_next">Imbeniente</string>
@@ -671,12 +670,9 @@
     <string name="onboarding_permission_ignore_battery_opts">Impreu de sa bateria in s\'isfundu</string>
     <string name="manga_interval_expected_update">Si pensat chi sos capìtulos los pùblichent pagu prus o mancu cada%1$s, cun verìficas cada %2$s.</string>
     <string name="manga_interval_custom_amount">Frecuèntzia de agiornamentu personalizada:</string>
-    <string name="upcoming_calendar_next">Su mese chi intrat</string>
-    <string name="upcoming_calendar_prev">Su mese coladu</string>
     <string name="onboarding_guides_returning_user">Ses torrende a installare %s?</string>
         <string name="available_disk_space_info">A disponimentu: %1$s / Totale: %2$s</string>
     <string name="pref_display_profile">Profilu de visualizatzione predefinidu</string>
-        <string name="label_upcoming">Imbeniente</string>
     <string name="non_library_settings">Totu sos elementos lèghidos</string>
     <string name="action_copy_link">Còpia su ligàmene</string>
     <string name="action_sort_random">A casu</string>

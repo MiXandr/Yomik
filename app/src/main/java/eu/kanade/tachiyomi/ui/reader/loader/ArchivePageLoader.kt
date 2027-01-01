@@ -48,7 +48,7 @@ internal class ArchivePageLoader(
                     // P2-23：重试需要按页重新定位归档条目 → 记录条目名。
                     url = entry.name,
                 ).apply {
-                    stream = { reader.getInputStream(entry.name)!! }
+                    stream = { openEntryStreamOrThrow(entry.name) }
                     status = Page.State.Ready
                 }
             }
@@ -90,7 +90,7 @@ internal class ArchivePageLoader(
                     return
                 }
             stream.close()
-            page.stream = { reader.getInputStream(entryName)!! }
+            page.stream = { openEntryStreamOrThrow(entryName) }
             if (page.status is Page.State.Error) {
                 page.status = Page.State.Ready
             }
@@ -103,7 +103,16 @@ internal class ArchivePageLoader(
     }
 
     override fun recycle() {
+        if (isRecycled) return
         super.recycle()
         reader.close()
+    }
+
+    private fun openEntryStreamOrThrow(entryName: String): java.io.InputStream {
+        if (isRecycled || reader.isClosed) {
+            throw java.io.IOException("Archive loader for this chapter has been recycled")
+        }
+        return reader.getInputStream(entryName)
+            ?: throw java.io.IOException("Archive entry not found: $entryName")
     }
 }

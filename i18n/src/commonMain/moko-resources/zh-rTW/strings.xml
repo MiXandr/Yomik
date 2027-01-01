@@ -9,6 +9,9 @@
     <string name="label_recent_manga">記錄</string>
     <string name="label_recent_updates">更新</string>
     <string name="label_backup">備份與還原</string>
+    <string name="remote_progress_upload_note">閱讀進度只會從本裝置上傳到伺服器。伺服器上的進度不會取代本裝置已儲存的閱讀位置。上傳失敗時，閱讀位置仍儲存在本裝置。</string>
+    <string name="backup_scope_notice">不含書籍檔案與封面。勾選私密設定後，備份可能包含存取權杖，請妥善保管。</string>
+    <string name="backup_restore_overwrite_warning">還原可能覆寫既有項目及其閱讀進度。</string>
                 <string name="label_help">說明</string>
     <string name="action_settings">設定</string>
     <string name="action_filter">篩選</string>
@@ -356,7 +359,7 @@
     <string name="channel_errors">錯誤</string>
     <string name="channel_complete">作業完成</string>
         <string name="parental_controls_info">即使啟用監護限制，還是可能有漏網之魚，使用者仍可藉由第三方或未正確標幟的擴充套件在本應用程式中瀏覽 NSFW(18+) 內容</string>
-        <string name="invalid_backup_file_missing_manga">備份檔並未包含任何書櫃中的作品</string>
+    <string name="invalid_backup_file_missing_manga">備份不包含書櫃項目。</string>
     <string name="pref_remove_bookmarked_chapters">允許刪除有書籤的章節</string>
     <string name="pref_category_delete_chapters">刪除章節</string>
     <string name="chapter_settings_updated">已更新章節設定預設值</string>
@@ -408,7 +411,7 @@
     <string name="action_show_errors">輕觸以檢視詳細資訊</string>
     <string name="update_check_eol">不再支援此 Android 版本</string>
     <string name="clipboard_copy_error">無法複製到剪貼簿</string>
-    <string name="backup_restore_content_full">你可能需要安裝任何缺少的擴充套件並重新登入各歷程平臺以開始使用</string>
+    <string name="backup_restore_content_full">此備份參照了 Yomik 目前無法使用的來源，依賴這些來源的項目可能無法開啟。</string>
     <string name="pref_create_folder_per_manga">儲存頁面至個別資料夾</string>
     <string name="pref_create_folder_per_manga_summary">根據作品標題建立資料夾</string>
     <string name="pref_show_navigation_mode_summary">開始閱讀時，短暫浮現輕觸區域</string>
@@ -498,7 +501,7 @@
     <string name="learn_more">瞭解詳情</string>
     <string name="action_move_to_top_all_for_series">置頂此作品</string>
     <string name="disabled_nav">停用</string>
-    <string name="empty_backup_error">書櫃中尚無作品可供備份</string>
+    <string name="empty_backup_error">所選項目中沒有可備份的資料</string>
     <string name="update_check_open">在 GitHub 上檢視</string>
     <string name="error_saving_picture">儲存圖片錯誤</string>
             <string name="action_close">關閉</string>
@@ -552,7 +555,7 @@
     <string name="action_search_hint">搜尋…</string>
     <string name="pref_reader_summary">閱讀模式、檢視、導覽</string>
     <string name="pref_appearance_summary">主題、日期格式</string>
-        <string name="pref_backup_summary">手動與自動備份、儲存空間</string>
+    <string name="pref_backup_summary">備份 • 儲存 • 匯出</string>
     <string name="pref_security_summary">上鎖應用程式、防窺畫面</string>
     <string name="pref_advanced_summary">傾印當機記錄、電池效能最佳化</string>
     <string name="crash_screen_restart_application">重新啟動應用程式</string>
@@ -664,7 +667,7 @@
     <string name="onboarding_permission_notifications_description">用以傳送書櫃更新等通知</string>
     <string name="onboarding_permission_action_grant">授予</string>
     <string name="available_disk_space_info">可用：%1$s / 總計：%2$s</string>
-        <string name="private_settings">包含敏感設定 (如：歷程平臺登入權杖)</string>
+    <string name="private_settings">包含私密設定（例如伺服器存取權杖）</string>
     <string name="manga_interval_expected_update">預計 %1$s後更新，每 %2$s檢查一次</string>
     <string name="invalid_backup_file_error">完整錯誤訊息：</string>
     <string name="manga_interval_custom_amount">自訂更新頻率：</string>
@@ -677,10 +680,6 @@
     <string name="pref_webtoon_disable_zoom_out">停用縮小</string>
     <string name="pref_display_profile">自訂顯示設定檔</string>
     <string name="action_add_anyway">仍要新增</string>
-    <string name="upcoming_guide">即將推出的指南</string>
-    <string name="upcoming_calendar_next">下個月</string>
-    <string name="upcoming_calendar_prev">上個月</string>
-    <string name="label_upcoming">即將推出</string>
         <string name="file_picker_uri_permission_unsupported">無法取得永久性資料夾存取權，應用程式可能會表現異常</string>
     <string name="pref_flash_style_white">白</string>
     <string name="pref_flash_style_white_black">黑白</string>
@@ -734,15 +733,6 @@
     <string name="pref_disallow_non_ascii_filenames">禁止使用非 ASCII 檔名</string>
     <string name="pref_disallow_non_ascii_filenames_details">確保與不支援 Unicode 的某些儲存媒體相容，啟用此選項後，你需要手動將來源與漫畫資料夾中的非 ASCII 字元改成對應的小寫 UTF-8 十六進位表示方式，章節檔案則不需要重新命名。</string>
         <string name="action_filter_excluded_scanlators">篩選排除掃譯者</string>
-    <string name="label_support_us">支持我們</string>
-    <string name="supportUsScreen.contactPlatform">Discord</string>
-    <string name="donationCampaign.contactPlatform">Discord</string>
-    <string name="supportUsScreen.perks">贊助者可使用專屬頻道，未來也會提供更多福利。</string>
-    <string name="supportUsScreen.donationPlatform.patreon">Patreon（建議優先使用）</string>
-    <string name="supportUsScreen.donationPlatform.opencollective">OpenCollective</string>
-    <string name="supportUsScreen.contactForDetailsMessage">如需其他贊助方式或有相關問題，請加入我們的 Discord 伺服器。</string>
-    <string name="donationCampaign.title">喜歡這個 App 嗎？</string>
-    <string name="donationCampaign.dismiss">關閉</string>
                                             <string name="pref_webtoon_vertical_navigator_on_left">將垂直導航器設於左側</string>
 
     <!-- 儀表板 / 閱讀中心 -->
@@ -834,9 +824,10 @@
     <string name="chapter_switch_to_comic">切換至漫畫</string>
     <string name="chapter_switch_to_novel">切換至小說</string>
     <string name="pref_same_name_book_switch">同名小說與漫畫快速切換</string>
-    <string name="hidden_space">隱藏空間</string>
-    <string name="hidden_space_comic">隱藏空間</string>
-    <string name="hidden_space_novel">隱藏空間</string>
+    <string name="hidden_space">隱藏書架</string>
+    <string name="hidden_space_comic">隱藏書架</string>
+    <string name="hidden_space_novel">隱藏書架</string>
+    <string name="hidden_space_notice">僅從一般書架隱藏內容。檔案不會被加密或移動，也沒有密碼保護。備份仍可能包含隱藏內容。</string>
     <string name="remove_from_shelf">僅移出書架</string>
     <string name="remove_from_shelf_message">只從目前書架移除這本書。本機檔案、閱讀進度與書籍資訊全部保留，下次重新整理書庫時若檔案仍在，會自動重新辨識並恢復到書架。</string>
     <string name="delete_files">刪除本機檔案</string>
@@ -850,8 +841,8 @@
     <string name="note_remove_not_permanent">提示：移出書架不會刪除任何檔案。</string>
     <string name="library_kind_novel">小說</string>
     <string name="library_kind_comic">漫畫</string>
-    <string name="move_to_hidden_space">移入隱藏空間</string>
-    <string name="remove_from_hidden_space">移出隱藏空間</string>
+    <string name="move_to_hidden_space">移入隱藏書架</string>
+    <string name="remove_from_hidden_space">移出隱藏書架</string>
     <string name="hidden_space_badge">已隱藏</string>
 
     <!--P1-8: 書庫/統計載入失敗（絕不顯示成「空資料」）-->

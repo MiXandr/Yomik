@@ -636,10 +636,4 @@
         <string name="onboarding_action_skip">דלג</string>
     <string name="onboarding_action_next">הבא</string>
         <string name="scanlator">קבוצת תרגום</string>
-        <string name="label_upcoming">עדכונים צפויים</string>
-        <string name="upcoming_guide">מדריך עדכונים צפויים</string>
-    <string name="upcoming_calendar_next">החודש הבא</string>
-    <string name="upcoming_calendar_prev">החודש שעבר</string>
-    <string name="pref_filter_upcoming_categories_details">פריטים בקטגוריות מוחרגות לא יוצגו, גם אם הם מופיעים בקטגוריות נבחרות.</string>
-    <string name="label_support_us">תמיכה ב־Yomik</string>
 </resources>

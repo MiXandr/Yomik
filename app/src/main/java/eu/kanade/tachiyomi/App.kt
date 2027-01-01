@@ -174,7 +174,7 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
 
         initializeMigrator()
 
-        // 自动备份已随「数据与储存」页的备份分组一并下线（用户要求删除自动备份与还原入口）。
+        // 自动备份仍保持下线：手工创建/恢复备份入口已恢复，但不再注册周期任务。
         //
         // **必须显式取消，不能只删掉注册代码**：WorkManager 的周期任务持久化在自己的数据库里，
         // 与我们的代码无关 —— 老用户升级后，上次注册的 `BackupCreator` 周期任务会继续按原间隔
@@ -216,8 +216,9 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
             // This runs the same additions idempotently, inside one transaction, so an interrupted
             // upgrade converges on the next launch instead of wedging the app.
             runCatching {
+                val database = Injekt.get<tachiyomi.data.Database>()
                 val driver = Injekt.get<app.cash.sqldelight.db.SqlDriver>()
-                val applied = tachiyomi.data.migration.DatabaseMigrations.repairSchema18(driver)
+                val applied = tachiyomi.data.migration.DatabaseMigrations.repairSchema18(database, driver)
                 if (applied.isNotEmpty()) {
                     logcat { "Schema-18 repair applied: ${applied.joinToString()}" }
                 }
@@ -230,8 +231,9 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
             // 非幂等迁移。迁移在两条 ALTER 之间被打断时，user_version 仍是 18，下次启动重跑 19
             // 会 "duplicate column name" 永久卡死。同样用事务 + pragma 探测收敛。
             runCatching {
+                val database = Injekt.get<tachiyomi.data.Database>()
                 val driver = Injekt.get<app.cash.sqldelight.db.SqlDriver>()
-                val applied = tachiyomi.data.migration.DatabaseMigrations.repairSchema19(driver)
+                val applied = tachiyomi.data.migration.DatabaseMigrations.repairSchema19(database, driver)
                 if (applied.isNotEmpty()) {
                     logcat { "Schema-19 repair applied: ${applied.joinToString()}" }
                 }

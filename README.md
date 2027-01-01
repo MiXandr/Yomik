@@ -35,12 +35,15 @@ Yomik is a derivative of Mihon, not a new reading engine. See
 **Novels** — `.txt` and `.epub`, chapter detection for TXT, EPUB tables of contents with
 NAV → NCX → spine fallback, typography controls, in-book full-text search, percentage jump,
 optional auto page turn and auto scroll. Encoding detection for UTF-8, UTF-16, GB18030/GBK and
-Big5 with a per-book override, and a streaming index so a large book is never loaded whole.
-Reading aids include single/double/dashed/wavy underlines that follow the current text colour,
-have per-character visual gaps and clear double-line spacing, and update in place without
-relaying out the chapter; an explicit **Original / Simplified / Traditional** display-script
-choice; and tone-marked pinyin with contextual polyphone readings. Pinyin is drawn as a separate
-annotation layer above the glyphs: the body font, size, weight, letter spacing, first-line
+Big5 with a per-book override, and a chapter index built by streaming bytes rather than decoding
+the whole file. Opening a single chapter still materialises that chapter's text in memory; chapters
+above a 16 MiB safety limit are refused with an explicit error and are never truncated or fed to the
+layout engine whole.
+Decorative underline styles (single/double solid and single/double dashed) follow the current
+text colour and update in place without relaying out the chapter. They are reading display only:
+Yomik does not save highlights, notes or excerpts. An explicit **Original / Simplified / Traditional** display-script
+choice; and tone-marked pinyin with contextual polyphone readings. Pinyin is drawn in a separate
+layer above the glyphs: the body font, size, weight, letter spacing, first-line
 indent, alignment and first-line baseline are unchanged, and only annotation bands between body
 lines reserve vertical room. These affect only the reading display and never edit the source
 file. The script choice is word-aware (official OpenCC ST/TS phrase and character tables,
@@ -65,8 +68,8 @@ and a navigation entry that is **off by default on fresh installs** (existing in
 their saved choice, or the previous visible default when it was never saved). Enable it in
 **Reading center → Settings → Server**.
 
-**One unified settings home** — the gear button in Reading center opens the new dark, rounded-
-card settings home directly. The old More/legacy first-level directory is gone, and the home
+**One unified settings home** — the gear button in Reading center opens the rounded-card
+settings home directly, using the app's current light, dark or system theme. The home
 lists concrete categories directly without broad section headings. **Reading appearance** and
 **Local library** use the same card layout as the home; App language is no longer a setting
 (the app follows the system language), while every other appearance and library preference is
@@ -77,24 +80,24 @@ cross-page cover shared-element animation was removed because the home pager kee
 tabs composed and the same cover could match more than one source.
 
 **Appearance and data** — light, dark and pure-black themes, Material You colour on Android 12+,
-built-in palettes, a tablet layout with a navigation rail, local backups restorable on another
-device, and optional tracking (MangaBaka, MyAnimeList, AniList, Kitsu, MangaUpdates, Shikimori,
-Bangumi, Hikka).
+built-in palettes, a tablet layout with a navigation rail, and manual `.tachibk` backups
+restorable on another device. Backups include shelf entries, progress, categories, history,
+statistics and optional app settings; book files and covers are not included.
 
 **Floating navigation** — the bottom bar has an opaque surface so dashboard cards never bleed
 through as rectangular blocks, and its items have no large bounded ripple; the moving highlight
 slab and icon emphasis remain. Taps, content swipes and bar dragging still drive the same
 continuous Pager offset.
 
-## Hidden space
+## Hidden shelf
 
 Two hidden categories, one per shelf: tap that shelf's title six times in a row to open it.
 While open, its books appear only there — filtered out of the library, dashboard, history,
 statistics, search results and update notifications. Switching tabs or backgrounding the app
 locks it again.
 
-This is in-app visibility, not an encrypted vault. Hidden files are neither encrypted nor moved,
-and there is no password. Hidden membership is included in backups for both shelves.
+This is in-app visibility, not an encrypted vault. Files are not encrypted or moved, there is no
+password, and backups can still include hidden items and their membership.
 
 ## Install
 
@@ -104,16 +107,51 @@ Yomik is distributed as an APK. It is not on any app store.
 2. Allow installs from your browser or file manager when prompted.
 3. Install and open.
 
-Release APKs are signed with the Yomik release key, so a newer version installs over an older
-one. **About → Version** only shows the installed build (and copies debug information when
+Release APKs are signed with the Yomik release key, so a newer version of the same application ID
+installs over an older one. **About → Version** only shows the installed build (and copies debug information when
 tapped); the app has no built-in update checker. To update, download a newer APK from
 [GitHub Releases](https://github.com/MiXandr/Yomik/releases) yourself.
+
+### Main and FOSS builds
+
+Two signed builds are produced from the same source:
+
+| Build | Application ID | Version name |
+| --- | --- | --- |
+| Main | `app.yomik` | `0.0.6-2` |
+| FOSS | `app.yomik.foss` | `0.0.6-2-foss` |
+
+Android treats different application IDs as separate apps. The FOSS build installs alongside the
+main build and cannot replace it. It also ships without All Files Access
+(`MANAGE_EXTERNAL_STORAGE`); local folders and backups use the system file picker instead.
+
+### Move from the main build to FOSS
+
+Both builds read and write the same `.tachibk` backup format. The backup contains app data, not
+the book files themselves.
+
+1. Keep the main build installed and update it to a version that has **Create backup**.
+2. In the main build, open **Reading center → Settings → Data and storage → Create backup** and
+   save the file somewhere both apps can reach, such as Documents or Downloads.
+3. Keep the book files in the same library folder. If the main build uses a custom folder, note
+   its location.
+4. Install the FOSS APK. Complete onboarding and grant it access to that library folder through
+   the system folder picker. FOSS cannot inherit the main build's storage grant.
+5. In FOSS, open **Settings → Data and storage → Restore backup**, select the file, and include
+   **App settings** if you want to migrate preferences. Book files and covers are not restored
+   because they were never in the backup.
+6. Check the shelf, reading positions and settings before removing the main build.
+
+The library folder path itself is intentionally not restored: storage grants belong to each app.
+Restore on a fresh FOSS install, since restoring can replace matching entries and progress.
 
 ### First run
 
 1. Complete the short setup: theme, library folder, notifications.
 2. Keep the default library root or pick your own folder.
-3. Add files, then rescan:
+3. Use **Import** on the Novels or Comics shelf and pick files with the system picker. Yomik
+   copies the selected TXT/EPUB or comic archive into the current library folder and starts the
+   normal scan. You can still add files yourself and refresh:
 
 ```
 <reading root>/
@@ -134,14 +172,24 @@ Worth knowing before installing:
   and nothing else — no SMB, WebDAV or SFTP.
 - **Server reading is beta.** Configuration, diagnostics and recovery exist, but a full session
   against a live server has not been verified for this release.
-- **LAN server access uses cleartext HTTP** by default, so an access token is not encrypted on
-  the local network. Avoid untrusted networks.
+- **LAN server access uses cleartext HTTP** by default. If an access token is configured, Yomik
+  refuses to send that token over HTTP for probes, browsing, page loads, sync or deletes unless you
+  explicitly enable **Allow the access token over unencrypted HTTP** for that server; enabling HTTPS
+  sends the token normally. Anonymous servers (no token) continue to work over HTTP. Sending a token
+  over HTTP is not recommended on untrusted networks.
 - **Novels are `.txt` and `.epub` only.** MOBI, AZW3, PDF, FB2 and DOCX are not supported, and
   Yomik ships no catalogue, bundled sources or built-in extensions.
 - **Verified on an emulator.** The current release was checked on Android 15 in an emulator; a
   full physical-device pass is still pending, and no phone performance figures are claimed.
-- **Coming from an internal pre-1.0 build?** Back up first: some older database migrations are
-  not idempotent and a failed migration may require clearing app data.
+- **Oversized untitled TXT chapters.** A TXT with no recognised headings is one logical chapter.
+  Above 16 MiB it shows a clear size-limit message rather than loading unbounded copies or silently
+  truncating; windowed/chunked reading of very large chapters is not implemented yet.
+- **Coming from an older build?** Before a schema upgrade Yomik saves a pre-migration SQLite snapshot
+  under `Android/data/<package>/files/database-backups/` (never overwritten by a later attempt), and
+  repairs half-applied schema 15–19 migrations before opening SQLDelight. If an upgrade still fails,
+  the original database is kept (structural corruption quarantines the file under a new name instead
+  of deleting it) and the error states where the snapshot is. Do not clear app data to force an
+  upgrade through.
 
 ## Build from source
 
@@ -164,7 +212,11 @@ For CI or a quick check without a key, build the debug variant instead:
 ./gradlew assembleDebug
 ```
 
-See the [help guide](./meta/HELP.md) for storage, local files, tracking and updates.
+See the [help guide](./meta/HELP.md) for storage, backups, hidden shelves and server reading.
+The [privacy policy](./meta/PRIVACY.md) is also bundled in the app under **About → Privacy policy**.
+
+Build the FOSS variant with `./gradlew assembleFoss`; it uses the same release key and outputs to
+`app/build/outputs/apk/foss/`.
 
 | Flag | Effect |
 | --- | --- |
@@ -180,9 +232,9 @@ Yomik is **not** an independently built reading engine. It is a derivative work 
 The core reader, the source/extension API, the database and repository layer, the archive
 readers, the design system and the library UI come from upstream. Yomik's own work is the novel
 reader, the unified local library and progress model, automatic local scanning, the hidden
-space, the server client, the reading center, and the branding. Network-facing scope is
-narrower than upstream: there is no Browse entry in the main navigation, and extensions are
-managed from **More → Extensions**.
+shelves, the server client, the reading center, and the branding. Network-facing scope is
+narrower than upstream: there is no Browse entry or extension manager in the app, and
+third-party extensions are not supported in this release.
 
 | | |
 | --- | --- |

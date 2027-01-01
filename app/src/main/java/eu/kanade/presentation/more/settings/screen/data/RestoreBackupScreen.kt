@@ -80,6 +80,10 @@ class RestoreBackupScreen(
                     navigator.pop()
                 },
             ) {
+                item {
+                    WarningBanner(MR.strings.backup_restore_overwrite_warning)
+                }
+
                 if (DeviceUtil.isMiui && DeviceUtil.isMiuiOptimizationDisabled()) {
                     item {
                         WarningBanner(MR.strings.restore_miui_warning)

@@ -2,10 +2,6 @@ package tachiyomi.core.common
 
 object Constants {
     const val URL_HELP = "https://github.com/MiXandr/Yomik/blob/main/meta/HELP.md#getting-help"
-    const val URL_HELP_UPCOMING = "https://github.com/MiXandr/Yomik/blob/main/meta/HELP.md#upcoming"
-    const val URL_DONATE_PATREON = "https://patreon.com/mihon/membership"
-    const val URL_DONATE_OPENCOLLECTIVE = "https://opencollective.com/mihon/contribute"
-    const val URL_DISCORD = "https://discord.gg/mihon"
 
     const val MANGA_EXTRA = "manga"
 

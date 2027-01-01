@@ -130,7 +130,7 @@ android {
         // ============================================================
         // 版本号（**唯一需要手动维护的地方就是下面一行**）
         //
-        //   0.0.4-1
+        //   0.0.6-1
         //   └── 正式版本名；末尾 "-1" 是构建号，也计入下面 versionCode 的最后两位。
         //
         // 以后**只改 `appVersionName` 这一行**即可；`versionCode` 由它自动推导。
@@ -138,7 +138,7 @@ android {
         // versionCode 推导规则：前导 x.y.z 与可选的 "-构建号" 压成一个整数，
         //   code = major * 1_000_000 + minor * 10_000 + patch * 100 + build
         //   0.0.1      →  100       0.0.2       →  200
-        //   0.0.4-1    →  401       0.1.0       →  10_000
+        //   0.0.6-1    →  601       0.1.0       →  10_000
         // 没有 "-构建号" 时 build 为 0；带后缀时 build 作为最后两位，故
         // 0.0.4-1（401）严格大于上一正式版 0.0.3（300）。
         // 这样升级时 versionCode 会递增，不会回退。
@@ -146,12 +146,11 @@ android {
         // 注意：从 1.0.0 (1_000_000) 下调到 0.0.1 (100) 的那一轮，versionCode 会变小。
         // 这**不影响**覆盖安装（同签名同包名即可覆盖，Android 只拒绝 versionCode
         // 更低的**降级安装**，那是 `adb install -d` 的场景，与覆盖安装无关）。
-        // 本次 0.0.3 → 0.0.4-1 正常递增（300 → 401）。
+        // 本次 0.0.5 → 0.0.6-1 正常递增（507 → 601）。
         // ============================================================
-val appVersionName = "0.0.5"
-        // 正式版本名不带 "-构建号" 时推导值会回落到 500，低于已发布并安装的 0.0.5-6（506）。
-        // 0.0.5 正式版沿用这一轮迭代的递增序号 507，保证可通过 adb install -r 覆盖升级。
-        val appVersionCode = 507
+val appVersionName = "0.0.6-2"
+        // 规则推导：0 * 1_000_000 + 0 * 10_000 + 6 * 100 + 1 = 601。
+        val appVersionCode = 602
 
         versionName = appVersionName
         versionCode = appVersionCode
@@ -225,6 +224,9 @@ val appVersionName = "0.0.5"
             initWith(release)
 
             applicationIdSuffix = ".foss"
+            // Same code and signing certificate as release, but Android treats the different
+            // applicationId as a separate app. Keep the variant visible in About/App info.
+            versionNameSuffix = "-foss"
 
             matchingFallbacks.addAll(commonMatchingFallbacks)
         }

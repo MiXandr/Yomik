@@ -676,10 +676,6 @@
     <string name="manga_interval_expected_update_null">Bu manga ya tamamlanmış ya da tahmin edilen yayımlanma tarihi yok.</string>
     <string name="action_add_anyway">Yine de ekle</string>
     <string name="file_picker_uri_permission_unsupported">Stabil klasör erişimi sağlanamadı. Uygulama belirsiz çalışabilir.</string>
-    <string name="label_upcoming">Takvim</string>
-        <string name="upcoming_guide">Yakında Gelecek Rehberi</string>
-    <string name="upcoming_calendar_next">Gelecek Ay</string>
-    <string name="upcoming_calendar_prev">Önceki Ay</string>
             <string name="pref_security">Güvenlik</string>
                         <string name="action_sort_random">Rastgele</string>
                 <string name="non_library_settings">Tüm okunmuş girdiler</string>
@@ -721,15 +717,6 @@
     <string name="pref_disallow_non_ascii_filenames">ASCII olmayan dosya isimlerine izin verme</string>
     <string name="pref_disallow_non_ascii_filenames_details">Unicode desteklemeyen bazı depolama sistemleri için uyumluluk sağlar. Etkinleştirildiğinde kaynak ve manga klasörlerini manuel olarak yeniden adlandırıp ASCII olmayan karakterleri küçük UTF-8 heksadesimal karşılıklarıyla değiştirmeniz gerekir. Bölüm dosyalarının yeniden adlandırılması gerekli değildir.</string>
         <string name="action_filter_excluded_scanlators">Hariç tutulan Çevirenleri filtrele</string>
-    <string name="label_support_us">Bizi Destekleyin</string>
-    <string name="supportUsScreen.perks">Patronlar, özel kanallara ve gelecekte daha fazlasına erişim elde eder.</string>
-    <string name="supportUsScreen.donationPlatform.patreon">Patreon (tercih edilen)</string>
-    <string name="supportUsScreen.donationPlatform.opencollective">OpenCollective</string>
-    <string name="supportUsScreen.contactForDetailsMessage">Başka seçenekler ve sorularınız için Discord sunucumuza katılın.</string>
-    <string name="supportUsScreen.contactPlatform">Discord</string>
-    <string name="donationCampaign.title">Uygulamayı beğendiniz mi?</string>
-    <string name="donationCampaign.contactPlatform">Discord</string>
-    <string name="donationCampaign.dismiss">Kapat</string>
                                             <string name="pref_webtoon_vertical_navigator_on_left">Dikey gezinti bölmesini sol tarafa yerleştir</string>
     <string name="pref_vertical_navigator">Dikey bölüm gezintisi kullan</string>
     <string name="pref_vertical_navigator_height">Dikey gezinti göstergesi yüksekliği</string>

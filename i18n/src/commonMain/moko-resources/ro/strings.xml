@@ -658,14 +658,10 @@
     <string name="onboarding_permission_notifications">Permisiune de notificare</string>
     <string name="onboarding_permission_notifications_description">Primiți notificări pentru actualizările bibliotecii și altele.</string>
     <string name="onboarding_guides_new_user">Nou pe %s? Vă recomandăm să consultați ghidul introductiv.</string>
-            <string name="label_upcoming">Viitoare</string>
     <string name="theme_nord">Nord</string>
     <string name="pref_display_profile">Profil de afișare personalizat</string>
     <string name="action_add_anyway">Adăugați oricum</string>
     <string name="pref_webtoon_disable_zoom_out">Dezactivați funcția de zoom-out</string>
-        <string name="upcoming_guide">Ghidul viitor</string>
-    <string name="upcoming_calendar_next">Luna următoare</string>
-    <string name="upcoming_calendar_prev">Luna anterioară</string>
     <string name="manga_interval_expected_update_null">Această manga este fie finalizată, fie nu există preconizare pentru data lansării.</string>
     <string name="pref_flash_style_black">Negru</string>
     <string name="pref_flash_with">Luminează cu</string>
@@ -720,13 +716,5 @@
     <string name="notes_placeholder">Mi-a plăcut partea în care…</string>
                                                                                                                                                         <string name="pref_disallow_non_ascii_filenames">Nu permiteți nume de fișiere non-ASCII</string>
     <string name="pref_disallow_non_ascii_filenames_details">Asigurți compatibilitatea cu anumite medii de stocare care nu suportă Unicode. Când această opțiune este activată, va trebui să redenumiți manual directoarele sursă și cele de manga, înlocuind caracterele non-ASCII cu reprezentările lor hexadecimale UTF-8 cu litere mici. Fișierele capitolelor nu trebuie redenumite.</string>
-    <string name="label_support_us">Sustineti-ne</string>
         <string name="action_filter_excluded_scanlators">Filtreaza scanatorii exclusi</string>
-    <string name="supportUsScreen.perks">Abonatii au acces la canale exclusive, iar in viitor vor beneficia de si mai multe beneficii.</string>
-    <string name="supportUsScreen.donationPlatform.patreon">Patreon (preferabil)</string>
-    <string name="supportUsScreen.contactForDetailsMessage">Pentru optiuni alternative, sau orice intrebare despre subiect, alatura-te serverului nostru de Discord.</string>
-    <string name="supportUsScreen.contactPlatform">Discord</string>
-    <string name="donationCampaign.title">Iti place aplicatia?</string>
-    <string name="donationCampaign.contactPlatform">Discord</string>
-    <string name="donationCampaign.dismiss">Ignora</string>
 </resources>

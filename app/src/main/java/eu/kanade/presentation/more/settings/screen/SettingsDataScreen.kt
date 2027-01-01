@@ -36,6 +36,8 @@ import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import com.hippo.unifile.UniFile
 import eu.kanade.presentation.more.settings.Preference
+import eu.kanade.presentation.more.settings.screen.data.CreateBackupScreen
+import eu.kanade.presentation.more.settings.screen.data.RestoreBackupScreen
 import eu.kanade.presentation.more.settings.screen.data.StorageInfo
 import eu.kanade.presentation.more.settings.widget.BasePreferenceWidget
 import eu.kanade.presentation.more.settings.widget.PrefsHorizontalPadding
@@ -86,33 +88,65 @@ object SettingsDataScreen : SearchableSettings {
     /**
      * 「数据与储存」页的分组。
      *
-     * ## 本轮删除：备份与还原（含自动备份）
-     *
-     * 原先这里还有一组 `getBackupAndRestoreGroup()`：手工「创建备份 / 还原备份」两个按钮 +
-     * 「备份间隔」（关/6/12/24/48 小时/每周）+ 上次自动备份时间说明。
-     *
-     * 该组被整组移除，同时它的**关联逻辑**也一并停掉（见下方说明），否则会留下
-     * 「界面上无法关闭、后台却按 12 小时默认值持续写入备份文件」的隐性行为：
-     *  1. `SetupBackupCreateMigration`（`Migration.ALWAYS`，每次启动执行）原先无条件调用
-     *     `BackupCreateJob.setupTask(context)` 注册周期任务 —— 已移除；
-     *  2. `PreferenceRestorer.restoreApp()` 在还原偏好后重新注册备份任务 —— 已移除。
-     *
-     * **刻意保留**（不属于本轮删除范围）：
-     *  - 存储位置选择、存储占用、清除章节缓存、自动清理缓存；
-     *  - CSV 书单导出；
-     *  - `RestoreBackupScreen` 本身：`MainActivity` 仍通过 `.tachibk` 文件关联
-     *    （`Intent.ACTION_VIEW`）进入它，删除该入口会破坏"双击备份文件还原"这一既有能力。
+     * 备份与恢复以手工操作为主：创建和选择备份文件都通过系统文件选择器（SAF），因此主构建
+     * 与移除 All Files Access 的 FOSS 构建使用同一套流程。自动备份仍保持关闭。
      */
     @Composable
     override fun getPreferences(): List<Preference> {
         val storagePreferences = Injekt.get<StoragePreferences>()
 
         return listOf(
+            getBackupGroup(),
             getStorageLocationPref(storagePreferences = storagePreferences),
             Preference.PreferenceItem.InfoPreference(stringResource(MR.strings.pref_storage_location_info)),
 
             getDataGroup(),
             getExportGroup(),
+        )
+    }
+
+    @Composable
+    private fun getBackupGroup(): Preference.PreferenceGroup {
+        val context = LocalContext.current
+        val navigator = LocalNavigator.currentOrThrow
+        val pickBackup = rememberLauncherForActivityResult(
+            contract = ActivityResultContracts.OpenDocument(),
+        ) { uri ->
+            if (uri != null) {
+                // Keep read access for the queued restore worker. Some providers do not offer a
+                // persistable grant; the temporary grant returned with the picker still works.
+                try {
+                    context.contentResolver.takePersistableUriPermission(
+                        uri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION,
+                    )
+                } catch (e: SecurityException) {
+                    logcat(LogPriority.WARN, e) {
+                        "Backup provider does not support persistable read grants"
+                    }
+                }
+                navigator.push(RestoreBackupScreen(uri.toString()))
+            }
+        }
+
+        return Preference.PreferenceGroup(
+            title = stringResource(MR.strings.label_backup),
+            preferenceItems = listOf(
+                Preference.PreferenceItem.TextPreference(
+                    title = stringResource(MR.strings.pref_create_backup),
+                    onClick = { navigator.push(CreateBackupScreen()) },
+                ),
+                Preference.PreferenceItem.TextPreference(
+                    title = stringResource(MR.strings.pref_restore_backup),
+                    onClick = {
+                        try {
+                            pickBackup.launch(arrayOf("*/*"))
+                        } catch (e: ActivityNotFoundException) {
+                            context.toast(MR.strings.file_picker_error)
+                        }
+                    },
+                ),
+            ),
         )
     }
 

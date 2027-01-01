@@ -4,7 +4,6 @@
     <string name="off">বন্ধ</string>
     <string name="label_library">পুথিভঁৰাল</string>
     <string name="label_recent_updates">আপডেটসমূহ</string>
-    <string name="label_upcoming">আসন্ন</string>
     <string name="label_started">আৰম্ভ হৈছে</string>
     <string name="label_local">স্থানীয়</string>
     <string name="unlock_app_title">%s আনলক কৰক</string>
@@ -592,9 +591,6 @@
     <string name="updates_last_update_info">পুথিভঁৰাল শেষ আপডেট: %s</string>
     <string name="updates_last_update_info_just_now">এতিয়াই</string>
     <string name="relative_time_span_never">কেতিয়াও নহয়</string>
-        <string name="upcoming_guide">আসন্ন গাইড</string>
-    <string name="upcoming_calendar_next">পৰৱৰ্তী মাহ</string>
-    <string name="upcoming_calendar_prev">পূৰ্বৰ মাহ</string>
     <string name="recent_manga_time">অ. %1$s - %2$s</string>
     <string name="pref_clear_history">ইতিহাস খালী কৰক</string>
     <string name="clear_history_completed">ইতিহাস মচা হৈছে</string>
@@ -687,7 +683,6 @@
     <string name="clear_db_exclude_read">পঢ়া অধ্যায় থকা প্ৰৱিষ্টি ৰাখক</string>
     <string name="author">লেখক</string>
     <string name="artist">শিল্পী</string>
-    <string name="label_support_us">আমাক সমৰ্থন কৰক</string>
     <string name="action_display_unread_badge">অপঠিত অধ্যায়</string>
     <string name="action_notes">টোকা</string>
     <string name="action_edit_notes">টোকা সম্পাদনা কৰক</string>
@@ -716,12 +711,4 @@
     <string name="action_toggle_private_off">সাৰ্বজনীনভাৱে ট্ৰেক কৰক</string>
     <string name="action_filter_excluded_scanlators">বাদ দিয়া স্কেনলেটৰ ফিল্টাৰ কৰক</string>
     <string name="notes_placeholder">য\'ত অংশটো উপভোগ কৰিলোঁ…</string>
-                                                                                                                                                        <string name="supportUsScreen.perks">পেট্ৰনসকলে এক্সক্লুছিভ চেনেলবোৰলৈ প্ৰৱেশ পায়, অধিক সুবিধা আহি আছে।</string>
-    <string name="supportUsScreen.donationPlatform.patreon">Patreon (পছন্দৰ)</string>
-    <string name="supportUsScreen.donationPlatform.opencollective">OpenCollective</string>
-    <string name="supportUsScreen.contactForDetailsMessage">বিকল্প বা যিকোনো সম্পৰ্কীয় প্ৰশ্নৰ বাবে, আমাৰ Discord চাৰ্ভাৰত যোগদান কৰক।</string>
-    <string name="supportUsScreen.contactPlatform">Discord</string>
-    <string name="donationCampaign.title">এপটো উপভোগ কৰি আছে নেকি?</string>
-    <string name="donationCampaign.contactPlatform">Discord</string>
-    <string name="donationCampaign.dismiss">খাৰিজ কৰক</string>
 </resources>

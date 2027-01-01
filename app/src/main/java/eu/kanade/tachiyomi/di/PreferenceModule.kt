@@ -18,9 +18,7 @@ import tachiyomi.domain.novel.service.NovelEncodingOverrideStore
 import tachiyomi.domain.novel.service.NovelLibraryPreferences
 import tachiyomi.domain.novel.service.NovelReaderPreferences
 import tachiyomi.domain.novel.service.NovelTocExpansionStore
-import tachiyomi.domain.release.service.AppUpdatePreferences
 import tachiyomi.domain.storage.service.StoragePreferences
-import tachiyomi.domain.upcoming.service.UpcomingPreferences
 import tachiyomi.domain.updates.service.UpdatesPreferences
 import uy.kohesive.injekt.api.InjektModule
 import uy.kohesive.injekt.api.InjektRegistrar
@@ -50,12 +48,6 @@ class PreferenceModule(val app: Application) : InjektModule {
         }
         // 应用更新检查的本地状态（目前只有"被跳过的版本号"）。
         // 键走 app-state 前缀，因此不会进入备份/恢复。
-        addSingletonFactory {
-            AppUpdatePreferences(get())
-        }
-        addSingletonFactory {
-            UpcomingPreferences(get())
-        }
         addSingletonFactory {
             UpdatesPreferences(get())
         }

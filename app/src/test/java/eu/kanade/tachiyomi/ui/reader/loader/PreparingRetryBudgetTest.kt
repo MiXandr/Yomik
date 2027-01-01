@@ -103,7 +103,7 @@ class PreparingRetryBudgetTest {
             return RemotePageResult.Loading
         }
 
-        override suspend fun syncProgress(remotePage: Int, read: Boolean, numPages: Int) {}
+        override suspend fun uploadProgress(remotePage: Int, read: Boolean, numPages: Int) {}
     }
 
     private class RecoveringSource(private val loadingTimes: Int) : RemoteComicPageSource {
@@ -123,7 +123,7 @@ class PreparingRetryBudgetTest {
             }
         }
 
-        override suspend fun syncProgress(remotePage: Int, read: Boolean, numPages: Int) {}
+        override suspend fun uploadProgress(remotePage: Int, read: Boolean, numPages: Int) {}
     }
 
     private class NetworkFailSource : RemoteComicPageSource {
@@ -139,7 +139,7 @@ class PreparingRetryBudgetTest {
             return RemotePageResult.Failed
         }
 
-        override suspend fun syncProgress(remotePage: Int, read: Boolean, numPages: Int) {}
+        override suspend fun uploadProgress(remotePage: Int, read: Boolean, numPages: Int) {}
     }
 
     private fun chapter() = ReaderChapter(Chapter.create().copy(url = "comic:1"))

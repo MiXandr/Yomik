@@ -27,7 +27,6 @@
     <string name="manga">நூலக உள்ளீடுகள்</string>
     <string name="chapters">பாடங்கள்</string>
         <string name="history">வரலாறு</string>
-    <string name="label_upcoming">வரவிருக்கும்</string>
     <string name="label_recent_manga">வரலாறு</string>
     <string name="label_sources">மூலங்கள்</string>
     <string name="label_backup">காப்புப்பிரதி மற்றும் மீட்டமை</string>
@@ -91,9 +90,6 @@
     <string name="updates_last_update_info">கடைசியாக புதுப்பிக்கப்பட்டது: %s</string>
     <string name="updates_last_update_info_just_now">இப்போது</string>
     <string name="relative_time_span_never">ஒருபோதும்</string>
-        <string name="upcoming_guide">வரவிருக்கும் வழிகாட்டி</string>
-    <string name="upcoming_calendar_next">அடுத்த மாதம்</string>
-    <string name="upcoming_calendar_prev">முந்தைய மாதம்</string>
     <string name="recent_manga_time">Ch. %1$s - %2$s</string>
     <string name="pref_clear_history">வரலாற்றை அழிக்கவும்</string>
     <string name="appwidget_unavailable_locked">பயன்பாட்டு பூட்டு இயக்கப்பட்டால் விட்செட் கிடைக்கவில்லை</string>

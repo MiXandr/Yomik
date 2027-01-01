@@ -38,40 +38,15 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
-
-/**
- * Dark neutral Material scheme for the two restyled category screens. It mirrors the palette of
- * [SettingsMainScreen] so the controls (switches, segmented buttons, theme previews) inside the
- * new rounded cards do not fall back to the app's light/purple Material colours.
- */
-internal val SettingsDetailColorScheme = darkColorScheme(
-    primary = SettingsPalette.Text,
-    onPrimary = SettingsPalette.Background,
-    primaryContainer = SettingsPalette.IconContainer,
-    onPrimaryContainer = SettingsPalette.Text,
-    secondary = SettingsPalette.Text,
-    onSecondary = SettingsPalette.Background,
-    tertiary = Color(0xFFB8B8E8),
-    background = SettingsPalette.Background,
-    onBackground = SettingsPalette.Text,
-    surface = SettingsPalette.Card,
-    onSurface = SettingsPalette.Text,
-    surfaceVariant = SettingsPalette.IconContainer,
-    onSurfaceVariant = SettingsPalette.Muted,
-    outline = SettingsPalette.CardBorder,
-    outlineVariant = SettingsPalette.CardBorder,
-)
 
 @Composable
 internal fun SettingsDetailScaffold(
@@ -79,28 +54,26 @@ internal fun SettingsDetailScaffold(
     onBack: () -> Unit,
     content: LazyListScope.() -> Unit,
 ) {
-    MaterialTheme(colorScheme = SettingsDetailColorScheme) {
-        Scaffold(
-            containerColor = SettingsPalette.Background,
-            contentColor = SettingsPalette.Text,
-            contentWindowInsets = WindowInsets(0),
-            topBar = { SettingsDetailTopBar(title, onBack) },
-        ) { contentPadding ->
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(top = contentPadding.calculateTopPadding())
-                    .navigationBarsPadding(),
-                contentPadding = PaddingValues(
-                    start = 16.dp,
-                    end = 16.dp,
-                    top = 8.dp,
-                    bottom = 28.dp,
-                ),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-                content = content,
-            )
-        }
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        contentColor = MaterialTheme.colorScheme.onBackground,
+        contentWindowInsets = WindowInsets(0),
+        topBar = { SettingsDetailTopBar(title, onBack) },
+    ) { contentPadding ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(top = contentPadding.calculateTopPadding())
+                .navigationBarsPadding(),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = 8.dp,
+                bottom = 28.dp,
+            ),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+            content = content,
+        )
     }
 }
 
@@ -112,7 +85,7 @@ private fun SettingsDetailTopBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(SettingsPalette.Background)
+            .background(MaterialTheme.colorScheme.background)
             .statusBarsPadding()
             .height(64.dp)
             .padding(horizontal = 8.dp),
@@ -122,12 +95,12 @@ private fun SettingsDetailTopBar(
             Icon(
                 imageVector = Icons.AutoMirrored.Outlined.ArrowBack,
                 contentDescription = stringResource(MR.strings.action_back),
-                tint = SettingsPalette.Text,
+                tint = MaterialTheme.colorScheme.onBackground,
             )
         }
         Text(
             text = title,
-            color = SettingsPalette.Text,
+            color = MaterialTheme.colorScheme.onBackground,
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
@@ -150,7 +123,7 @@ internal fun SettingsGroupCard(
         if (!title.isNullOrBlank()) {
             Text(
                 text = title,
-                color = SettingsPalette.Muted,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Medium,
                 modifier = Modifier.padding(start = 6.dp, bottom = 8.dp),
@@ -161,8 +134,8 @@ internal fun SettingsGroupCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(shape)
-                .background(SettingsPalette.Card)
-                .border(1.dp, SettingsPalette.CardBorder, shape),
+                .background(MaterialTheme.colorScheme.surface)
+                .border(1.dp, MaterialTheme.colorScheme.outlineVariant, shape),
             content = content,
         )
     }
@@ -173,7 +146,7 @@ internal fun SettingsRowDivider() {
     HorizontalDivider(
         modifier = Modifier.padding(horizontal = 16.dp),
         thickness = 1.dp,
-        color = SettingsPalette.CardBorder,
+        color = MaterialTheme.colorScheme.outlineVariant,
     )
 }
 
@@ -193,7 +166,7 @@ internal fun SettingsActionRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                color = SettingsPalette.Text,
+                color = MaterialTheme.colorScheme.onSurface,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Medium,
             )
@@ -201,7 +174,7 @@ internal fun SettingsActionRow(
                 Spacer(modifier = Modifier.height(3.dp))
                 Text(
                     text = subtitle,
-                    color = SettingsPalette.Muted,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
@@ -210,7 +183,7 @@ internal fun SettingsActionRow(
         Icon(
             imageVector = Icons.Outlined.KeyboardArrowRight,
             contentDescription = null,
-            tint = SettingsPalette.Arrow,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.size(22.dp),
         )
     }
@@ -224,6 +197,7 @@ internal fun SettingsSwitchRow(
     subtitle: String? = null,
     enabled: Boolean = true,
 ) {
+    val colorScheme = MaterialTheme.colorScheme
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -234,7 +208,11 @@ internal fun SettingsSwitchRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                color = if (enabled) SettingsPalette.Text else SettingsPalette.Arrow,
+                color = if (enabled) {
+                    colorScheme.onSurface
+                } else {
+                    colorScheme.onSurface.copy(alpha = 0.38f)
+                },
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Medium,
             )
@@ -242,7 +220,7 @@ internal fun SettingsSwitchRow(
                 Spacer(modifier = Modifier.height(3.dp))
                 Text(
                     text = subtitle,
-                    color = SettingsPalette.Muted,
+                    color = colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
@@ -253,17 +231,17 @@ internal fun SettingsSwitchRow(
             onCheckedChange = onCheckedChange,
             enabled = enabled,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = SettingsPalette.Background,
-                checkedTrackColor = SettingsPalette.Text,
-                checkedBorderColor = SettingsPalette.Text,
-                uncheckedThumbColor = SettingsPalette.Muted,
-                uncheckedTrackColor = SettingsPalette.IconContainer,
-                uncheckedBorderColor = SettingsPalette.Arrow,
-                disabledCheckedThumbColor = SettingsPalette.Arrow,
-                disabledCheckedTrackColor = SettingsPalette.IconContainer,
-                disabledUncheckedThumbColor = SettingsPalette.Arrow,
-                disabledUncheckedTrackColor = SettingsPalette.Card,
-                disabledUncheckedBorderColor = SettingsPalette.CardBorder,
+                checkedThumbColor = colorScheme.onPrimary,
+                checkedTrackColor = colorScheme.primary,
+                checkedBorderColor = colorScheme.primary,
+                uncheckedThumbColor = colorScheme.outline,
+                uncheckedTrackColor = colorScheme.surfaceVariant,
+                uncheckedBorderColor = colorScheme.outline,
+                disabledCheckedThumbColor = colorScheme.surface,
+                disabledCheckedTrackColor = colorScheme.surfaceVariant,
+                disabledUncheckedThumbColor = colorScheme.outline.copy(alpha = 0.5f),
+                disabledUncheckedTrackColor = colorScheme.surface,
+                disabledUncheckedBorderColor = colorScheme.outlineVariant,
             ),
         )
     }
@@ -279,9 +257,9 @@ internal fun SettingsChoiceDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = SettingsPalette.Card,
-        titleContentColor = SettingsPalette.Text,
-        textContentColor = SettingsPalette.Text,
+        containerColor = MaterialTheme.colorScheme.surface,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurface,
         title = {
             Text(
                 text = title,
@@ -303,14 +281,14 @@ internal fun SettingsChoiceDialog(
                             selected = index == selectedIndex,
                             onClick = null,
                             colors = RadioButtonDefaults.colors(
-                                selectedColor = SettingsPalette.Text,
-                                unselectedColor = SettingsPalette.Muted,
+                                selectedColor = MaterialTheme.colorScheme.primary,
+                                unselectedColor = MaterialTheme.colorScheme.onSurfaceVariant,
                             ),
                         )
                         Spacer(modifier = Modifier.width(12.dp))
                         Text(
                             text = label,
-                            color = SettingsPalette.Text,
+                            color = MaterialTheme.colorScheme.onSurface,
                             style = MaterialTheme.typography.bodyLarge,
                         )
                     }
@@ -321,7 +299,7 @@ internal fun SettingsChoiceDialog(
             TextButton(onClick = onDismiss) {
                 Text(
                     text = stringResource(MR.strings.action_cancel),
-                    color = SettingsPalette.Muted,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         },
@@ -337,9 +315,9 @@ internal fun SettingsMultiChoiceDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        containerColor = SettingsPalette.Card,
-        titleContentColor = SettingsPalette.Text,
-        textContentColor = SettingsPalette.Text,
+        containerColor = MaterialTheme.colorScheme.surface,
+        titleContentColor = MaterialTheme.colorScheme.onSurface,
+        textContentColor = MaterialTheme.colorScheme.onSurface,
         title = {
             Text(
                 text = title,
@@ -361,15 +339,15 @@ internal fun SettingsMultiChoiceDialog(
                             checked = checked,
                             onCheckedChange = null,
                             colors = CheckboxDefaults.colors(
-                                checkedColor = SettingsPalette.Text,
-                                checkmarkColor = SettingsPalette.Background,
-                                uncheckedColor = SettingsPalette.Muted,
+                                checkedColor = MaterialTheme.colorScheme.primary,
+                                checkmarkColor = MaterialTheme.colorScheme.onPrimary,
+                                uncheckedColor = MaterialTheme.colorScheme.onSurfaceVariant,
                             ),
                         )
                         Spacer(modifier = Modifier.width(12.dp))
                         Text(
                             text = label,
-                            color = SettingsPalette.Text,
+                            color = MaterialTheme.colorScheme.onSurface,
                             style = MaterialTheme.typography.bodyLarge,
                         )
                     }
@@ -380,7 +358,7 @@ internal fun SettingsMultiChoiceDialog(
             TextButton(onClick = onDismiss) {
                 Text(
                     text = stringResource(MR.strings.action_close),
-                    color = SettingsPalette.Text,
+                    color = MaterialTheme.colorScheme.primary,
                 )
             }
         },

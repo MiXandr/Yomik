@@ -656,7 +656,6 @@
     <string name="action_add_anyway">Vẫn thêm</string>
     <string name="theme_nord">Phương bắc</string>
     <string name="pref_library_update_smart_update">Cập nhật thông minh</string>
-    <string name="label_upcoming">Sắp tới</string>
     <string name="onboarding_storage_help_info">Cập nhật từ phiên bản cũ hơn và không biết nên chọn gì? Tham khảo hướng dẫn lưu trữ để biết thêm thông tin.</string>
         <string name="onboarding_storage_help_action">Hướng dẫn lưu trữ</string>
     <string name="action_open_repo">Nguồn mở</string>
@@ -664,9 +663,6 @@
     <string name="manga_interval_custom_amount">Tần suất cập nhật tùy chỉnh:</string>
     <string name="pref_display_profile">Tùy chỉnh hồ sơ màn hình</string>
     <string name="pref_webtoon_disable_zoom_out">Tắt thu nhỏ</string>
-        <string name="upcoming_guide">Hướng dẫn sắp tới</string>
-    <string name="upcoming_calendar_next">Tháng tiếp theo</string>
-    <string name="upcoming_calendar_prev">Tháng trước</string>
     <string name="action_copy_link">Sao chép liên kết</string>
     <string name="manga_interval_expected_update_null">Manga này đã hoàn thành hoặc chưa có ngày phát hành dự kiến.</string>
     <string name="pref_flash_duration_summary">%1$s ms</string>
@@ -720,15 +716,6 @@
     <string name="pref_disallow_non_ascii_filenames">Không cho phép tên tệp không phải định dạng ASCII</string>
     <string name="pref_disallow_non_ascii_filenames_details">Đảm bảo khả năng tương thích với một số phương tiện lưu trữ nhất định không hỗ trợ Unicode. Khi tính năng này được bật, bạn sẽ cần đổi tên thủ công các thư mục nguồn và manga bằng cách thay thế các ký tự không phải ASCII bằng các ký tự UTF-8 in thường tương đương của chúng. Các tập tin chương không cần phải đổi tên.</string>
         <string name="action_filter_excluded_scanlators">Lọc nhóm dịch bị loại trừ</string>
-    <string name="label_support_us">Hỗ trợ chúng tôi</string>
-    <string name="supportUsScreen.perks">Người hỗ trợ có quyền truy cập vào các kênh độc quyền và nhận được nhiều đặc quyền hơn.</string>
-    <string name="supportUsScreen.donationPlatform.patreon">Patreon (ưu tiên)</string>
-    <string name="supportUsScreen.donationPlatform.opencollective">OpenCollective</string>
-    <string name="supportUsScreen.contactForDetailsMessage">Để biết các lựa chọn thay thế hoặc bất kỳ câu hỏi liên quan nào, hãy tham gia máy chủ Discord của chúng tôi.</string>
-    <string name="supportUsScreen.contactPlatform">Discord</string>
-    <string name="donationCampaign.title">Bạn thích ứng dụng này?</string>
-    <string name="donationCampaign.contactPlatform">Discord</string>
-    <string name="donationCampaign.dismiss">Bỏ qua</string>
                                                 <string name="pref_webtoon_vertical_navigator_on_left">Đặt thanh điều hướng dọc ở phía bên trái</string>
     <string name="pref_vertical_navigator">Sử dụng thanh điều hướng dọc trong</string>
     <string name="pref_vertical_navigator_height">Chiều cao thanh điều hướng dọc</string>
@@ -736,5 +723,4 @@
     <string name="theme_tokyonight">Đêm Tokyo</string>
     <string name="downloading_with_progress">Đang tải xuống… (%d%%)</string>
     <string name="pref_filter_update_categories_details">Các cập nhật trong các danh mục bị loại trừ sẽ không được hiển thị ngay cả khi chúng cũng nằm trong bất kỳ danh mục nào được bao gồm.</string>
-    <string name="pref_filter_upcoming_categories_details">Các tựa sách thuộc các danh mục bị loại trừ sẽ không được hiển thị, ngay cả khi chúng cũng nằm trong bất kỳ danh mục nào được bao gồm.</string>
 </resources>

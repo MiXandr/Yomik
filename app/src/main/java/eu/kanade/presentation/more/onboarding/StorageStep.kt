@@ -39,6 +39,7 @@ import com.hippo.unifile.UniFile
 import dev.icerock.moko.resources.StringResource
 import eu.kanade.presentation.more.settings.screen.SettingsDataScreen
 import eu.kanade.tachiyomi.util.system.toast
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -82,7 +83,6 @@ internal class StorageStep : OnboardingStep {
     private var writeStorageLauncher: ManagedActivityResultLauncher<String, Boolean>? = null
 
     private var acceptCallback: ((Boolean) -> Unit)? = null
-    private var pendingPermissionAction: (() -> Unit)? = null
 
     private var busy by mutableStateOf(false)
     private var errorRes by mutableStateOf<StringResource?>(null)
@@ -107,12 +107,12 @@ internal class StorageStep : OnboardingStep {
         manageStorageLauncher = rememberLauncherForActivityResult(
             ActivityResultContracts.StartActivityForResult(),
         ) {
-            val action = pendingPermissionAction ?: return@rememberLauncherForActivityResult
-            pendingPermissionAction = null
+            // Do not depend on state captured before the picker opened: the Activity may have
+            // been recreated while the system settings screen was in front.
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && Environment.isExternalStorageManager()) {
-                action()
+                continueDefaultCreation()
             } else {
-                showPermissionDenied()
+                denyAndFinish()
             }
         }
 
@@ -120,9 +120,7 @@ internal class StorageStep : OnboardingStep {
         writeStorageLauncher = rememberLauncherForActivityResult(
             ActivityResultContracts.RequestPermission(),
         ) { granted ->
-            val action = pendingPermissionAction ?: return@rememberLauncherForActivityResult
-            pendingPermissionAction = null
-            if (granted) action() else showPermissionDenied()
+            if (granted) continueDefaultCreation() else denyAndFinish()
         }
 
         // 展示当前（或默认）漫画文件夹；collectAsState 保证 SAF 选择后立即刷新。
@@ -222,7 +220,7 @@ internal class StorageStep : OnboardingStep {
             // high-risk permission. It is offered only here, with its purpose spelled out, and the
             // SAF picker above remains a fully supported alternative — refusing this never blocks
             // importing, scanning or reading.
-            if (!hasStorageAccess(context)) {
+            if (!hasStorageAccess(context) && canRequestDefaultFolderAccess(context)) {
                 Text(
                     text = stringResource(MR.strings.onboarding_storage_all_files_explanation),
                     style = MaterialTheme.typography.bodySmall,
@@ -234,7 +232,6 @@ internal class StorageStep : OnboardingStep {
                     enabled = !busy,
                     onClick = {
                         errorRes = null
-                        pendingPermissionAction = { continueDefaultCreation() }
                         launchPermissionRequest()
                     },
                 ) {
@@ -270,22 +267,32 @@ internal class StorageStep : OnboardingStep {
         val scope = stepScope ?: return finishAccept(false)
 
         scope.launch {
-            val result = withContext(Dispatchers.IO) { resolveTarget(context) }
-            when (result) {
-                is Target.Ready -> withContext(Dispatchers.Main) {
-                    // 全新安装：用户确认后才把默认目录写入存储配置（延迟创建 + 延迟保存）。
-                    if (result.saveUri != null) {
-                        storagePref.set(result.saveUri)
+            try {
+                val result = withContext(Dispatchers.IO) { resolveTarget(context) }
+                when (result) {
+                    is Target.Ready -> withContext(Dispatchers.Main) {
+                        // 全新安装：用户确认后才把默认目录写入存储配置（延迟创建 + 延迟保存）。
+                        if (result.saveUri != null) {
+                            storagePref.set(result.saveUri)
+                        }
+                        finishAccept(true)
                     }
-                    finishAccept(true)
+                    Target.NeedPermission -> {
+                        launchPermissionRequest()
+                    }
+                    is Target.Failed -> withContext(Dispatchers.Main) {
+                        errorRes = result.messageRes
+                        errorArg = result.arg
+                        finishAccept(false)
+                    }
                 }
-                Target.NeedPermission -> {
-                    pendingPermissionAction = { continueDefaultCreation() }
-                    launchPermissionRequest()
-                }
-                is Target.Failed -> withContext(Dispatchers.Main) {
-                    errorRes = result.messageRes
-                    errorArg = result.arg
+            } catch (e: CancellationException) {
+                finishAccept(false)
+                throw e
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    errorRes = MR.strings.onboarding_storage_error_create_failed
+                    errorArg = null
                     finishAccept(false)
                 }
             }
@@ -298,22 +305,32 @@ internal class StorageStep : OnboardingStep {
         val scope = stepScope ?: return finishAccept(false)
 
         scope.launch {
-            val defaultUri = storagePref.defaultValue()
-            val defaultFile = File(defaultUri.toUri().path.orEmpty())
-            val result = withContext(Dispatchers.IO) { createDefaultFolder(defaultFile, defaultUri) }
-            when (result) {
-                is Target.Ready -> withContext(Dispatchers.Main) {
-                    storagePref.set(result.saveUri ?: defaultUri)
-                    finishAccept(true)
+            try {
+                val defaultUri = storagePref.defaultValue()
+                val defaultFile = File(defaultUri.toUri().path.orEmpty())
+                val result = withContext(Dispatchers.IO) { createDefaultFolder(defaultFile, defaultUri) }
+                when (result) {
+                    is Target.Ready -> withContext(Dispatchers.Main) {
+                        storagePref.set(result.saveUri ?: defaultUri)
+                        finishAccept(true)
+                    }
+                    is Target.Failed -> withContext(Dispatchers.Main) {
+                        errorRes = result.messageRes
+                        errorArg = result.arg
+                        finishAccept(false)
+                    }
+                    Target.NeedPermission -> withContext(Dispatchers.Main) {
+                        // 授权仍缺失：不前进，提示用户。
+                        denyAndFinish()
+                    }
                 }
-                is Target.Failed -> withContext(Dispatchers.Main) {
-                    errorRes = result.messageRes
-                    errorArg = result.arg
-                    finishAccept(false)
-                }
-                Target.NeedPermission -> withContext(Dispatchers.Main) {
-                    // 授权仍缺失：不前进，提示用户。
-                    showPermissionDenied()
+            } catch (e: CancellationException) {
+                finishAccept(false)
+                throw e
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    errorRes = MR.strings.onboarding_storage_error_create_failed
+                    errorArg = null
                     finishAccept(false)
                 }
             }
@@ -353,9 +370,31 @@ internal class StorageStep : OnboardingStep {
         // 全新安装：默认目录（FolderProvider 已解析出 外部存储根/Yomik）。
         val defaultUri = storagePref.defaultValue()
         if (!hasStorageAccess(context)) {
-            return Target.NeedPermission
+            return if (canRequestDefaultFolderAccess(context)) {
+                Target.NeedPermission
+            } else {
+                Target.Failed(MR.strings.onboarding_storage_error_choose_folder)
+            }
         }
         return createDefaultFolder(File(defaultUri.toUri().path.orEmpty()), defaultUri)
+    }
+
+    /**
+     * FOSS removes MANAGE_EXTERNAL_STORAGE from the manifest. Do not offer a system settings page
+     * that can never grant this build access; the SAF folder picker remains the supported path.
+     */
+    @Suppress("DEPRECATION")
+    private fun canRequestDefaultFolderAccess(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return true
+        val requested = runCatching {
+            context.packageManager
+                .getPackageInfo(context.packageName, PackageManager.GET_PERMISSIONS)
+                .requestedPermissions
+        }.getOrNull().orEmpty()
+        return OnboardingStoragePolicy.canOfferDefaultAllFilesAccess(
+            sdkInt = Build.VERSION.SDK_INT,
+            declaresManageExternalStorage = Manifest.permission.MANAGE_EXTERNAL_STORAGE in requested,
+        )
     }
 
     private fun hasStorageAccess(context: Context): Boolean = when {
@@ -384,34 +423,48 @@ internal class StorageStep : OnboardingStep {
     }
 
     private fun launchPermissionRequest() {
-        val context = stepContext ?: return showPermissionDenied()
+        val context = stepContext ?: return denyAndFinish()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && !canRequestDefaultFolderAccess(context)) {
+            return denyAndFinish(useFolderMessage = true)
+        }
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 val intent = Intent(
                     Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
                     Uri.parse("package:${context.packageName}"),
                 )
-                manageStorageLauncher?.launch(intent)
+                val launcher = manageStorageLauncher
+                if (launcher == null) return denyAndFinish()
+                launcher.launch(intent)
             } else {
-                writeStorageLauncher?.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                val launcher = writeStorageLauncher
+                if (launcher == null) return denyAndFinish()
+                launcher.launch(Manifest.permission.WRITE_EXTERNAL_STORAGE)
             }
         } catch (e: Exception) {
             // 个别 ROM 不支持包名式意图：退回系统级 All Files Access 页；再失败则明确报错。
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 try {
-                    manageStorageLauncher?.launch(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+                    val launcher = manageStorageLauncher
+                    if (launcher == null) return denyAndFinish()
+                    launcher.launch(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
                 } catch (e2: Exception) {
-                    showPermissionDenied()
+                    denyAndFinish()
                 }
             } else {
-                showPermissionDenied()
+                denyAndFinish()
             }
         }
     }
 
-    private fun showPermissionDenied() {
-        errorRes = MR.strings.onboarding_storage_error_permission_denied
+    private fun denyAndFinish(useFolderMessage: Boolean = false) {
+        errorRes = if (useFolderMessage) {
+            MR.strings.onboarding_storage_error_choose_folder
+        } else {
+            MR.strings.onboarding_storage_error_permission_denied
+        }
         errorArg = null
+        finishAccept(false)
     }
 
     private fun finishAccept(ok: Boolean) {

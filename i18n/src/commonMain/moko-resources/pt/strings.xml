@@ -644,9 +644,6 @@
     <string name="has_results">Há resultados</string>
     <string name="manga_interval_expected_update_soon">Em breve</string>
     <string name="relative_time_span_never">Nunca</string>
-    <string name="upcoming_guide">Guia de próximos lançamentos</string>
-    <string name="upcoming_calendar_next">Próximo mês</string>
-    <string name="upcoming_calendar_prev">Mês anterior</string>
         <string name="onboarding_description">Vamos definir algumas coisas primeiro. Sempre pode fazer alterações nas configurações depois também.</string>
     <string name="onboarding_action_next">Próximo</string>
     <string name="onboarding_action_finish">Começar</string>
@@ -666,7 +663,6 @@
     <string name="library_sync_complete">Sincronização da biblioteca finalizada</string>
     <string name="manga_interval_expected_update">Novos capítulos com previsão de serem lançados em torno de %1$s, verificando em torno de cada %2$s.</string>
         <string name="pref_webtoon_disable_zoom_out">Desativar redução de zoom</string>
-        <string name="label_upcoming">A seguir</string>
     <string name="non_library_settings">Todas as entradas lidas</string>
     <string name="action_copy_link">Copiar hiperligação</string>
     <string name="pref_flash_style_black">Preto</string>
@@ -688,7 +684,6 @@
     <string name="author">Autor</string>
     <string name="scanlator">Equipa de tradução</string>
     <string name="action_display_unread_badge">Capítulos não lidos</string>
-    <string name="label_support_us">Apoie-nos</string>
         <string name="theme_catppuccin">Catppuccin</string>
     <string name="theme_monochrome">Monocromático</string>
     <string name="pref_display_images_description">Renderizar imagens em descrições de mangá</string>
@@ -722,12 +717,4 @@
     <string name="action_toggle_private_off">Rastrear publicamente</string>
     <string name="action_filter_excluded_scanlators">Filtrar scanlators excluídos</string>
     <string name="notes_placeholder">Gostou da parte onde…</string>
-                                                                                                                                                        <string name="supportUsScreen.perks">Patrons tem acesso a canais exclusivos, com mais recursos por vir.</string>
-    <string name="supportUsScreen.donationPlatform.patreon">Patreon (preferido)</string>
-    <string name="supportUsScreen.donationPlatform.opencollective">OpenCollective</string>
-    <string name="supportUsScreen.contactForDetailsMessage">Para opções alternativas ou qualquer perguntas relacionadas, se junte ao nosso servidor no Discord.</string>
-    <string name="supportUsScreen.contactPlatform">Discord</string>
-    <string name="donationCampaign.title">Gosta da app?</string>
-    <string name="donationCampaign.contactPlatform">Discord</string>
-    <string name="donationCampaign.dismiss">Ignorar</string>
 </resources>

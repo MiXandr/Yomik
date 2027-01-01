@@ -3,7 +3,6 @@ package eu.kanade.presentation.more.settings.screen.about
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
 import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
@@ -31,23 +30,9 @@ import kotlin.time.Instant
 
 object AboutScreen : Screen() {
 
-    /**
-     * P2-28：隐私政策的正式地址。
-     *
-     * **当前为 `null`，是刻意的。** 本仓库内没有任何正式隐私政策文档，
-     * 也没有项目方公布的正式 URL，因此这里**不伪造**链接、不猜测地址。
-     * 入口照常显示，但副标题与点击反馈都会明确标注"尚未配置"。
-     *
-     * 项目方给出正式地址后，只需把这里改成该 URL 字符串（例如
-     * `"https://example.org/privacy"`），AboutScreen 的入口会自动变为可点击外链，
-     * 副标题的"未配置"提示也会自动消失。**不要**为了让页面看起来完整而填入占位网址。
-     */
-    private val PRIVACY_POLICY_URL: String? = null
-
     @Composable
     override fun Content() {
         val context = LocalContext.current
-        val uriHandler = LocalUriHandler.current
         val handleBack = LocalBackPress.current
         val navigator = LocalNavigator.currentOrThrow
 
@@ -95,30 +80,13 @@ object AboutScreen : Screen() {
                     )
                 }
 
-                // P2-28：隐私政策入口。
-                //
-                // 当前**没有**正式隐私政策地址（仓库内既无文档也无已发布 URL），
-                // 因此这里不伪造链接：入口可见但明确标注"未配置"，
-                // 点击给出同样的提示，而不是打开一个猜测出来的网址。
-                //
-                // 项目方确定地址后，把 PRIVACY_POLICY_URL 改成正式 URL 即可；
-                // 届时下方分支会自动变成可点击的外链，无需其它改动。
+                // F07: the policy is bundled in the app, so the entry works offline and cannot
+                // silently rot into a dead external URL.
                 item {
                     TextPreferenceWidget(
                         title = stringResource(MR.strings.privacy_policy),
-                        subtitle = if (PRIVACY_POLICY_URL == null) {
-                            stringResource(MR.strings.about_privacy_policy_pending)
-                        } else {
-                            null
-                        },
-                        onPreferenceClick = {
-                            val url = PRIVACY_POLICY_URL
-                            if (url == null) {
-                                context.toast(MR.strings.about_privacy_policy_pending)
-                            } else {
-                                uriHandler.openUri(url)
-                            }
-                        },
+                        subtitle = stringResource(MR.strings.about_privacy_policy_summary),
+                        onPreferenceClick = { navigator.push(PrivacyPolicyScreen) },
                     )
                 }
             }

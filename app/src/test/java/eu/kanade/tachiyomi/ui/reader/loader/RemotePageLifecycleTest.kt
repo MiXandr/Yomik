@@ -153,7 +153,7 @@ class RemotePageLifecycleTest {
                 priority: eu.kanade.tachiyomi.data.remotemanga.RemotePageRequestGate.Priority,
             ): eu.kanade.tachiyomi.data.remotemanga.RemotePageResult =
                 eu.kanade.tachiyomi.data.remotemanga.RemotePageResult.Failed
-            override suspend fun syncProgress(remotePage: Int, read: Boolean, numPages: Int) {}
+            override suspend fun uploadProgress(remotePage: Int, read: Boolean, numPages: Int) {}
         }
         val a = RemotePageLoader(chapterA, source, 1, 1, pageCache = null)
         val b = RemotePageLoader(chapterB, source, 1, 1, pageCache = null)

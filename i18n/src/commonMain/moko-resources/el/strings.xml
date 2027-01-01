@@ -663,11 +663,7 @@
         <string name="action_open_repo">Αποθετήριο ανοικτού κώδικα</string>
     <string name="pref_webtoon_disable_zoom_out">Απενεργοποίηση σμίκρυνσης εικόνας</string>
     <string name="action_add_anyway">Προσθέστε ούτως ή άλλως</string>
-    <string name="label_upcoming">Ανερχόμενο</string>
     <string name="pref_display_profile">Προσαρμοσμένο προφίλ εμφάνισης</string>
-        <string name="upcoming_guide">Οδηγός ανερχόμενων</string>
-    <string name="upcoming_calendar_next">Επόμενο μήνα</string>
-    <string name="upcoming_calendar_prev">Προηγούμενο Μήνα</string>
     <string name="file_picker_uri_permission_unsupported">Αποτυχία απόκτησης μόνιμης πρόσβασης φακέλου. Η εφαρμογή μπορεί να συμπεριφέρεται απροσδόκητα.</string>
     <string name="non_library_settings">Όλες οι καταχωρήσεις που έχουν διαβαστεί</string>
     <string name="action_copy_link">Αντιγραφή συνδέσμου</string>
@@ -721,14 +717,5 @@
     <string name="pref_disallow_non_ascii_filenames">Απαγόρευση μη ASCII ονομάτων αρχείων</string>
     <string name="pref_disallow_non_ascii_filenames_details">Εξασφαλίζει συμβατότητα με ορισμένα μέσα αποθήκευσης που δεν υποστηρίζουν Unicode. Όταν αυτή η επιλογή είναι ενεργοποιημένη, θα πρέπει να μετονομάσετε χειροκίνητα τους φακέλους πηγής και manga, αντικαθιστώντας τους χαρακτήρες που δεν είναι ASCII με τις μικρές κεφαλαίες δεκαεξαδικές αναπαραστάσεις UTF-8. Τα αρχεία κεφαλαίων δε χρειάζεται να μετονομάζονται.</string>
         <string name="action_filter_excluded_scanlators">Φιλτράρισμα εξαιρούμενων scanlator</string>
-    <string name="label_support_us">Υποστηρίξτε μας</string>
                                             <string name="pref_webtoon_vertical_navigator_on_left">Τοποθέτηση του κάθετου πλοηγού στην αριστερή πλευρά</string>
-    <string name="supportUsScreen.perks">Οι Patrons έχουν πρόσβαση σε αποκλειστικά κανάλια, ενώ θα ακολουθήσουν και άλλα προνόμια.</string>
-    <string name="supportUsScreen.donationPlatform.patreon">Patreon (προτιμάται)</string>
-    <string name="supportUsScreen.donationPlatform.opencollective">OpenCollective</string>
-    <string name="supportUsScreen.contactForDetailsMessage">Για εναλλακτικές επιλογές ή οποιεσδήποτε σχετικές ερωτήσεις, εγγραφείτε στον Discord server.</string>
-    <string name="supportUsScreen.contactPlatform">Discord</string>
-    <string name="donationCampaign.title">Σας αρέσει η εφαρμογή;</string>
-    <string name="donationCampaign.contactPlatform">Discord</string>
-    <string name="donationCampaign.dismiss">Απόρριψη</string>
 </resources>

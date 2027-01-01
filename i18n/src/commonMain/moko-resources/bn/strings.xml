@@ -550,7 +550,6 @@
     <string name="action_add_anyway">যাই হোক যোগ করুন</string>
     <string name="onboarding_storage_help_action">স্টোরেজ গাইড</string>
     <string name="onboarding_storage_help_info">পুরোনো ভার্সন থেকে আপডেট করছেন এবং কী নির্বাচন করবেন তা নিশ্চিত নন? আরও তথ্যের জন্য স্টোরেজ গাইডটি দেখুন।</string>
-    <string name="label_upcoming">আসন্ন</string>
     <string name="action_display_unread_badge">অপঠিত অধ্যায়</string>
     <string name="action_notes">নোটস</string>
     <string name="action_edit_notes">নোট পরিবর্তন</string>
@@ -677,12 +676,8 @@
     <string name="no_scanlators_found">কোনো স্ক্যানলেটর পাওয়া যায়নি</string>
     <string name="action_toggle_private_on">ব্যক্তিগত ট্র্যাকিং</string>
                         <string name="updates_last_update_info">লাইব্রেরি সর্বশেষ আপডেট: %s</string>
-        <string name="upcoming_guide">আসন্ন গাইড</string>
-    <string name="upcoming_calendar_next">আগামী মাস</string>
-    <string name="upcoming_calendar_prev">গত মাস</string>
                 <string name="possible_duplicates_summary">লাইব্রেরিতে মিল থাকা নামে এন্ট্রি রয়েছে।\n\nমাইগ্রেট করার জন্য একটি এন্ট্রি সিলেক্ট করুন অথবা তবুও অ্যাড করুন।</string>
                             <string name="manga_interval_expected_update_null">এই মাঙ্গাটি সম্পূর্ণ হয়েছে, অথবা পরবর্তী প্রকাশের কোনো সম্ভাব্য তারিখ নেই।</string>
-        <string name="label_support_us">আমাদের সহায়তা করুন</string>
     <string name="clear_database_text">আপনি ডাটাবেইজ থেকে এন্ট্রি রিমুভ করতে যাচ্ছেন</string>
     <string name="intervals_header">বিরতি</string>
     <string name="unknown_title">অজানা নাম</string>

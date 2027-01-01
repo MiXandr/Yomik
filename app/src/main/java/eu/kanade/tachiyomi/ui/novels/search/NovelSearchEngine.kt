@@ -716,7 +716,9 @@ class NovelSearchEngine(
             val file = plan.file ?: return emptyList()
             val ch = plan.chapters[index]
             if (ch.endByte <= ch.startByte) return emptyList()
-            val range = readByteRange(file, ch.startByte.toLong(), (ch.endByte - ch.startByte).toLong())
+            val length = (ch.endByte - ch.startByte).toLong()
+            TxtNovelParser.requireMaterializableChapterSize(length)
+            val range = readByteRange(file, ch.startByte.toLong(), length)
             TxtParagraphs.split(TextEncodingDetector.decode(range, plan.largeIndex.charset))
         }
         plan.parsed != null -> {
@@ -729,6 +731,7 @@ class NovelSearchEngine(
         else -> {
             val path = plan.chapters[index].path ?: return emptyList()
             val file = resolveFile(path) ?: return emptyList()
+            TxtNovelParser.requireMaterializableChapterSize(file.length())
             val bytes = readBytes(file)
             TxtParagraphs.split(TextEncodingDetector.decode(bytes, TextEncodingDetector.detect(bytes)))
         }

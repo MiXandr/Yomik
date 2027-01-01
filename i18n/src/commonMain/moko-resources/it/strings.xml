@@ -664,10 +664,6 @@
     <string name="action_add_anyway">Aggiungere comunque</string>
     <string name="pref_display_profile">Profilo di visualizzazione personalizzato</string>
     <string name="pref_webtoon_disable_zoom_out">Disattiva zoom indietro</string>
-    <string name="label_upcoming">Prossimamente</string>
-        <string name="upcoming_guide">Guida in arrivo</string>
-    <string name="upcoming_calendar_next">Mese prossimo</string>
-    <string name="upcoming_calendar_prev">Mese scorso</string>
     <string name="pref_flash_duration">Durata del flash</string>
     <string name="pref_flash_duration_summary">%1$s ms</string>
     <string name="pref_flash_with">Flash con</string>

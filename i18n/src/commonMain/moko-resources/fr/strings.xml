@@ -662,12 +662,8 @@
     <string name="last_auto_backup_info">Dernière sauvegarde automatique : %s</string>
     <string name="source_settings">Paramètres sources</string>
     <string name="action_add_anyway">Ajouter tout de même</string>
-    <string name="label_upcoming">À venir</string>
     <string name="pref_display_profile">Profil d\'affichage personnalisé</string>
     <string name="pref_webtoon_disable_zoom_out">Désactiver le zoom arrière</string>
-        <string name="upcoming_guide">Guide à venir</string>
-    <string name="upcoming_calendar_next">Le mois prochain</string>
-    <string name="upcoming_calendar_prev">Le mois précédent</string>
     <string name="action_copy_link">Copier le lien</string>
     <string name="pref_flash_with">Flash avec</string>
     <string name="pref_flash_duration">Durée du flash</string>
@@ -721,14 +717,5 @@
         <string name="pref_disallow_non_ascii_filenames">Interdire les noms de fichiers non ASCII</string>
     <string name="pref_disallow_non_ascii_filenames_details">Assure la compatibilité avec certains supports de stockage qui ne prennent pas en charge Unicode. Lorsque cette option est activée, vous devrez renommer manuellement les dossiers source et manga en remplaçant les caractères non ASCII par leur représentation hexadécimale UTF-8 en minuscules. Les fichiers de chapitre n\'ont pas besoin d\'être renommés.</string>
     <string name="action_filter_excluded_scanlators">Filtrer les scantrads exclus</string>
-    <string name="label_support_us">Nous Soutenir</string>
                                             <string name="pref_webtoon_vertical_navigator_on_left">Placer le menu de navigation à gauche</string>
-    <string name="supportUsScreen.perks">Les donnateurs ont accès à des canaux exclusifs, avec plus d\'avantages à venir.</string>
-    <string name="supportUsScreen.donationPlatform.patreon">Patreon (de préférence)</string>
-    <string name="supportUsScreen.donationPlatform.opencollective">OpenCollective</string>
-    <string name="supportUsScreen.contactForDetailsMessage">Pour d\'autres options ou pour poser une question, rejoignez notre serveur Discord.</string>
-    <string name="supportUsScreen.contactPlatform">Discord</string>
-    <string name="donationCampaign.title">Vous appréciez l\'application ?</string>
-    <string name="donationCampaign.contactPlatform">Discord</string>
-    <string name="donationCampaign.dismiss">Faire disparaitre</string>
 </resources>

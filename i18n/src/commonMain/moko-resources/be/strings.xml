@@ -295,7 +295,6 @@
     <string name="label_local">Лакальна</string>
     <string name="action_set_interval">Задаць інтэрвал</string>
     <string name="action_filter_interval_custom">Наладжваемая частата абнаўлення</string>
-    <string name="label_upcoming">Наступнае</string>
     <string name="scanlator">Сканлейтар</string>
     <string name="label_auto">Аўта</string>
     <string name="action_sort_next_updated">Наступнае чаканае абнаўленне</string>
@@ -633,9 +632,6 @@
     <string name="updates_last_update_info_just_now">Толькі што</string>
     <string name="relative_time_span_never">Ніколі</string>
         <string name="action_filter_excluded_scanlators">Фільтраваць выключаных сканлэйтараў</string>
-    <string name="upcoming_guide">Будучы дапаможнік</string>
-    <string name="upcoming_calendar_next">Наступны месяц</string>
-    <string name="upcoming_calendar_prev">Папярэдні месяц</string>
     <string name="recent_manga_time">Раздз. %1$s ‐ %2$s</string>
     <string name="pref_clear_history">Ачысціць гісторыю</string>
     <string name="clear_history_completed">Гісторыя выдалена</string>

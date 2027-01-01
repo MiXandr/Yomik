@@ -317,7 +317,7 @@ class Batch4PerformanceTest {
             bytes[3] = 0xE0.toByte()
             return RemotePageResult.Success(bytes)
         }
-        override suspend fun syncProgress(remotePage: Int, read: Boolean, numPages: Int) {}
+        override suspend fun uploadProgress(remotePage: Int, read: Boolean, numPages: Int) {}
     }
 
     private fun usedHeapKb(): Long {

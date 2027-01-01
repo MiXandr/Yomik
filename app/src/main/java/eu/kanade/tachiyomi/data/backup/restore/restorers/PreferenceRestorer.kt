@@ -39,7 +39,7 @@ class PreferenceRestorer(
         )
 
         RetiredLibraryJobs.cancel(context)
-        // 自动备份已下线（「数据与储存」页的备份分组已按用户要求删除），因此还原偏好后
+        // 自动备份保持下线（手工恢复备份入口已恢复），因此还原偏好后
         // **不再**重新注册备份周期任务。这里显式取消一次：备份文件里可能仍带着
         // `backup_interval > 0`，若只删掉 setupTask 调用，任务会停留在上一次注册的状态。
         BackupCreateJob.cancelAutoBackup(context)

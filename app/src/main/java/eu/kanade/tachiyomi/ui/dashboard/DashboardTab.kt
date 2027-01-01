@@ -49,7 +49,7 @@ data object DashboardTab : Tab {
         @Composable
         get() = TabOptions(
             // index 仅作为 TabOptions 自身标识，不参与排序（显示顺序由 HomeScreen.TABS 决定）。
-            // 4u 避免与 LibraryTab(1u)/NovelsTab(0u)/ServerMangaTab(2u)/HistoryTab(2u)/MoreTab(3u) 冲突。
+            // 4u 避免与 LibraryTab(1u)/NovelsTab(0u)/ServerMangaTab(2u) 的标识冲突。
             index = 4u,
             title = stringResource(MR.strings.label_dashboard),
             icon = rememberVectorPainter(Icons.Outlined.SpaceDashboard),
@@ -75,8 +75,7 @@ data object DashboardTab : Tab {
             // 书库卡片跳转复用既有 Tab：只切换底栏选中项，不额外压栈（返回栈里不出现重复页面）。
             onOpenLocalComics = { tabNavigator.current = LibraryTab },
             onOpenNovels = { tabNavigator.current = NovelsTab },
-            // 设置入口直接进入唯一的新版设置主页；旧 MoreScreen 一级目录已移除，
-            // 不再需要“点设置 → 再点设置”才能看到设置卡片。
+            // 设置入口直接进入统一的设置主页。
             onOpenMore = { navigator.push(SettingsScreen()) },
             onOpenSearch = { navigator.push(GlobalSearchScreen()) },
             onResumeNovel = { novelId -> navigator.push(NovelReaderScreen(novelId)) },

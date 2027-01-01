@@ -189,6 +189,7 @@ class RemoteComicReaderScreen(
                 token = comicToken,
                 credential =
                 server?.credential ?: RemoteCredential.NONE,
+                allowInsecureCredential = server?.allowsPlaintextCredential == true,
             )
             if (open.ok) {
                 opened = true
@@ -229,7 +230,12 @@ class RemoteComicReaderScreen(
                     append("\\t1\\t")
                     append(completed)
                 }
-                api.postSync(base, listOf(line), server?.credential ?: RemoteCredential.NONE)
+                api.postSync(
+                    base,
+                    listOf(line),
+                    server?.credential ?: RemoteCredential.NONE,
+                    allowInsecureCredential = server?.allowsPlaintextCredential == true,
+                )
             }
         }
 
@@ -378,6 +384,7 @@ class RemoteComicReaderScreen(
                                         opened,
                                         comicToken,
                                         server?.credential ?: RemoteCredential.NONE,
+                                        server?.allowsPlaintextCredential == true,
                                         pageReloadTokens,
                                     ) {
                                         pageReloadTokens[page] = (pageReloadTokens[page] ?: 0) + 1
@@ -399,6 +406,7 @@ class RemoteComicReaderScreen(
                                         opened,
                                         comicToken,
                                         server?.credential ?: RemoteCredential.NONE,
+                                        server?.allowsPlaintextCredential == true,
                                         pageReloadTokens,
                                     ) {
                                         pageReloadTokens[page] = (pageReloadTokens[page] ?: 0) + 1
@@ -422,6 +430,7 @@ class RemoteComicReaderScreen(
                                             opened,
                                             comicToken,
                                             server?.credential ?: RemoteCredential.NONE,
+                                            server?.allowsPlaintextCredential == true,
                                             pageReloadTokens,
                                         ) {
                                             pageReloadTokens[page] = (pageReloadTokens[page] ?: 0) + 1
@@ -613,13 +622,24 @@ class RemoteComicReaderScreen(
         opened: Boolean,
         comicToken: String,
         credential: RemoteCredential,
+        allowInsecureCredential: Boolean,
         reloadTokens: Map<Int, Int>,
         onRetry: () -> Unit,
     ) {
         val api = remember { Injekt.get<YacReaderApi>() }
         val token = reloadTokens[page] ?: 0
         val result by produceState<PageLoadState>(PageLoadState.Loading, page, baseUrl, opened, comicToken, token) {
-            value = loadRemotePage(api, baseUrl, libraryId, comicId, page, opened, comicToken, credential)
+            value = loadRemotePage(
+                api,
+                baseUrl,
+                libraryId,
+                comicId,
+                page,
+                opened,
+                comicToken,
+                credential,
+                allowInsecureCredential,
+            )
         }
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             when (val state = result) {
@@ -651,13 +671,24 @@ class RemoteComicReaderScreen(
         opened: Boolean,
         comicToken: String,
         credential: RemoteCredential,
+        allowInsecureCredential: Boolean,
         reloadTokens: Map<Int, Int>,
         onRetry: () -> Unit,
     ) {
         val api = remember { Injekt.get<YacReaderApi>() }
         val token = reloadTokens[page] ?: 0
         val result by produceState<PageLoadState>(PageLoadState.Loading, page, baseUrl, opened, comicToken, token) {
-            value = loadRemotePage(api, baseUrl, libraryId, comicId, page, opened, comicToken, credential)
+            value = loadRemotePage(
+                api,
+                baseUrl,
+                libraryId,
+                comicId,
+                page,
+                opened,
+                comicToken,
+                credential,
+                allowInsecureCredential,
+            )
         }
         Box(Modifier.fillMaxWidth()) {
             when (val state = result) {
@@ -733,6 +764,7 @@ class RemoteComicReaderScreen(
         opened: Boolean,
         comicToken: String,
         credential: RemoteCredential,
+        allowInsecureCredential: Boolean,
     ): PageLoadState {
         // 必须等 openComic(remote) 建立会话后再取页，否则服务端返回 404。
         if (!opened) return PageLoadState.Loading
@@ -746,6 +778,7 @@ class RemoteComicReaderScreen(
                     page,
                     token = comicToken,
                     credential = credential,
+                    allowInsecureCredential = allowInsecureCredential,
                 )
             ) {
                 is eu.kanade.tachiyomi.data.remotemanga.RemotePageResult.Success -> {

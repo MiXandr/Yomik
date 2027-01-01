@@ -4,19 +4,16 @@ import io.kotest.matchers.shouldBe
 import org.junit.jupiter.api.Test
 
 /**
- * P0-3: the bearer token may only authorise destructive remote operations over an encrypted
- * transport, unless the user explicitly accepted the risk for that specific server.
+ * F05: the bearer token may only be attached to any remote request over an encrypted transport,
+ * unless the user explicitly accepted the risk for that specific server.
  *
  * ## The exposure this closes
  *
- * `Authorization: Bearer <token>` used to be sent over cleartext `http://` on every `/v2` request,
- * and that same token authorises `DELETE /v2/library/<lib>/comic/<id>` — which removes **real files
- * from the server's disk**. Anyone able to observe the LAN could capture the token and keep deleting
- * files long after the user closed the app.
- *
- * Reading is a different risk: a lost read request leaks what is being read, a lost delete request
- * destroys data. So reads stay allowed over cleartext (with a visible warning) and **deletes require
- * TLS or an explicit opt-in**.
+ * `Authorization: Bearer <token>` used to be sent over cleartext `http://` on every `/v2` request.
+ * That token authorises reads, progress uploads and `DELETE /v2/library/<lib>/comic/<id>` — which
+ * removes real files from the server. Anyone able to observe the LAN could capture the token and
+ * reuse it long after the user closed the app. Reads are privacy-sensitive too, so the same
+ * transport gate applies to every request. Anonymous servers (no token) keep working over HTTP.
  */
 class RemoteTransportSecurityTest {
 
@@ -92,13 +89,56 @@ class RemoteTransportSecurityTest {
         ) shouldBe true
     }
 
-    // --- reads stay compatible ------------------------------------------------------------
+    // --- every request carrying a token is transport-gated --------------------------------
 
     @Test
     fun `reading is still permitted without a token`() {
         // Deliberate: requiring a token to browse would disconnect every existing server that has
         // not enabled authentication. The server's own 401 is the guard for reads.
         RemoteAuthorizationGuard.canPerformRead(RemoteCredential.NONE) shouldBe true
+    }
+
+    @Test
+    fun `reads with a token are blocked over cleartext unless explicitly acknowledged`() {
+        RemoteAuthorizationGuard.canPerformRead(
+            credential = configured,
+            secureTransport = false,
+            allowInsecureTransport = false,
+        ) shouldBe false
+        RemoteAuthorizationGuard.canPerformRead(
+            credential = configured,
+            secureTransport = true,
+            allowInsecureTransport = false,
+        ) shouldBe true
+        RemoteAuthorizationGuard.canPerformRead(
+            credential = configured,
+            secureTransport = false,
+            allowInsecureTransport = true,
+        ) shouldBe true
+    }
+
+    @Test
+    fun `authorization header is omitted for token over unacknowledged http`() {
+        RemoteAuthorizationGuard.authorizationHeader(
+            credential = configured,
+            baseUrl = "http://192.168.1.10:8080",
+            allowInsecureTransport = false,
+        ) shouldBe null
+        RemoteAuthorizationGuard.authorizationHeader(
+            credential = configured,
+            baseUrl = "https://192.168.1.10:8443",
+            allowInsecureTransport = false,
+        ) shouldBe "Bearer ${configured.token}"
+        RemoteAuthorizationGuard.authorizationHeader(
+            credential = configured,
+            baseUrl = "http://192.168.1.10:8080",
+            allowInsecureTransport = true,
+        ) shouldBe "Bearer ${configured.token}"
+        RemoteAuthorizationGuard.authorizationHeader(
+            credential = RemoteCredential.NONE,
+            baseUrl = "http://192.168.1.10:8080",
+            allowInsecureTransport = false,
+        ) shouldBe null
     }
 
     // --- no silent downgrade of the persisted default -------------------------------------
@@ -110,6 +150,45 @@ class RemoteTransportSecurityTest {
         val config = RemoteServerConfig(id = "s", name = "n", lan = "192.168.1.10:8080")
         config.https shouldBe false
         config.allowPlaintextDeletion shouldBe false
+        config.allowPlaintextToken shouldBe false
+        config.allowsPlaintextCredential shouldBe false
+    }
+
+    @Test
+    fun `old http config with a token needs explicit consent instead of silently leaking it`() {
+        val old = RemoteServerConfig(
+            id = "s",
+            name = "n",
+            lan = "192.168.1.10:8080",
+            credential = configured,
+        )
+        old.needsPlaintextCredentialConsent shouldBe true
+        old.allowsPlaintextCredential shouldBe false
+    }
+
+    @Test
+    fun `legacy plaintext deletion opt-in already covered token transport and stays compatible`() {
+        val legacy = RemoteServerConfig(
+            id = "s",
+            name = "n",
+            lan = "192.168.1.10:8080",
+            credential = configured,
+            allowPlaintextDeletion = true,
+        )
+        legacy.allowsPlaintextCredential shouldBe true
+        legacy.needsPlaintextCredentialConsent shouldBe false
+    }
+
+    @Test
+    fun `https config never requires plaintext token consent`() {
+        val https = RemoteServerConfig(
+            id = "s",
+            name = "n",
+            lan = "192.168.1.10:8443",
+            credential = configured,
+            https = true,
+        )
+        https.needsPlaintextCredentialConsent shouldBe false
     }
 
     // --- token hygiene --------------------------------------------------------------------
@@ -118,6 +197,7 @@ class RemoteTransportSecurityTest {
     fun `credential redaction never leaks the token`() {
         val text = configured.redacted()
         text.contains(configured.token) shouldBe false
+        text.contains(configured.token.take(2)) shouldBe false
         text.contains("***") shouldBe true
     }
 

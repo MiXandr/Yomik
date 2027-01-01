@@ -61,7 +61,7 @@ import uy.kohesive.injekt.Injekt
 import uy.kohesive.injekt.api.get
 
 /**
- * 「更多」→ 设置 →「电脑漫画服务器设置」。
+ * 设置 →「服务器」。
  *
  * 只承担电脑端连接配置管理（查看/添加/编辑/删除/测试连接/诊断信息），
  * 不是浏览漫画的必经步骤；浏览入口在「电脑漫画」Tab（点击即进入连接流程）。
@@ -141,6 +141,14 @@ object RemoteServerSettingsScreen : Screen() {
                 }
                 item(key = "navVisibilityDivider") {
                     HorizontalDivider(Modifier.padding(bottom = MaterialTheme.padding.small))
+                }
+                item(key = "progressUploadNotice") {
+                    Text(
+                        text = stringResource(MR.strings.remote_progress_upload_note),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = MaterialTheme.padding.small),
+                    )
                 }
 
                 // ---- 诊断区：当前活动端点 / 最近连接结果 / 失败明细（只读，来自连接管理器单例） ----
@@ -229,6 +237,13 @@ object RemoteServerSettingsScreen : Screen() {
                                         .padding(start = MaterialTheme.padding.small),
                                 ) {
                                     Text(server.name, style = MaterialTheme.typography.titleMedium)
+                                    if (server.needsPlaintextCredentialConsent) {
+                                        Text(
+                                            text = stringResource(MR.strings.remote_token_http_blocked),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.error,
+                                        )
+                                    }
                                     server.lan.takeIf { it.isNotBlank() }?.let { lan ->
                                         Text(
                                             text = "${stringResource(MR.strings.remote_lan)} $lan",

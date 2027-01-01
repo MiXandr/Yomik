@@ -1,19 +1,32 @@
 package eu.kanade.tachiyomi.ui.library
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.rememberScrollableState
 import androidx.compose.foundation.gestures.scrollable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ClearAll
 import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -36,6 +49,7 @@ import cafe.adriel.voyager.navigator.currentOrThrow
 import cafe.adriel.voyager.navigator.tab.LocalTabNavigator
 import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.presentation.category.components.ChangeCategoryDialog
+import eu.kanade.presentation.components.HiddenShelfNotice
 import eu.kanade.presentation.library.BatchRemoveFromShelfDialog
 import eu.kanade.presentation.library.DeleteLibraryMangaDialog
 import eu.kanade.presentation.library.DiscoveredContentDialog
@@ -51,6 +65,7 @@ import eu.kanade.tachiyomi.data.comic.LocalComicOpenTarget
 import eu.kanade.tachiyomi.data.library.HiddenSpaceTapDetector
 import eu.kanade.tachiyomi.data.library.LibraryLocate
 import eu.kanade.tachiyomi.data.library.ScanNotificationCenter
+import eu.kanade.tachiyomi.data.local.LocalFileImporter
 import eu.kanade.tachiyomi.ui.category.CategoryScreen
 import eu.kanade.tachiyomi.ui.home.HomeScreen
 import eu.kanade.tachiyomi.ui.main.MainActivity
@@ -72,8 +87,9 @@ import tachiyomi.domain.manga.interactor.GetManga
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.material.LocalBottomNavContentPadding
 import tachiyomi.presentation.core.components.material.PullRefresh
-import tachiyomi.presentation.core.components.material.rememberRefreshIndicator
+import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.components.material.Scaffold
+import tachiyomi.presentation.core.components.material.rememberRefreshIndicator
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.EmptyScreen
 import tachiyomi.presentation.core.screens.EmptyScreenAction
@@ -234,6 +250,33 @@ fun ComicLibraryPage(
     // （已有条目的章节/详情刷新，与原生一致）。扫描已在跑时 scan() 内部会等待在跑扫描结束
     // 并同步点亮手动指示器，不会重复启动扫描（并发守卫），也不会出现「拉了没反应」。
     val comicScanner = remember { Injekt.get<ComicLibraryScanner>() }
+    val localImporter = remember { LocalFileImporter(context, Injekt.get()) }
+    var showImportDialog by remember { mutableStateOf(false) }
+
+    // F08: archive files and folders are copied into root/comic and discovered by the existing
+    // scanner. A failed/duplicate/unsupported import never rewrites or deletes an existing entry.
+    val importComicFiles = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenMultipleDocuments(),
+    ) { uris ->
+        if (uris.isNotEmpty()) {
+            scope.launch {
+                val summary = localImporter.importDocuments(uris, LocalFileImporter.Target.COMIC)
+                if (summary.hasOutcome) context.toast(localImporter.summaryMessage(summary))
+                if (summary.imported > 0) comicScanner.scan(silent = false)
+            }
+        }
+    }
+    val importComicFolder = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocumentTree(),
+    ) { uri ->
+        if (uri != null) {
+            scope.launch {
+                val summary = localImporter.importComicFolder(uri)
+                if (summary.hasOutcome) context.toast(localImporter.summaryMessage(summary))
+                if (summary.imported > 0) comicScanner.scan(silent = false)
+            }
+        }
+    }
 
     /** 新增内容通知中心（与小说共用同一实例，批次合并展示）。 */
     val comicNotificationCenter = remember { Injekt.get<ScanNotificationCenter>() }
@@ -286,6 +329,11 @@ fun ComicLibraryPage(
                     },
                     // For scroll overlay when no tab
                     scrollBehavior = scrollBehavior.takeIf { state.hiddenSpaceMode },
+                    onImportClick = if (!showServer) {
+                        { showImportDialog = true }
+                    } else {
+                        null
+                    },
                 )
                 // 漫画来源切换（本地 / 服务器）。
                 //
@@ -346,106 +394,169 @@ fun ComicLibraryPage(
                 // 只传主机框架给出的内边距（它自己不再建 Scaffold 与 TopAppBar）。
                 ServerMangaBody(contentPadding = paddedContentPadding)
             } else {
-                // 下拉刷新提升到 Loading/Empty/内容三分支之外：第一帧起即可下拉，空态/加载态不再吞手势；
-                // refreshing 仅跟随手动刷新（静默自动扫描不显示 indicator），扫描完成正确复位。
-                // PullRefresh Box 从内容区根部开始（在 appbar 之下被覆盖），indicator 锚在 Box TopCenter，
-                // 必须用 indicatorPadding 把它下移到 appbar 之下，否则 spinner 一直被 appbar 遮挡。
-                PullRefresh(
-                    refreshing = refreshIndicator.refreshing,
-                    enabled = state.selection.isEmpty(),
-                    onRefresh = refreshIndicator.onRefresh,
-                    indicatorPadding = PaddingValues(top = contentPadding.calculateTopPadding()),
-                ) {
-                    when {
-                        // P1-8：错误态优先于空态 —— 加载失败绝不能被渲染成"书架为空"。
-                        // 已有数据时不整屏替换（后台一次瞬时失败不该让书架消失），
-                        // 只有"没有任何数据 + 加载失败"才走整屏错误页（带重试）。
-                        state.loadError != null && !state.isLoading && state.libraryData.favorites.isEmpty() -> {
-                            EmptyScreen(
-                                message = when (state.loadError) {
-                                    LibraryViewModel.LibraryLoadError.STORAGE ->
-                                        stringResource(MR.strings.library_load_failed_storage)
-                                    LibraryViewModel.LibraryLoadError.DATA,
-                                    null,
-                                    ->
-                                        stringResource(MR.strings.library_load_failed)
-                                },
-                                modifier = Modifier.padding(paddedContentPadding),
-                                actions = listOf(
-                                    EmptyScreenAction(
-                                        stringRes = MR.strings.action_retry,
-                                        icon = Icons.Outlined.Refresh,
-                                        onClick = viewModel::retryLoad,
-                                    ),
-                                ),
-                            )
-                        }
-                        state.isLoading -> {
-                            // LoadingScreen 本身不可滚动：套一个不消费的 scrollable，让拖动派发到 PullRefresh。
-                            LoadingScreen(
-                                Modifier.padding(paddedContentPadding)
-                                    .scrollable(rememberScrollableState { 0f }, Orientation.Vertical),
-                            )
-                        }
-                        state.searchQuery.isNullOrEmpty() && !state.hasActiveFilters && state.isLibraryEmpty -> {
-                            EmptyScreen(
-                                stringRes = MR.strings.information_empty_library,
-                                subtitle = stringResource(MR.strings.comic_library_empty_message),
-                                modifier = Modifier.padding(paddedContentPadding),
-                            )
-                        }
-                        // 与小说书架同一套筛选空态：筛选后没有结果不等于书库为空，
-                        // 明确说明并提供「取消筛选」一键退出（不误报删除/丢书）。
-                        state.searchQuery.isNullOrEmpty() && state.hasActiveFilters && state.isLibraryEmpty -> {
-                            EmptyScreen(
-                                message = stringResource(MR.strings.information_no_manga_category),
-                                modifier = Modifier.padding(paddedContentPadding),
-                                actions = listOf(
-                                    EmptyScreenAction(
-                                        stringRes = MR.strings.action_filter_empty,
-                                        icon = Icons.Outlined.ClearAll,
-                                        onClick = viewModel::clearFilters,
-                                    ),
-                                ),
-                            )
-                        }
-                        else -> {
-                            LibraryContent(
-                                categories = state.displayedCategories,
-                                searchQuery = state.searchQuery,
-                                selection = state.selection,
-                                contentPadding = paddedContentPadding,
-                                currentPage = state.coercedActiveCategoryIndex,
-                                hasActiveFilters = state.hasActiveFilters,
-                                // 隐藏空间是**独立书架**：不显示分类页签行（否则又变成"分类合集"）。
-                                showPageTabs = state.showTabsRow || !state.searchQuery.isNullOrEmpty(),
-                                onChangeCurrentPage = viewModel::updateActiveCategoryIndex,
-                                onClickManga = { mangaId -> openLocalComicOrManga(mangaId) },
-                                onToggleSelection = viewModel::toggleSelection,
-                                onToggleRangeSelection = { category, manga ->
-                                    viewModel.toggleRangeSelection(category, manga)
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                },
-                                onGlobalSearchClicked = {
-                                    navigator.push(GlobalSearchScreen(viewModel.state.value.searchQuery ?: ""))
-                                },
-                                getItemCountForCategory = { state.getItemCountForCategory(it) },
-                                getDisplayMode = { viewModel.getDisplayMode() },
-                                getColumnsForOrientation = { viewModel.getColumnsForOrientation(it) },
-                                // 稳定 lambda 身份：仅在分类分组或 library 数据变化时重建，避免每次
-                                // recomposition（含每键输入）都让 LibraryPager 各 page 重新建 items 列表。
-                                // （getItemsForCategory 只依赖 groupedFavorites + libraryData.favoritesById；
-                                //  State 一次性构建，groupedFavorites 变化必伴随 libraryData 变化。）
-                                getItemsForCategory = remember(state.displayedCategories, state.libraryData) {
-                                    { c: Category -> state.getItemsForCategory(c) }
-                                },
-                                locate = locateRequest,
-                            )
+                Column(Modifier.fillMaxSize()) {
+                    if (state.hiddenSpaceMode) {
+                        HiddenShelfNotice()
+                    }
+                    Box(Modifier.weight(1f)) {
+                        // 下拉刷新提升到 Loading/Empty/内容三分支之外：第一帧起即可下拉，空态/加载态不再吞手势；
+                        // refreshing 仅跟随手动刷新（静默自动扫描不显示 indicator），扫描完成正确复位。
+                        // PullRefresh Box 从内容区根部开始（在 appbar 之下被覆盖），indicator 锚在 Box TopCenter，
+                        // 必须用 indicatorPadding 把它下移到 appbar 之下，否则 spinner 一直被 appbar 遮挡。
+                        PullRefresh(
+                            refreshing = refreshIndicator.refreshing,
+                            enabled = state.selection.isEmpty(),
+                            onRefresh = refreshIndicator.onRefresh,
+                            indicatorPadding = PaddingValues(top = contentPadding.calculateTopPadding()),
+                        ) {
+                            when {
+                                // P1-8：错误态优先于空态 —— 加载失败绝不能被渲染成"书架为空"。
+                                // 已有数据时不整屏替换（后台一次瞬时失败不该让书架消失），
+                                // 只有"没有任何数据 + 加载失败"才走整屏错误页（带重试）。
+                                state.loadError != null &&
+                                    !state.isLoading &&
+                                    state.libraryData.favorites.isEmpty() -> {
+                                    EmptyScreen(
+                                        message = when (state.loadError) {
+                                            LibraryViewModel.LibraryLoadError.STORAGE ->
+                                                stringResource(MR.strings.library_load_failed_storage)
+                                            LibraryViewModel.LibraryLoadError.DATA,
+                                            null,
+                                            ->
+                                                stringResource(MR.strings.library_load_failed)
+                                        },
+                                        modifier = Modifier.padding(paddedContentPadding),
+                                        actions = listOf(
+                                            EmptyScreenAction(
+                                                stringRes = MR.strings.action_retry,
+                                                icon = Icons.Outlined.Refresh,
+                                                onClick = viewModel::retryLoad,
+                                            ),
+                                        ),
+                                    )
+                                }
+                                state.isLoading -> {
+                                    // LoadingScreen 本身不可滚动：套一个不消费的 scrollable，让拖动派发到 PullRefresh。
+                                    LoadingScreen(
+                                        Modifier.padding(paddedContentPadding)
+                                            .scrollable(rememberScrollableState { 0f }, Orientation.Vertical),
+                                    )
+                                }
+                                state.searchQuery.isNullOrEmpty() &&
+                                    !state.hasActiveFilters &&
+                                    state.isLibraryEmpty -> {
+                                    EmptyScreen(
+                                        stringRes = MR.strings.information_empty_library,
+                                        subtitle = stringResource(MR.strings.comic_library_empty_message),
+                                        modifier = Modifier.padding(paddedContentPadding),
+                                        actions = listOf(
+                                            EmptyScreenAction(
+                                                stringRes = MR.strings.comic_import_action,
+                                                icon = Icons.Outlined.Add,
+                                                onClick = { showImportDialog = true },
+                                            ),
+                                        ),
+                                    )
+                                }
+                                // 与小说书架同一套筛选空态：筛选后没有结果不等于书库为空，
+                                // 明确说明并提供「取消筛选」一键退出（不误报删除/丢书）。
+                                state.searchQuery.isNullOrEmpty() &&
+                                    state.hasActiveFilters &&
+                                    state.isLibraryEmpty -> {
+                                    EmptyScreen(
+                                        message = stringResource(MR.strings.information_no_manga_category),
+                                        modifier = Modifier.padding(paddedContentPadding),
+                                        actions = listOf(
+                                            EmptyScreenAction(
+                                                stringRes = MR.strings.action_filter_empty,
+                                                icon = Icons.Outlined.ClearAll,
+                                                onClick = viewModel::clearFilters,
+                                            ),
+                                        ),
+                                    )
+                                }
+                                else -> {
+                                    LibraryContent(
+                                        categories = state.displayedCategories,
+                                        searchQuery = state.searchQuery,
+                                        selection = state.selection,
+                                        contentPadding = paddedContentPadding,
+                                        currentPage = state.coercedActiveCategoryIndex,
+                                        hasActiveFilters = state.hasActiveFilters,
+                                        // 隐藏空间是**独立书架**：不显示分类页签行（否则又变成"分类合集"）。
+                                        showPageTabs = state.showTabsRow || !state.searchQuery.isNullOrEmpty(),
+                                        onChangeCurrentPage = viewModel::updateActiveCategoryIndex,
+                                        onClickManga = { mangaId -> openLocalComicOrManga(mangaId) },
+                                        onToggleSelection = viewModel::toggleSelection,
+                                        onToggleRangeSelection = { category, manga ->
+                                            viewModel.toggleRangeSelection(category, manga)
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        },
+                                        onGlobalSearchClicked = {
+                                            navigator.push(GlobalSearchScreen(viewModel.state.value.searchQuery ?: ""))
+                                        },
+                                        getItemCountForCategory = { state.getItemCountForCategory(it) },
+                                        getDisplayMode = { viewModel.getDisplayMode() },
+                                        getColumnsForOrientation = { viewModel.getColumnsForOrientation(it) },
+                                        // 稳定 lambda 身份：仅在分类分组或 library 数据变化时重建，避免每次
+                                        // recomposition（含每键输入）都让 LibraryPager 各 page 重新建 items 列表。
+                                        // （getItemsForCategory 只依赖 groupedFavorites + libraryData.favoritesById；
+                                        //  State 一次性构建，groupedFavorites 变化必伴随 libraryData 变化。）
+                                        getItemsForCategory = remember(state.displayedCategories, state.libraryData) {
+                                            { c: Category -> state.getItemsForCategory(c) }
+                                        },
+                                        locate = locateRequest,
+                                    )
+                                }
+                            }
                         }
                     }
                 }
             }
         }
+    }
+
+    if (showImportDialog) {
+        AlertDialog(
+            onDismissRequest = { showImportDialog = false },
+            title = { Text(stringResource(MR.strings.import_comic_choose_title)) },
+            text = { Text(stringResource(MR.strings.import_comic_choose_message)) },
+            confirmButton = {
+                Column(verticalArrangement = Arrangement.spacedBy(MaterialTheme.padding.extraSmall)) {
+                    Button(
+                        onClick = {
+                            showImportDialog = false
+                            try {
+                                importComicFiles.launch(arrayOf("*/*"))
+                            } catch (_: Exception) {
+                                context.toast(MR.strings.file_picker_error)
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(stringResource(MR.strings.import_choose_files))
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            showImportDialog = false
+                            try {
+                                importComicFolder.launch(null)
+                            } catch (_: Exception) {
+                                context.toast(MR.strings.file_picker_error)
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(stringResource(MR.strings.import_choose_folder))
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showImportDialog = false }) {
+                    Text(stringResource(MR.strings.action_cancel))
+                }
+            },
+        )
     }
 
     val onDismissRequest = viewModel::closeDialog

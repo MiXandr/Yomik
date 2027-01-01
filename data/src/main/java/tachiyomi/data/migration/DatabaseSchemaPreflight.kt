@@ -39,6 +39,10 @@ object DatabaseSchemaPreflight {
         val versionAfter: Long,
         /** Human-readable description of each migration that was completed. */
         val completed: List<String>,
+        /** Pre-migration snapshot kept for manual recovery, or null when no migration was pending. */
+        val backupFile: File? = null,
+        /** Non-null when preflight could not complete a repair; caller logs and falls back safely. */
+        val error: String? = null,
     ) {
         val changed: Boolean get() = versionAfter != versionBefore
     }
@@ -93,11 +97,27 @@ object DatabaseSchemaPreflight {
     fun repairIfNeeded(
         databaseFile: File,
         targetVersion: Long,
+        backupDirectory: File? = null,
         log: (String) -> Unit = {},
     ): Result {
         val none = Result(versionBefore = -1, versionAfter = -1, completed = emptyList())
         if (!databaseFile.exists()) return none
 
+        return try {
+            repairOpenDatabase(databaseFile, targetVersion, backupDirectory, log, none)
+        } catch (e: Throwable) {
+            log("preflight: unexpected failure (${e.javaClass.simpleName}: ${e.message})")
+            none.copy(error = "${e.javaClass.simpleName}: ${e.message}")
+        }
+    }
+
+    private fun repairOpenDatabase(
+        databaseFile: File,
+        targetVersion: Long,
+        backupDirectory: File?,
+        log: (String) -> Unit,
+        none: Result,
+    ): Result {
         val db = try {
             SQLiteDatabase.openDatabase(databaseFile.absolutePath, null, SQLiteDatabase.OPEN_READWRITE)
         } catch (e: Throwable) {
@@ -108,6 +128,12 @@ object DatabaseSchemaPreflight {
 
         return db.use {
             val before = it.version.toLong()
+            val backup = if (before > 0 && before < targetVersion) {
+                createBackupIfNeeded(it, databaseFile, before, backupDirectory)
+                    ?.also { file -> log("preflight: pre-migration backup at ${file.absolutePath}") }
+            } else {
+                null
+            }
             val planned = plan(
                 currentVersion = before,
                 targetVersion = targetVersion,
@@ -116,6 +142,7 @@ object DatabaseSchemaPreflight {
             )
 
             val completed = mutableListOf<String>()
+            var failure: String? = null
             var version = before
             for (repair in planned) {
                 val ok = try {
@@ -123,6 +150,7 @@ object DatabaseSchemaPreflight {
                     true
                 } catch (e: Throwable) {
                     log("preflight: completing v${repair.fromVersion}->v${repair.toVersion} failed: ${e.message}")
+                    failure = "v${repair.fromVersion}->v${repair.toVersion}: ${e.message}"
                     false
                 }
                 if (!ok) break
@@ -130,7 +158,54 @@ object DatabaseSchemaPreflight {
                 version = repair.toVersion
             }
 
-            Result(versionBefore = before, versionAfter = version, completed = completed)
+            Result(
+                versionBefore = before,
+                versionAfter = version,
+                completed = completed,
+                backupFile = backup,
+                error = failure,
+            )
+        }
+    }
+
+    /**
+     * F04: keeps one consistent snapshot of the pre-upgrade database next to it. WAL is
+     * checkpointed first so copying the main file does not lose committed pages. The snapshot is
+     * never overwritten; if a previous attempt already left one for the same version it is reused.
+     */
+    private fun createBackupIfNeeded(
+        db: SQLiteDatabase,
+        databaseFile: File,
+        version: Long,
+        backupDirectory: File?,
+    ): File? {
+        val prefix = "${databaseFile.name}.pre-migration-v$version-"
+        val destinationDir = backupDirectory?.also { runCatching { it.mkdirs() } }
+            ?: databaseFile.parentFile
+        val existing = destinationDir
+            ?.listFiles { file -> file.name.startsWith(prefix) && file.name.endsWith(".bak") }
+            ?.maxByOrNull { it.lastModified() }
+        if (existing != null && existing.length() > 0L) return existing
+
+        val target = File(destinationDir, "$prefix${System.currentTimeMillis()}.bak")
+        return try {
+            runCatching {
+                db.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null).use { cursor ->
+                    cursor.moveToFirst()
+                }
+            }
+            databaseFile.inputStream().use { input ->
+                target.outputStream().use { output -> input.copyTo(output) }
+            }
+            if (target.length() <= 0L) {
+                target.delete()
+                null
+            } else {
+                target
+            }
+        } catch (_: Throwable) {
+            runCatching { target.delete() }
+            null
         }
     }
 
@@ -214,4 +289,15 @@ object DatabaseSchemaPreflight {
         """(?is)^CREATE\s+(?:UNIQUE\s+)?(TABLE|INDEX|TRIGGER|VIEW)\s+(?:IF\s+NOT\s+EXISTS\s+)?""" +
             """["'`\[]?(\w+)["'`\]]?""",
     )
+
+    /**
+     * Lowest schema version for which interrupted-migration repair plans exist.
+     * Clean databases from older versions can still migrate normally because the current
+     * driver runs the entire migration chain in one transaction; only half-applied DDL below
+     * this version from external/non-transactional tools is outside automatic repair.
+     */
+    const val MIN_INTERRUPTION_REPAIR_VERSION: Long = 15L
+
+    /** Lowest `user_version` shipped by an official Yomik release (0.0.1 had schema 22). */
+    const val MIN_OFFICIAL_UPGRADE_VERSION: Long = 22L
 }

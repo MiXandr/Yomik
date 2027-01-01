@@ -647,7 +647,6 @@
     <string name="available_disk_space_info">Dispoñible: %1$s / Total: %2$s</string>
     <string name="syncing_library">Sincronizando a biblioteca</string>
     <string name="relative_time_span_never">Nunca</string>
-    <string name="label_upcoming">Proximamente</string>
     <string name="pref_display_profile">Perfil de visualización personalizado</string>
     <string name="private_settings">Incluír configuracións sensibles (por exemplo, as chaves de inicio de sesión en plataformas de seguimento)</string>
     <string name="action_bar_up_description">Navegar arriba</string>
@@ -664,9 +663,6 @@
     <string name="manga_interval_expected_update_soon">Pronto</string>
     <string name="exclude_scanlators">Excluír equipos de tradución</string>
     <string name="no_scanlators_found">Non se atopou ningún equipo de tradución</string>
-            <string name="upcoming_guide">Guía dos próximos lanzamenos</string>
-    <string name="upcoming_calendar_next">Mes seguinte</string>
-    <string name="upcoming_calendar_prev">Mes anterior</string>
     <string name="information_cloudflare_help">Preme aquí para obter axuda con Cloudflare</string>
     <string name="pref_auto_update_manga_on_mark_read">Actualizar o progreso ao marcalo como lido</string>
     <string name="action_copy_link">Copiar ligazón</string>

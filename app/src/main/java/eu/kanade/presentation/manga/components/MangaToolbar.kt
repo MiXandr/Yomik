@@ -3,10 +3,8 @@ package eu.kanade.presentation.manga.components
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ViewList
 import androidx.compose.material.icons.filled.ViewModule
-import androidx.compose.material.icons.outlined.FilterList
 import androidx.compose.material.icons.outlined.FlipToBack
 import androidx.compose.material.icons.outlined.SelectAll
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.surfaceColorAtElevation
 import androidx.compose.runtime.Composable
@@ -20,10 +18,10 @@ import eu.kanade.presentation.components.BookFileMenuActions
 import eu.kanade.presentation.components.BookFileMenuButton
 import eu.kanade.presentation.components.BookSwitchButton
 import eu.kanade.presentation.components.BookSwitchTarget
+import eu.kanade.presentation.components.filterAppBarAction
 import eu.kanade.presentation.manga.ChapterViewMode
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
-import tachiyomi.presentation.core.theme.active
 
 @Composable
 fun MangaToolbar(
@@ -73,7 +71,6 @@ fun MangaToolbar(
             .copy(alpha = if (isActionMode) 1f else backgroundAlphaProvider()),
         navigateUp = navigateUp,
         actions = {
-            val filterTint = if (hasFilters) MaterialTheme.colorScheme.active else LocalContentColor.current
             // 文件管理按钮必须位于视图切换按钮的**左侧**；AppBarActions 自己的 ⋮（网络漫画
             // 的刷新/编辑分类/分享）仍在其后，互不合并。action mode 下不显示文件管理按钮。
             if (!isActionMode && fileMenuActions != null) {
@@ -100,14 +97,7 @@ fun MangaToolbar(
                     }
                     // 本地漫画不显示「筛选」入口（章节页筛选是网络漫画功能）
                     if (onClickFilter != null) {
-                        add(
-                            AppBar.Action(
-                                title = stringResource(MR.strings.action_filter),
-                                icon = Icons.Outlined.FilterList,
-                                iconTint = filterTint,
-                                onClick = onClickFilter,
-                            ),
-                        )
+                        add(filterAppBarAction(hasActiveFilters = hasFilters, onClick = onClickFilter))
                     }
                     // 章节选择页视图模式切换：图标/描述 = 点击后切换到的目标模式
                     // （文字列表 → 显示网格图标；图片网格 → 显示列表图标）。

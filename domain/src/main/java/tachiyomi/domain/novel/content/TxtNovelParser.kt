@@ -27,6 +27,20 @@ object TxtNovelParser : NovelContentParser, NovelParser<SeekableByteSource> {
      */
     const val LARGE_FILE_THRESHOLD_BYTES: Long = 4L * 1024 * 1024
 
+    /**
+     * F09 safety ceiling for materialising one logical chapter as a String. This protects the app
+     * from OOM on a huge untitled TXT (whose logical chapter is the whole file), but it is not a
+     * chunked reader: an oversized chapter is refused with a clear error instead of truncating text.
+     */
+    const val MAX_CHAPTER_TEXT_BYTES: Long = 16L * 1024 * 1024
+
+    /** Throws when a chapter exceeds the safe materialisation ceiling. */
+    fun requireMaterializableChapterSize(bytes: Long) {
+        if (bytes > MAX_CHAPTER_TEXT_BYTES) {
+            throw ChapterTooLargeException(bytes, MAX_CHAPTER_TEXT_BYTES)
+        }
+    }
+
     // --- NovelParser (unified interface) -----------------------------------
 
     override val format: NovelFormat = NovelFormat.TXT
@@ -60,6 +74,7 @@ object TxtNovelParser : NovelContentParser, NovelParser<SeekableByteSource> {
         if (chapter.startByte < 0 || chapter.endByte <= chapter.startByte) return emptyList()
         val length = chapter.endByte - chapter.startByte
         if (length > Int.MAX_VALUE) return emptyList()
+        requireMaterializableChapterSize(length)
         val bytes = source.readRange(chapter.startByte, length)
         val charset = chapter.encoding?.let { enc -> runCatching { Charset.forName(enc) }.getOrNull() }
             ?: TextEncodingDetector.detect(bytes)
@@ -187,3 +202,10 @@ object TxtNovelParser : NovelContentParser, NovelParser<SeekableByteSource> {
         else -> 0
     }
 }
+
+class ChapterTooLargeException(
+    val chapterBytes: Long,
+    val limitBytes: Long,
+) : Exception(
+    "Chapter is $chapterBytes bytes, above the $limitBytes-byte safe display limit; no text was truncated",
+)

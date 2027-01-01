@@ -51,6 +51,15 @@ import java.lang.ref.WeakReference
 import java.util.concurrent.Executors
 
 private val lock = Any()
+private val SCHEMA_FAILURE_MARKERS = listOf(
+    "duplicate column",
+    "already exists",
+    "no such table",
+    "no such column",
+    "no such view",
+    "no such index",
+    "no such trigger",
+)
 
 /** Name of the SQLDelight database file, shared by the driver factory and the crash-recovery path. */
 private const val DB_NAME = "tachiyomi.db"
@@ -105,11 +114,17 @@ class AppModule(val app: Application) : InjektModule {
                     val result = DatabaseSchemaPreflight.repairIfNeeded(
                         databaseFile = app.getDatabasePath(DB_NAME),
                         targetVersion = Database.Schema.version,
+                        backupDirectory = app.getExternalFilesDir("database-backups") ?: app.filesDir,
                     ) { detail -> logcat(LogPriority.WARN) { detail } }
                     if (result.changed) {
                         logcat {
                             "Schema preflight: v${result.versionBefore} -> v${result.versionAfter} " +
                                 "(${result.completed.joinToString()})"
+                        }
+                    }
+                    result.backupFile?.let { backup ->
+                        logcat {
+                            "Schema preflight: pre-migration snapshot ${backup.name}"
                         }
                     }
                 }.onFailure { e ->
@@ -130,8 +145,22 @@ class AppModule(val app: Application) : InjektModule {
                 val driver = try {
                     createDriver(app)
                 } catch (e: Throwable) {
+                    val backupDir = app.getExternalFilesDir("database-backups") ?: app.filesDir
                     val verdict = DatabaseHealth.classify(e.message ?: e.toString())
-                    if (verdict != DatabaseHealth.Verdict.Corrupt) throw e
+                    if (verdict != DatabaseHealth.Verdict.Corrupt) {
+                        val raw = e.message ?: e.toString()
+                        val schemaFailure = SCHEMA_FAILURE_MARKERS.any { raw.contains(it, ignoreCase = true) }
+                        if (!schemaFailure) throw e
+                        throw tachiyomi.data.migration.DatabaseMigrationFailureException(
+                            message = "数据库无法安全升级（原数据库未被删除或重建）。请勿清除应用数据。" +
+                                "升级前快照（如已生成）位于 ${backupDir.absolutePath}，" +
+                                "原库位于 ${app.getDatabasePath(DB_NAME).absolutePath}。" +
+                                "请通过 USB/文件管理器备份这些文件后到 " +
+                                "https://github.com/MiXandr/Yomik/issues 反馈恢复，或用已有的 .tachibk 备份恢复书库。" +
+                                "原始错误：$raw",
+                            cause = e,
+                        )
+                    }
                     val quarantined = DatabaseHealth.quarantineAll(app.getDatabasePath(DB_NAME))
                     DatabaseRecoveryNotice.record(quarantined)
                     logcat(LogPriority.ERROR, e) {

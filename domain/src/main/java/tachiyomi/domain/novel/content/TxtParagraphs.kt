@@ -40,21 +40,27 @@ object TxtParagraphs {
      * 空行始终是硬分段；行首缩进（全角空格/半角空格/制表符）始终是硬分段信号。
      */
     fun split(text: String): List<String> {
-        val lines = text.split('\n')
-        if (lines.isEmpty()) return emptyList()
-
-        // 本章最宽行（用于判断是否是硬换行排版）。
+        // F09: do not materialize `text.split('\n')` (a full list of every physical line). Both
+        // passes walk the String by index and only hold one line substring at a time. This keeps
+        // the existing line/width rules byte-for-byte identical and removes one whole-text copy.
         var maxWidth = 0
-        for (raw in lines) {
+        var start = 0
+        while (start <= text.length) {
+            val newline = text.indexOf('\n', start)
+            val end = if (newline < 0) text.length else newline
+            val raw = text.substring(start, end)
             val body = raw.trim()
-            if (body.isEmpty()) continue
-            val w = displayWidth(body)
-            if (w > maxWidth) maxWidth = w
+            if (body.isNotEmpty()) {
+                val w = displayWidth(body)
+                if (w > maxWidth) maxWidth = w
+            }
+            if (end == text.length) break
+            start = end + 1
         }
         // 没有明显满宽行 → 短行排版（诗歌/每行一段），不做续行合并。
         val wrapThreshold = if (maxWidth < MIN_WRAP_COLUMNS) Int.MAX_VALUE else (maxWidth * WRAP_WIDTH_RATIO).toInt()
 
-        val out = ArrayList<String>(lines.size)
+        val out = ArrayList<String>()
         val sb = StringBuilder()
         var prevWidth = 0
         var prevEndsSentence = true
@@ -66,30 +72,36 @@ object TxtParagraphs {
             }
         }
 
-        for (raw in lines) {
+        start = 0
+        while (start <= text.length) {
+            val newline = text.indexOf('\n', start)
+            val end = if (newline < 0) text.length else newline
+            val raw = text.substring(start, end)
             if (raw.isBlank()) {
                 flush()
                 prevEndsSentence = true
                 prevWidth = 0
-                continue
-            }
-            val indented = hasLeadingIndent(raw)
-            val body = raw.trim()
-            if (body.isEmpty()) continue
-
-            val mergeIntoPrevious = sb.isNotEmpty() &&
-                !indented &&
-                !prevEndsSentence &&
-                prevWidth >= wrapThreshold
-
-            if (mergeIntoPrevious) {
-                sb.append(body)
             } else {
-                flush()
-                sb.append(body)
+                val indented = hasLeadingIndent(raw)
+                val body = raw.trim()
+                if (body.isNotEmpty()) {
+                    val mergeIntoPrevious = sb.isNotEmpty() &&
+                        !indented &&
+                        !prevEndsSentence &&
+                        prevWidth >= wrapThreshold
+
+                    if (mergeIntoPrevious) {
+                        sb.append(body)
+                    } else {
+                        flush()
+                        sb.append(body)
+                    }
+                    prevWidth = displayWidth(body)
+                    prevEndsSentence = endsSentence(body)
+                }
             }
-            prevWidth = displayWidth(body)
-            prevEndsSentence = endsSentence(body)
+            if (end == text.length) break
+            start = end + 1
         }
         flush()
         return out

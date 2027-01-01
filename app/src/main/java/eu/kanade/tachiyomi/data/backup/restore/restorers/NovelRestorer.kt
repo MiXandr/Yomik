@@ -1,6 +1,5 @@
 package eu.kanade.tachiyomi.data.backup.restore.restorers
 
-import app.cash.sqldelight.async.coroutines.awaitAsOneOrNull
 import eu.kanade.tachiyomi.data.backup.models.BackupNovel
 import eu.kanade.tachiyomi.data.backup.models.BackupReadingSession
 import logcat.LogPriority
@@ -71,11 +70,10 @@ class NovelRestorer(
                 val status = runCatching { ReadingStatus.valueOf(backup.readingStatus) }
                     .getOrDefault(ReadingStatus.UNREAD)
 
-                val current = existing[backup.relativePath]
                 val chapters = backup.chapters.mapIndexed { index, ch ->
                     NovelChapter(
                         id = 0,
-                        novelId = current?.id ?: 0,
+                        novelId = 0,
                         title = ch.title,
                         volume = null,
                         volumeIndex = null,
@@ -89,48 +87,11 @@ class NovelRestorer(
                     )
                 }
 
-                if (current != null) {
-                    // Merge reading state onto the row the scanner created; never touch
-                    // scanner-owned fields (chapter count / file size / modified time).
-                    novelRepository.upsertNovel(
-                        novel = current.copy(
-                            title = backup.title.takeIf { it.isNotBlank() } ?: current.title,
-                            author = backup.author ?: current.author,
-                            favorite = backup.favorite,
-                            readingStatus = status,
-                            lastReadAt = backup.lastReadAt ?: current.lastReadAt,
-                            currentChapterPath = backup.currentChapterPath,
-                            currentChapterPosition = backup.currentChapterPosition,
-                            readingProgress = backup.readingProgress,
-                            lastOpenedAt = backup.lastOpenedAt ?: current.lastOpenedAt,
-                            completedAt = backup.completedAt ?: current.completedAt,
-                            totalReadingTime = maxOf(current.totalReadingTime, backup.totalReadingTime),
-                            onShelf = backup.onShelf,
-                        ),
-                        chapters = chapters.map { it.copy(novelId = current.id) },
-                    )
-                    // `upsertNovel` only persists scanner-owned columns, so the reading state
-                    // passed above would be dropped. Write it explicitly (see the query's docs).
-                    novelRepository.restoreReadingState(
-                        novelId = current.id,
-                        author = backup.author ?: current.author,
-                        favorite = backup.favorite,
-                        readingStatus = status,
-                        lastReadAt = backup.lastReadAt ?: current.lastReadAt,
-                        currentChapterPath = backup.currentChapterPath,
-                        currentChapterPosition = backup.currentChapterPosition,
-                        readingProgress = backup.readingProgress,
-                        lastOpenedAt = backup.lastOpenedAt ?: current.lastOpenedAt,
-                        completedAt = backup.completedAt ?: current.completedAt,
-                        totalReadingTime = maxOf(current.totalReadingTime, backup.totalReadingTime),
-                        onShelf = backup.onShelf,
-                        hidden = backup.hidden,
-                    )
-                    merged++
-                    restoreCategories(current.id, backup, categoryIdByKey, missingCategoryLinks)
-                } else {
-                    // Not on this device (yet): insert so the progress is not lost.
-                    val newNovel = Novel(
+                val current = existing[backup.relativePath]
+                // One repository transaction matches chapter identities once, writes read/position
+                // directly and never deletes local chapters that a newer scan added after backup.
+                val novelId = novelRepository.restoreNovelWithChapterStates(
+                    novel = (current ?: Novel(
                         id = 0,
                         title = backup.title,
                         author = backup.author,
@@ -154,37 +115,50 @@ class NovelRestorer(
                         totalReadingTime = backup.totalReadingTime,
                         onShelf = backup.onShelf,
                         hidden = backup.hidden,
+                    )).copy(
+                        title = backup.title.takeIf { it.isNotBlank() }
+                            ?: (current?.title ?: backup.title),
+                        coverPath = backup.coverPath ?: current?.coverPath,
+                    ),
+                    chapters = chapters.map { it.copy(novelId = current?.id ?: 0) },
+                )
+
+                if (current != null) {
+                    novelRepository.restoreReadingState(
+                        novelId = novelId,
+                        author = backup.author ?: current.author,
+                        favorite = backup.favorite,
+                        readingStatus = status,
+                        lastReadAt = backup.lastReadAt ?: current.lastReadAt,
+                        currentChapterPath = backup.currentChapterPath,
+                        currentChapterPosition = backup.currentChapterPosition,
+                        readingProgress = backup.readingProgress,
+                        lastOpenedAt = backup.lastOpenedAt ?: current.lastOpenedAt,
+                        completedAt = backup.completedAt ?: current.completedAt,
+                        totalReadingTime = maxOf(current.totalReadingTime, backup.totalReadingTime),
+                        onShelf = backup.onShelf,
+                        hidden = backup.hidden,
                     )
-                    novelRepository.upsertNovel(newNovel, chapters)
-                    // Same reason as the merged branch: the insert path also only writes
-                    // scanner-owned columns, so re-apply the reading state to the new row. The row
-                    // is looked up by its storage identity (`relativePath`), which is exactly what
-                    // the insert just wrote.
-                    val insertedId = database.novelsQueries
-                        .getNovelByRelativePath(
-                            backup.relativePath,
-                            tachiyomi.data.novel.NovelMapper::mapNovel,
-                        )
-                        .awaitAsOneOrNull()
-                        ?.id
-                    if (insertedId != null) {
-                        novelRepository.restoreReadingState(
-                            novelId = insertedId,
-                            author = backup.author,
-                            favorite = backup.favorite,
-                            readingStatus = status,
-                            lastReadAt = backup.lastReadAt,
-                            currentChapterPath = backup.currentChapterPath,
-                            currentChapterPosition = backup.currentChapterPosition,
-                            readingProgress = backup.readingProgress,
-                            lastOpenedAt = backup.lastOpenedAt,
-                            completedAt = backup.completedAt,
-                            totalReadingTime = backup.totalReadingTime,
-                            onShelf = backup.onShelf,
-                            hidden = backup.hidden,
-                        )
-                    }
+                    merged++
+                    restoreCategories(novelId, backup, categoryIdByKey, missingCategoryLinks)
+                } else {
+                    novelRepository.restoreReadingState(
+                        novelId = novelId,
+                        author = backup.author,
+                        favorite = backup.favorite,
+                        readingStatus = status,
+                        lastReadAt = backup.lastReadAt,
+                        currentChapterPath = backup.currentChapterPath,
+                        currentChapterPosition = backup.currentChapterPosition,
+                        readingProgress = backup.readingProgress,
+                        lastOpenedAt = backup.lastOpenedAt,
+                        completedAt = backup.completedAt,
+                        totalReadingTime = backup.totalReadingTime,
+                        onShelf = backup.onShelf,
+                        hidden = backup.hidden,
+                    )
                     restored++
+                    restoreCategories(novelId, backup, categoryIdByKey, missingCategoryLinks)
                 }
             }
         }

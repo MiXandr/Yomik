@@ -43,7 +43,9 @@
     <string name="remote_probe_http">HTTP %1$d</string>
     <string name="remote_probe_unreachable">网络不可达（不同网络或防火墙拦截）</string>
     <string name="remote_probe_invalid">地址格式不正确（请检查 host:port）</string>
+    <string name="remote_probe_insecure_token">已阻止：访问令牌需要 HTTPS，或明确确认允许通过 HTTP 传输</string>
     <string name="remote_sync_failed">同步失败，当前显示缓存内容，下拉可重试</string>
+    <string name="remote_progress_upload_note">阅读进度只会从本设备上传到服务器。服务器上的进度不会替换本设备已保存的阅读位置。上传失败时，阅读位置仍保存在本设备。</string>
     <string name="remote_server_settings">服务器设置</string>
     <string name="remote_reenter_browse">重新浏览漫画</string>
     <string name="remote_active_endpoint">当前活动端点：%1$s</string>
@@ -117,7 +119,7 @@
     <string name="novel_filter">筛选</string>
     <string name="novel_display_mode">显示方式</string>
     <string name="novel_library_empty">还没有小说</string>
-    <string name="novel_library_empty_message">将 .txt 或 .epub 文件放入 novel 目录（可建子文件夹），然后重新扫描。</string>
+    <string name="novel_library_empty_message">使用“导入”将 TXT 或 EPUB 文件复制到 novel 目录，也可以自行放入后刷新；原文件会保留。</string>
     <string name="local_library_label">本地阅读库</string>
     <string name="local_library_change">更换目录</string>
     <string name="local_library_counts">小说：%1$d 本 · 漫画：%2$d 部</string>
@@ -202,7 +204,7 @@
     <string name="novel_text_align_left">左对齐</string>
     <string name="novel_text_align_justify">两端对齐</string>
     <string name="novel_text_align_center">居中</string>
-    <string name="novel_underline_style">下划线样式</string>
+    <string name="novel_underline_style">装饰性下划线</string>
     <string name="novel_underline_none">无</string>
 <string name="novel_underline_single">单实线</string>
 <string name="novel_underline_double">双实线</string>
@@ -262,6 +264,8 @@
     <string name="novel_progress_jump_invalid">请输入 0 到 100 之间的数字</string>
     <string name="novel_progress_jump_go">跳转</string>
     <string name="label_backup">备份与还原</string>
+    <string name="backup_scope_notice">不包含书籍文件和封面。勾选私密设置后，备份可能包含访问令牌，请妥善保管。</string>
+    <string name="backup_restore_overwrite_warning">还原可能覆盖已有条目及其阅读进度。</string>
             <string name="action_settings">设置</string>
     <string name="action_filter">筛选</string>
     <string name="action_filter_bookmarked">已添加书签</string>
@@ -315,7 +319,7 @@
     <string name="pref_category_reader">漫画阅读</string>
     <string name="pref_category_novel_reader">小说阅读</string>
     <string name="pref_novel_reader_summary">字体 • 排版 • 主题</string>
-    <string name="pref_reading_aids_summary">下划线 • 简繁转换 • 拼音</string>
+    <string name="pref_reading_aids_summary">装饰性下划线 • 简繁转换 • 拼音</string>
         <string name="pref_category_advanced">高级</string>
     <string name="pref_category_about">关于</string>
     <string name="settings_section_reading">外观与阅读</string>
@@ -489,7 +493,7 @@
     <string name="information_no_recent">最近没有更新</string>
     <string name="information_no_recent_manga">最近没有阅读</string>
     <string name="information_empty_library">书架为空</string>
-    <string name="comic_library_empty_message">将 .cbz/.zip/.cbr 文件或图片文件夹放入 comic 目录，然后刷新。</string>
+    <string name="comic_library_empty_message">使用“导入”添加漫画归档或漫画/图片文件夹，也可以自行放入后刷新。</string>
     <string name="information_empty_category">尚无分类，点击加号按钮创建分类用来管理书架。</string>
     <string name="download_notifier_title_error">出错</string>
     <string name="channel_common">通用</string>
@@ -584,7 +588,7 @@
         <string name="sort_by_upload_date">按上传日期</string>
     <string name="label_data">数据</string>
     <string name="backup_restore_missing_sources">图源缺失：</string>
-    <string name="invalid_backup_file_missing_manga">备份未包含任何作品。</string>
+    <string name="invalid_backup_file_missing_manga">备份不包含书库条目。</string>
     <string name="invalid_backup_file">备份文件无效：</string>
     <string name="pref_library_update_refresh_metadata_summary">更新书架时一并检查封面和简介的变动</string>
     <string name="pref_library_update_refresh_metadata">自动刷新作品信息</string>
@@ -653,7 +657,7 @@
     <string name="pref_dual_page_split">拆分双页</string>
     <string name="pref_dual_page_invert">拆分双页时交换顺序</string>
     <string name="pref_dual_page_invert_summary">拆分双页的顺序与阅读方向不符时可以开启</string>
-    <string name="backup_restore_content_full">可能需要安装缺失的插件并重新登录进度记录平台。</string>
+    <string name="backup_restore_content_full">该备份引用了 Yomik 当前不可用的来源，依赖这些来源的条目可能无法打开。</string>
     <string name="nav_zone_right">往右</string>
     <string name="nav_zone_left">往左</string>
     <string name="nav_zone_next">下一页</string>
@@ -738,9 +742,10 @@
     <string name="database_clean">无需清理</string>
     <string name="clear_database_source_item_count">数据库中有 %1$d 部作品未添加到书架</string>
         <string name="privacy_policy">隐私声明</string>
+        <string name="about_privacy_policy_summary">了解 Yomik 如何处理本地数据、权限、备份与服务器连接</string>
+        <string name="privacy_policy_body">Yomik 隐私政策\n最后更新：2027-01-01 · 适用于 0.0.6-2\n\nYomik 是本地优先的阅读器。没有 Yomik 账号、没有 Yomik 云同步、没有广告，也不包含分析 SDK 或自动上传崩溃报告。除非你主动导出或连接到自己配置的服务器，阅读数据只保存在本机。\n\n1. 本地书库与阅读数据\nYomik 读取你选择的书库文件夹中的小说和漫画文件，默认位于共享存储的 Yomik/，下设 novel/ 与 comic/。应用还会在自己的私有存储中保存索引、章节进度、阅读统计、分类、设置和服务器列表缓存（SQLite 数据库、SharedPreferences 与缓存文件）。原始书籍不会上传给 Yomik。\n\n2. 文件权限\n选择书库文件夹或备份文件时使用 Android 的存储访问框架（SAF），应用保留你授予的读写权限。主构建版本还提供可选的默认共享文件夹：Android 11+ 需要所有文件访问权限，Android 8–10 需要 WRITE_EXTERNAL_STORAGE；FOSS 构建版本不申请所有文件访问权限，仅使用文件夹选择器。通知权限用于本地备份/恢复和书库通知，拒绝后不影响阅读。\n\n3. 备份\n创建备份和恢复备份使用你选择的 .tachibk 文件。备份可以包含书架条目、分类、书籍与章节元数据、已读标记、阅读位置、历史、阅读会话以及你勾选的应用设置；不包含书籍文件、封面图片和书库文件夹路径。服务器访问令牌与其他应用内部状态不会写入导出。请把备份当作个人数据：打开它的人可能了解你的阅读内容和进度。\n\n4. 隐藏空间\n隐藏空间只是应用内的可见性过滤，不是加密、不是密码保险库，也不是独立安全容器。文件不会被加密或移动，数据库也没有加密；备份仍可能包含隐藏条目及其阅读进度。能访问设备或应用数据的人仍可能读到这些内容。\n\n5. 远程 YACReader 服务器\n添加兼容 YACReader 的服务器后，Yomik 只会连接你配置的局域网或 Tailscale 地址，并调用其 /v2 接口。Yomik 会向该服务器发送书库、封面/页面和阅读进度请求，并在你主动操作时发送删除请求。服务器配置、可选的访问令牌以及缓存列表/进度保存在应用私有存储中。访问令牌只在 HTTPS 下作为 Authorization 请求头发送；使用 HTTP 时，必须由你为该服务器明确允许明文令牌传输。Yomik 不会把令牌值写入日志。服务器由你或服务提供者运营，具有自己的隐私和保留规则，Yomik 不控制服务器端数据。远程阅读不是跨设备同步服务。\n\n6. 可选诊断信息\nYomik 没有遥测。只有你点击“关于 → 版本”时，本地调试信息才会复制到剪贴板，不会自动发送。Android 或设备厂商可能按操作系统自身的设置收集崩溃信息，这不属于 Yomik 控制的范围。\n\n7. 删除数据\n如需删除应用管理的数据，请打开 Android 设置 → 应用 → Yomik → 存储，清除应用存储空间，或卸载应用。这会删除本机数据库、设置、服务器配置、缓存和 Yomik 保存的阅读统计；不会删除你的原始书籍文件或备份文件，请在文件管理中自行删除。你可以随时在相应界面或文件位置删除备份、服务器配置和书库文件夹。\n\n8. 联系方式\n隐私问题或请求可提交至 https://github.com/MiXandr/Yomik/issues 。Yomik 是开源项目，代码仓库和问题跟踪器公开可访问。</string>
     <!-- P2-28: 许可证页空态 / 隐私政策未配置 -->
     <string name="about_licenses_unavailable">无法从当前版本读取许可证列表</string>
-    <string name="about_privacy_policy_pending">地址尚未配置</string>
     <!-- 关于 → 版本 → 更新页 -->
     <string name="about_version_screen_title">版本</string>
     <string name="about_current_version_title">当前已安装版本</string>
@@ -807,7 +812,7 @@
     <string name="action_move_to_top_all_for_series">将作品移到顶部</string>
     <string name="disabled_nav">关闭</string>
     <string name="error_saving_picture">保存图片出错</string>
-    <string name="empty_backup_error">书架没有可备份的作品</string>
+    <string name="empty_backup_error">所选项目中没有可备份的数据</string>
     <string name="update_check_open">打开 GitHub 页面</string>
             <string name="action_close">关闭</string>
     <string name="action_details">详情</string>
@@ -864,7 +869,7 @@
     <string name="pref_appearance_summary">主题 • 日期格式</string>
     <string name="pref_library_summary">分类 • 目录左右滑动</string>
         <string name="pref_advanced_summary">导出崩溃日志 • 电池优化</string>
-    <string name="pref_backup_summary">存储位置 • 缓存 • 导出</string>
+    <string name="pref_backup_summary">备份 • 存储 • 导出</string>
     <string name="pref_security_summary">应用锁 • 隐私界面</string>
         <string name="pref_reader_summary">阅读模式 • 显示 • 翻页</string>
     <string name="unknown_title">未知标题</string>
@@ -965,7 +970,7 @@
     <string name="no_location_set">未设置存储位置</string>
     <string name="invalid_backup_file_error">完整错误信息：</string>
     <string name="onboarding_permission_ignore_battery_opts">后台运行权限</string>
-        <string name="private_settings">包含敏感设置（例如进度记录平台的账号信息）</string>
+    <string name="private_settings">包含私密设置（例如服务器访问令牌）</string>
     <string name="pref_storage_location_info">用于下载内容与本地图源。</string>
     <string name="manga_interval_expected_update">预计 %1$s后更新，每 %2$s检查一次。</string>
     <string name="manga_interval_custom_amount">自定义更新频率：</string>
@@ -998,7 +1003,18 @@
     <string name="onboarding_storage_error_file_conflict">无法使用默认文件夹：%1$s 已被其他文件占用。请更换文件夹。</string>
     <string name="onboarding_storage_error_create_failed">创建默认文件夹失败，请重试或更换文件夹。</string>
     <string name="onboarding_storage_error_permission_denied">使用默认文件夹需要存储访问权限。请授权后重试，或更换文件夹。</string>
+    <string name="onboarding_storage_error_choose_folder">当前版本不包含所有文件访问权限，请通过文件夹选择器选择目录后继续。</string>
     <string name="onboarding_storage_error_missing">所选文件夹已不可用，请更换文件夹。</string>
+    <string name="novel_chapter_too_large">该章节过大，无法安全显示（%1$d MB，安全上限 %2$d MB）。没有截断原文。请将 TXT 拆分为更小的章节，或使用体积更小的版本。</string>
+    <string name="action_import">导入</string>
+    <string name="novel_import_action">导入 TXT / EPUB</string>
+    <string name="comic_import_action">导入漫画</string>
+    <string name="import_error_no_library">书库文件夹不可用，请先选择或恢复书库文件夹。</string>
+    <string name="import_result_summary">已导入：%1$d · 同名跳过：%2$d · 格式不支持：%3$d · 失败：%4$d</string>
+    <string name="import_comic_choose_title">导入漫画</string>
+    <string name="import_comic_choose_message">选择归档文件（ZIP/CBZ、RAR/CBR、7Z/CB7、TAR/CBT）或包含漫画/图片的文件夹。文件会复制到当前书库，原文件保持不变。</string>
+    <string name="import_choose_files">选择归档文件</string>
+    <string name="import_choose_folder">选择漫画文件夹</string>
     <string name="available_disk_space_info">%1$s / %2$s</string>
     <string name="theme_nord">Nord</string>
     <string name="manga_interval_expected_update_soon">即将更新</string>
@@ -1006,10 +1022,6 @@
     <string name="pref_webtoon_disable_zoom_out">禁用缩小</string>
     <string name="action_add_anyway">依然添加</string>
     <string name="pref_display_profile">自定义校色文件</string>
-        <string name="upcoming_guide">即将推出的指南</string>
-    <string name="label_upcoming">即将推出</string>
-    <string name="upcoming_calendar_next">下个月</string>
-    <string name="upcoming_calendar_prev">上个月</string>
     <string name="manga_interval_expected_update_null">此漫画或已完结，或无发行日期。</string>
     <string name="pref_flash_duration_summary">%1$s 毫秒</string>
     <string name="pref_flash_duration">闪烁时间</string>
@@ -1063,15 +1075,6 @@
     <string name="pref_disallow_non_ascii_filenames">禁用非ASCII文件名</string>
     <string name="pref_disallow_non_ascii_filenames_details">确保与某些不支持 Unicode 的存储介质相兼容。启用此功能后，你需要手动重命名图源和漫画文件夹，将非 ASCII 字符改为对应的 UTF-8 小写十六进制表示形式。章节文件无需重命名。</string>
         <string name="action_filter_excluded_scanlators">筛选排除翻译组</string>
-    <string name="label_support_us">支持我们</string>
-    <string name="supportUsScreen.perks">赞助者可访问专属频道，更多福利即将推出。</string>
-    <string name="supportUsScreen.donationPlatform.patreon">Patreon（首选）</string>
-    <string name="supportUsScreen.donationPlatform.opencollective">OpenCollective</string>
-    <string name="supportUsScreen.contactForDetailsMessage">如需替代方案或有任何相关问题，请加入我们的 Discord 服务器。</string>
-    <string name="supportUsScreen.contactPlatform">Discord</string>
-    <string name="donationCampaign.title">喜欢本应用吗？</string>
-    <string name="donationCampaign.contactPlatform">Discord</string>
-    <string name="donationCampaign.dismiss">放弃</string>
                                             <string name="pref_webtoon_vertical_navigator_on_left">将垂直导航栏放在左侧</string>
     <string name="pref_vertical_navigator">使用垂直章节导航</string>
     <string name="pref_vertical_navigator_height">垂直导航栏高度</string>
@@ -1079,7 +1082,6 @@
     <string name="theme_tokyonight">东京夜色</string>
     <string name="downloading_with_progress">正在下载… (%d%%)</string>
     <string name="pref_filter_update_categories_details">同时属于包含和排除分类的作品更新将不予显示。</string>
-    <string name="pref_filter_upcoming_categories_details">同时属于包含和排除分类的标题将不予显示。</string>
 
     <!-- 仪表盘 / 阅读中心 -->
     <string name="label_dashboard">仪表盘</string>
@@ -1131,9 +1133,10 @@
     <string name="dashboard_entries_count">%1$d 项</string>
     <string name="dashboard_chapters_count">%1$d 章</string>
     <string name="dashboard_chapter_number">第 %1$s 章</string>
-    <string name="hidden_space">隐藏空间</string>
-    <string name="hidden_space_comic">隐藏空间</string>
-    <string name="hidden_space_novel">隐藏空间</string>
+    <string name="hidden_space">隐藏书架</string>
+    <string name="hidden_space_comic">隐藏书架</string>
+    <string name="hidden_space_novel">隐藏书架</string>
+    <string name="hidden_space_notice">仅从普通书架隐藏内容。文件不会被加密或移动，也没有密码保护。备份仍可能包含隐藏内容。</string>
     <string name="remove_from_shelf">仅移出书架</string>
     <string name="remove_from_shelf_message">只从当前书架移除这本书。本地文件、阅读进度和书籍信息全部保留，下次刷新书库时若文件仍在，会自动重新识别并恢复到书架。</string>
     <string name="delete_files">删除本地文件</string>
@@ -1147,8 +1150,8 @@
     <string name="note_remove_not_permanent">提示：移出书架不会删除任何文件。</string>
     <string name="library_kind_novel">小说</string>
     <string name="library_kind_comic">漫画</string>
-    <string name="move_to_hidden_space">移入隐藏空间</string>
-    <string name="remove_from_hidden_space">移出隐藏空间</string>
+    <string name="move_to_hidden_space">移入隐藏书架</string>
+    <string name="remove_from_hidden_space">移出隐藏书架</string>
     <string name="hidden_space_badge">已隐藏</string>
 
     <!--P1-8: 书库/统计加载失败（绝不显示成"空数据"）-->
@@ -1163,6 +1166,10 @@
     <string name="remote_https_summary">需要服务器通过 TLS 提供 YACReader 接口（例如经反向代理）。纯 HTTP 服务器请保持关闭。</string>
     <string name="remote_allow_plaintext_delete_label">允许在未加密的 HTTP 连接上删除</string>
     <string name="remote_allow_plaintext_delete_summary">访问令牌会以明文传输，可能被同一网络上的其他人截获。仅在你信任的网络上开启。</string>
+    <string name="remote_allow_plaintext_token_label">允许访问令牌通过未加密的 HTTP 传输</string>
+    <string name="remote_allow_plaintext_token_summary">同一网络上的任何人都可能截获该令牌，并用于阅读、上传进度以及删除（如已开启）。请优先使用 HTTPS。</string>
+    <string name="remote_access_token_requires_https">该服务器使用 HTTP。请启用 HTTPS，或在保存/测试前明确允许访问令牌通过未加密的 HTTP 传输。</string>
+    <string name="remote_token_http_blocked">访问令牌未通过 HTTP 发送。请编辑该服务器，启用 HTTPS，或明确允许通过 HTTP 发送令牌。</string>
     <string name="remote_plaintext_warning">该服务器使用未加密的 HTTP 连接。访问令牌以及你浏览的内容都可能被同一网络上的其他人读取。</string>
     <string name="remote_access_token_label">访问令牌</string>
     <string name="remote_access_token_hint">你在服务器端 YACReader Library 中设置的令牌</string>

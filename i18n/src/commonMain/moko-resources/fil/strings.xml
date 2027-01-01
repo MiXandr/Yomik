@@ -664,10 +664,6 @@
     <string name="pref_webtoon_disable_zoom_out">Patayin ang pag-zoom out</string>
     <string name="action_add_anyway">Idagdag pa rin</string>
     <string name="pref_display_profile">Custom na profile sa display</string>
-    <string name="label_upcoming">Paparating</string>
-    <string name="upcoming_guide">Gabay sa Paparating</string>
-    <string name="upcoming_calendar_next">Susunod na Buwan</string>
-    <string name="upcoming_calendar_prev">Nakaraang Buwan</string>
         <string name="file_picker_uri_permission_unsupported">Nabigong makakuha ng patuloy na pag-access ng folder. Ang app ay magkaroon ng di-inaasahang pagkilos.</string>
     <string name="pref_flash_page_interval">Mag-flash kada</string>
     <string name="pref_flash_style_white_black">Puti at Itim</string>
@@ -721,15 +717,6 @@
     <string name="pref_disallow_non_ascii_filenames_details">Tinitiyak ang pagiging tugma sa ilang partikular na storage media na hindi sumusuporta sa Unicode. Kapag napagana ito, kakailanganin mong manu-manong palitan ang pangalan ng source at manga folder sa pamamagitan ng pagpapalit ng mga hindi ASCII na character ng kanilang lowercase na UTF-8 hexadecimal na representasyon. Hindi kailangang palitan ng pangalan ang mga file ng kabanata.</string>
         <string name="theme_catppuccin">Catppuccin</string>
         <string name="action_filter_excluded_scanlators">Isala ang na-ibukod na mga scanlator</string>
-    <string name="label_support_us">Suportahan Kami</string>
-    <string name="supportUsScreen.perks">Ang mga patron ay may access sa exclusive channels, at marami pang perks ang darating.</string>
-    <string name="supportUsScreen.donationPlatform.patreon">Patreon (mas mainam)</string>
-    <string name="supportUsScreen.donationPlatform.opencollective">OpenCollective</string>
-    <string name="supportUsScreen.contactForDetailsMessage">Para sa iba pang alternatibong opsyon o anumang mga katanungan, sumali sa aming Discord server.</string>
-    <string name="supportUsScreen.contactPlatform">Discord</string>
-    <string name="donationCampaign.title">Nasisiyahan ka ba sa paggamit ng app?</string>
-    <string name="donationCampaign.contactPlatform">Discord</string>
-    <string name="donationCampaign.dismiss">Alisin</string>
                                             <string name="pref_webtoon_vertical_navigator_on_left">Ilagay ang vertical na navigator sa kaliwa</string>
     <string name="pref_vertical_navigator">Gamitin ang vertical na navigator sa</string>
     <string name="pref_vertical_navigator_height">Taas ng vertical na navigator</string>

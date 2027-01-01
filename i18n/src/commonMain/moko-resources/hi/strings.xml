@@ -575,7 +575,6 @@
     <string name="action_move_to_bottom_all_for_series">सीरीज को नीचे ले जाएं</string>
     <string name="pref_onboarding_guide">ऑनबोर्डिंग मार्गदर्शक</string>
     <string name="onboarding_heading">नमस्ते!आपका स्वागत है!</string>
-    <string name="label_upcoming">आगामी</string>
     <string name="action_revert_to_default">डिफ़ॉल्ट पर वापस लौटें</string>
     <string name="onboarding_description">पहले कुछ चीजें सेट करते हैं। आप इन्हें बाद में सेटिंग्स में बदल भी सकते हैं।</string>
     <string name="onboarding_storage_selection_required">एक फ़ोल्डर चुनना अनिवार्य है</string>
@@ -680,9 +679,6 @@
     <string name="action_toggle_private_off">सार्वजनिक रूप से ट्रैक करें</string>
                             <string name="updates_last_update_info_just_now">अभी अभी</string>
     <string name="relative_time_span_never">कभी नहीं</string>
-        <string name="upcoming_guide">आगामी मार्गदर्शिका</string>
-    <string name="upcoming_calendar_next">अगला महीना</string>
-    <string name="upcoming_calendar_prev">पिछला महीना</string>
     <string name="crash_screen_title">अरे!</string>
     <string name="crash_screen_description">%s को एक अप्रत्याशित त्रुटि का सामना करना पड़ा। हम सुझाव देते हैं कि आप क्रैश लॉग्स हमारे Discord सपोर्ट चैनल में साझा करें।</string>
     <string name="crash_screen_restart_application">एप्लिकेशन पुनः प्रारंभ करें</string>

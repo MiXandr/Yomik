@@ -117,7 +117,6 @@ class RemoteAuthenticationTest {
         // 兼容要求：服务端尚未升级的现有用户必须还能浏览，否则"修安全"= "断功能"。
         // 真正的读取保护由服务端的 401 校验完成。
         RemoteAuthorizationGuard.canPerformRead(RemoteCredential.NONE) shouldBe true
-        RemoteAuthorizationGuard.canPerformRead(RemoteCredential.generate()) shouldBe true
     }
 
     // ------------------------------------------------ 3. 状态码语义

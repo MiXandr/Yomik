@@ -657,11 +657,7 @@
     <string name="pref_flash_page_summ">Mengurangkan kesan \'ghosting\' pada skrin e-ink</string>
     <string name="last_auto_backup_info">Sandaran automatik terakhir:%s</string>
     <string name="notification_updating_progress">Mengemaskini pustaka… (%s)</string>
-    <string name="label_upcoming">Akan datang</string>
     <string name="pref_webtoon_disable_zoom_out">Lumpuhkan zum keluar</string>
-        <string name="upcoming_guide">Panduan yang akan datang</string>
-    <string name="upcoming_calendar_next">Bulan seterusnya</string>
-    <string name="upcoming_calendar_prev">Bulan sebelumnya</string>
     <string name="label_auto">Otomatis</string>
     <string name="action_sort_random">Rawak</string>
     <string name="action_copy_link">Pautan salin</string>
@@ -716,7 +712,6 @@
     <string name="notes_placeholder">Menikmati bahagian di mana…</string>
                                                                                                                                                         <string name="pref_disallow_non_ascii_filenames">Tidak benarkan nama fail bukan ASCII</string>
     <string name="pref_disallow_non_ascii_filenames_details">Memastikan keserasian dengan media penyimpanan tertentu yang tidak menyokong Unicode. Apabila ini diaktifkan, anda perlu menamakan semula folder sumber dan manga secara manual dengan menggantikan aksara bukan-ASCII dengan representasi heksadesimal UTF-8 huruf kecil mereka. Fail bab tidak perlu dinamakan semula.</string>
-        <string name="label_support_us">Bantu Kami</string>
     <string name="downloading_with_progress">Memuat turun... (%d%%)</string>
                                             <string name="pref_vertical_navigator">Guna pengemudi bab menegak dalam</string>
     <string name="pref_vertical_navigator_height">Tinggi pengemudi menegak</string>
@@ -725,13 +720,4 @@
     <string name="considering">Dalam fikiran</string>
     <string name="action_filter_excluded_scanlators">Tapis scanlator dikecualikan</string>
     <string name="pref_filter_update_categories_details">Kemas kini dalam kategori yang dikecualikan tidak akan ditunjuk walaupun ia ada dalam kategori yang disertakan.</string>
-    <string name="pref_filter_upcoming_categories_details">Tajuk dalam kategori yang dikecualikan tidak akan ditunjuk, walaupun ia juga terdapat dalam kategori yang disertakan.</string>
-    <string name="supportUsScreen.perks">Patron mendapat akses ke saluran eksklusif, dengan lebih faedah akan datang.</string>
-    <string name="supportUsScreen.donationPlatform.patreon">Patreon (diutamakan)</string>
-    <string name="supportUsScreen.donationPlatform.opencollective">OpenCollective</string>
-    <string name="supportUsScreen.contactForDetailsMessage">Untuk pilihan alternatif ataupun soalan berkaitan, sertai pelayan Discord kami.</string>
-    <string name="donationCampaign.title">Suka apl ini?</string>
-    <string name="donationCampaign.dismiss">Tutup</string>
-    <string name="donationCampaign.contactPlatform">Discord</string>
-    <string name="supportUsScreen.contactPlatform">Discord</string>
 </resources>

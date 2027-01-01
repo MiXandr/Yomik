@@ -562,7 +562,6 @@
     <string name="action_set_interval">Nastaviť interval</string>
     <string name="action_sort_next_updated">Ďalšia očakávaná aktualizácia</string>
     <string name="onboarding_heading">Vitajte!</string>
-    <string name="label_upcoming">Nadchádzajúce</string>
     <string name="action_bar_up_description">Navigovať hore</string>
     <string name="label_auto">Auto</string>
     <string name="action_filter_interval_custom">Vlastná frekvencia aktualizácie</string>
@@ -587,7 +586,6 @@
     <string name="onboarding_guides_new_user">Prvý krát používate %s? Odporúčame prečítať si príručku pre začiatočníkov.</string>
     <string name="onboarding_guides_returning_user">Inštalujete %s znovu?</string>
     <string name="pref_appearance_summary">Téma, dátum a formát času</string>
-    <string name="upcoming_guide">Príručka pre nadchádzajúce</string>
         <string name="private_settings">Zahrnúť citlivé nastavenia (napr. prihlasovacie údaje do sledovačov)</string>
                 <string name="pref_library_summary">Kategórie, globálna aktualizácia, prechádzanie kapitolami</string>
     <string name="pref_reader_summary">Režim čítania, displej, navigácia</string>

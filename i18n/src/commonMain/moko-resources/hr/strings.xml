@@ -663,11 +663,7 @@
     <string name="available_disk_space_info">Dostupno: %1$s / Ukupno: %2$s</string>
     <string name="pref_webtoon_disable_zoom_out">Deaktiviraj smanjivanje zumiranja</string>
     <string name="pref_display_profile">Prilagođeni profil prikaza</string>
-    <string name="label_upcoming">Predstojeći</string>
     <string name="action_add_anyway">Svejedno dodaj</string>
-    <string name="upcoming_calendar_prev">Prethodni mjesec</string>
-    <string name="upcoming_calendar_next">Sljedeći mjesec</string>
-        <string name="upcoming_guide">Vodič za nadolazeće verzije</string>
     <string name="file_picker_uri_permission_unsupported">Neuspjelo dobivanje trajnog pristupa mapi. Aplikacija se može ponašati neočekivano.</string>
     <string name="action_copy_link">Kopiraj poveznicu</string>
     <string name="pref_flash_duration">Trajanje bljeskalice</string>
@@ -721,13 +717,4 @@
     <string name="pref_disallow_non_ascii_filenames">Zabrani imena datoteka koji nisu u ASCII formatu</string>
     <string name="pref_disallow_non_ascii_filenames_details">Osigurava kompatibilnost s određenim medijima za spremanje podataka koji ne podržavaju Unicode. Kada je ova opcija aktivirana, morat ćeš ručno preimenovati izvor i mape s mangama zamjenjivanjem znakova koji nisu ASCII s njihovim UTF-8 heksadecimalnim vrijednostima (u malim slovima). Datoteke poglavlja se ne moraju preimenovati.</string>
         <string name="action_filter_excluded_scanlators">Filtriraj isključene amaterske prevoditelje</string>
-    <string name="label_support_us">Podrži nas</string>
-    <string name="supportUsScreen.perks">Pokrovitelji dobivaju pristup ekskluzivnim kanalima, a uskoro slijede i dodatne pogodnosti.</string>
-    <string name="supportUsScreen.donationPlatform.patreon">Patreona (preferiran način)</string>
-    <string name="supportUsScreen.donationPlatform.opencollective">OpenCollective</string>
-    <string name="supportUsScreen.contactForDetailsMessage">Za alternativne opcije ili bilo koja srodna pitanja, pridruži se našem Discord serveru.</string>
-    <string name="supportUsScreen.contactPlatform">Discord</string>
-    <string name="donationCampaign.title">Sviđa ti se aplikacija?</string>
-    <string name="donationCampaign.contactPlatform">Discord</string>
-    <string name="donationCampaign.dismiss">Odbaci</string>
 </resources>

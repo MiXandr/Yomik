@@ -26,7 +26,7 @@ class SetupBackupCreateMigration : Migration {
     override val version: Float = Migration.ALWAYS
 
     override suspend fun invoke(migrationContext: MigrationContext): Boolean {
-        // 自动备份已随「数据与储存」入口一并下线：此处刻意不再注册周期任务。
+        // 自动备份保持下线：手工备份入口已恢复，但此处刻意不再注册周期任务。
         // 已有的周期任务由 `App` 启动时按当前策略取消（见 `BackupCreateJob.cancelAutoBackup`）。
         return true
     }

@@ -468,14 +468,12 @@ class ReaderActivity : BaseActivity() {
             return
         }
 
-        lifecycleScope.launch {
-            // 立刻收起菜单/对话框：新书不该继承旧书的 UI 状态。
-            setMenuVisibility(false)
-            viewModel.closeDialog()
-            val accepted = viewModel.loadNewIntent(newMangaId, newChapterId)
-            if (!accepted) {
-                logcat(LogPriority.WARN) { "ReaderActivity: failed to switch to new reader request" }
-            }
+        // 立刻收起菜单/对话框：新书不该继承旧书的 UI 状态。
+        setMenuVisibility(false)
+        viewModel.closeDialog()
+        val accepted = viewModel.loadNewIntent(newMangaId, newChapterId)
+        if (!accepted) {
+            logcat(LogPriority.WARN) { "ReaderActivity: failed to switch to new reader request" }
         }
     }
 

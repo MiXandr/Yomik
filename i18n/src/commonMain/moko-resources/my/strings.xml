@@ -25,7 +25,6 @@
     <string name="label_local">Local</string>
     <string name="history">မှတ်တမ်း</string>
     <string name="label_settings">ဆက်တင်များ</string>
-    <string name="label_upcoming">နောက်ဆက်တွဲ</string>
         <string name="label_backup">အရံသိမ်းဆည်းခြင်းနှင့် ပြန်လည်ရယူခြင်း</string>
     <string name="unlock_app_title">%s ကို လော့ခ်ဖွင့်ပါ။</string>
     <string name="confirm_lock_change">ဖြည့်ထားသည်ကို အတည်ပြုပါ။</string>

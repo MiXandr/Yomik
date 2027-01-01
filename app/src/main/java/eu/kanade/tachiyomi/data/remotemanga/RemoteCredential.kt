@@ -56,7 +56,7 @@ data class RemoteCredential(
         if (!isConfigured) {
             "RemoteCredential(not configured)"
         } else {
-            "RemoteCredential(version=$version, token=${token.take(2)}***)"
+            "RemoteCredential(version=$version, token=***)"
         }
 
     companion object {
@@ -211,6 +211,30 @@ object RemoteAuthorizationGuard {
     ): Boolean = !credential.isConfigured || secureTransport || allowInsecureTransport
 
     /**
+     * F05: a bearer token is attached to a request only over TLS or after the user explicitly
+     * acknowledged that this server's token may travel in cleartext. Anonymous requests are not
+     * affected: without a configured token there is no credential to leak.
+     */
+    fun canSendCredential(
+        credential: RemoteCredential,
+        secureTransport: Boolean,
+        allowInsecureTransport: Boolean,
+    ): Boolean = !credential.isConfigured || secureTransport || allowInsecureTransport
+
+    /** The only place that constructs a credential header; returns null when transport forbids it. */
+    fun authorizationHeader(
+        credential: RemoteCredential,
+        baseUrl: String,
+        allowInsecureTransport: Boolean,
+    ): String? {
+        if (!credential.isConfigured) return null
+        if (!canSendCredential(credential, isSecureTransport(baseUrl), allowInsecureTransport)) {
+            return null
+        }
+        return "${RemoteCredential.BEARER_PREFIX}${credential.token}"
+    }
+
+    /**
      * True when [baseUrl] uses an encrypted transport.
      *
      * Lives here rather than on the connection manager because it feeds the authorization decision,
@@ -219,5 +243,9 @@ object RemoteAuthorizationGuard {
     fun isSecureTransport(baseUrl: String): Boolean =
         baseUrl.startsWith("https://", ignoreCase = true)
 
-    fun canPerformRead(@Suppress("UNUSED_PARAMETER") credential: RemoteCredential): Boolean = true
+    fun canPerformRead(
+        credential: RemoteCredential,
+        secureTransport: Boolean = false,
+        allowInsecureTransport: Boolean = false,
+    ): Boolean = canSendCredential(credential, secureTransport, allowInsecureTransport)
 }

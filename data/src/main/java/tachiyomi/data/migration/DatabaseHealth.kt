@@ -145,3 +145,13 @@ object DatabaseHealth {
         return moved
     }
 }
+
+/**
+ * F04: explicit, non-destructive failure for a database that cannot be upgraded automatically.
+ * Never triggers deletion/re-initialization; the original database and any pre-migration `.bak`
+ * snapshot remain intact and their locations are stated in the message for recovery.
+ */
+class DatabaseMigrationFailureException(
+    message: String,
+    cause: Throwable,
+) : RuntimeException(message, cause)

@@ -75,12 +75,18 @@ class ServerConfigScreen(private val serverId: String?) : Screen() {
         // P0-3：传输层。默认沿用已保存值；新服务器默认明文（YACReader 接口默认就是 HTTP）。
         var useHttps by remember { mutableStateOf(existing?.https == true) }
         var allowPlaintextDeletion by remember { mutableStateOf(existing?.allowPlaintextDeletion == true) }
+        var allowPlaintextToken by remember { mutableStateOf(existing?.allowPlaintextToken == true) }
+        val plaintextTokenAllowed = allowPlaintextToken || allowPlaintextDeletion
         var testing by remember { mutableStateOf(false) }
         var lanOk by remember { mutableStateOf<Boolean?>(null) }
         var tsOk by remember { mutableStateOf<Boolean?>(null) }
 
         fun runTest() {
             if (testing) return
+            if (accessToken.isNotBlank() && !useHttps && !plaintextTokenAllowed) {
+                context.toast(MR.strings.remote_access_token_requires_https)
+                return
+            }
             testing = true
             lanOk = null
             tsOk = null
@@ -96,6 +102,7 @@ class ServerConfigScreen(private val serverId: String?) : Screen() {
                     credential = RemoteCredential(token = accessToken.trim()),
                     https = useHttps,
                     allowPlaintextDeletion = allowPlaintextDeletion,
+                    allowPlaintextToken = plaintextTokenAllowed,
                 )
                 lanOk = if (lan.isBlank()) null else conn.testEndpoint(lan.trim(), candidate)
                 tsOk = if (tailscale.isBlank()) null else conn.testEndpoint(tailscale.trim(), candidate)
@@ -224,6 +231,32 @@ class ServerConfigScreen(private val serverId: String?) : Screen() {
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
+                                text = stringRes(MR.strings.remote_allow_plaintext_token_label),
+                                style = MaterialTheme.typography.titleSmall,
+                            )
+                            Text(
+                                text = stringRes(MR.strings.remote_allow_plaintext_token_summary),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(
+                            checked = plaintextTokenAllowed,
+                            onCheckedChange = {
+                                allowPlaintextToken = it
+                                if (!it) allowPlaintextDeletion = false
+                            },
+                            colors = AppControlDefaults.switchColors(),
+                        )
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = MaterialTheme.padding.small),
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
                                 text = stringRes(MR.strings.remote_allow_plaintext_delete_label),
                                 style = MaterialTheme.typography.titleSmall,
                             )
@@ -340,6 +373,10 @@ class ServerConfigScreen(private val serverId: String?) : Screen() {
                             )
                             return@Button
                         }
+                        if (accessToken.isNotBlank() && !useHttps && !plaintextTokenAllowed) {
+                            context.toast(MR.strings.remote_access_token_requires_https)
+                            return@Button
+                        }
                         store.save(
                             RemoteServerConfig(
                                 id = existing?.id ?: java.util.UUID.randomUUID().toString(),
@@ -355,6 +392,7 @@ class ServerConfigScreen(private val serverId: String?) : Screen() {
                                 // P0-3：传输层设置随配置持久化。
                                 https = useHttps,
                                 allowPlaintextDeletion = allowPlaintextDeletion,
+                                allowPlaintextToken = plaintextTokenAllowed,
                             ),
                         )
                         // 配置已变更：立即失效当前活跃端点，确保下一次浏览按新配置重新探测，
@@ -389,6 +427,7 @@ class ServerConfigScreen(private val serverId: String?) : Screen() {
                     failureReason == "dns" -> MR.strings.remote_probe_dns
                     failureReason == "unreachable" -> MR.strings.remote_probe_unreachable
                     failureReason == "invalid" -> MR.strings.remote_probe_invalid
+                    failureReason == "insecure-token" -> MR.strings.remote_probe_insecure_token
                     else -> MR.strings.remote_probe_io
                 },
             )}"

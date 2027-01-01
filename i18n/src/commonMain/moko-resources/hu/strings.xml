@@ -664,10 +664,6 @@
     <string name="manga_interval_custom_amount">Egyedi frissítési időköz:</string>
     <string name="action_add_anyway">Hozzáadás mindenképp</string>
     <string name="pref_display_profile">Egyedi megjelenítési profil</string>
-    <string name="label_upcoming">Közelgő</string>
-    <string name="upcoming_calendar_next">Következő hónap</string>
-        <string name="upcoming_guide">Közelgő útmutató</string>
-    <string name="upcoming_calendar_prev">Előző hónap</string>
     <string name="action_copy_link">Hivatkozás másolása</string>
                 <string name="action_sort_random">Véletlenszerű</string>
     <string name="pref_security">Biztonság</string>

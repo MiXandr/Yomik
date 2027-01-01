@@ -64,13 +64,20 @@ class YacReaderApi(
      *
      * 只此一处构造认证头，避免某个新端点漏掉认证。
      */
-    private fun Request.Builder.authorized(credential: RemoteCredential, sessionToken: String?): Request.Builder {
+    private fun Request.Builder.authorized(
+        baseUrl: String,
+        credential: RemoteCredential,
+        sessionToken: String?,
+        allowInsecureCredential: Boolean,
+    ): Request.Builder {
         if (sessionToken != null) {
             header(YacReaderApiSession.HEADER_REQUEST_ID, sessionToken)
         }
-        if (credential.isConfigured) {
-            header(RemoteCredential.HEADER_AUTHORIZATION, "${RemoteCredential.BEARER_PREFIX}${credential.token}")
-        }
+        RemoteAuthorizationGuard.authorizationHeader(
+            credential = credential,
+            baseUrl = baseUrl,
+            allowInsecureTransport = allowInsecureCredential,
+        )?.let { header(RemoteCredential.HEADER_AUTHORIZATION, it) }
         return this
     }
 
@@ -81,10 +88,11 @@ class YacReaderApi(
     suspend fun getLibraries(
         baseUrl: String,
         credential: RemoteCredential = RemoteCredential.NONE,
+        allowInsecureCredential: Boolean = false,
     ): List<RemoteLibrary>? {
         val request = Request.Builder()
             .url("$baseUrl/v2/libraries")
-            .authorized(credential, null)
+            .authorized(baseUrl, credential, null, allowInsecureCredential)
             .get()
             .build()
         // 网络 I/O 必须在 IO 调度器执行：本方法可能被 Compose LaunchedEffect（主线程）直接调用，
@@ -133,10 +141,11 @@ class YacReaderApi(
     suspend fun isLibraryUpdating(
         baseUrl: String,
         credential: RemoteCredential = RemoteCredential.NONE,
+        allowInsecureCredential: Boolean = false,
     ): Boolean {
         val request = Request.Builder()
             .url("$baseUrl/v2/libraries/update/status")
-            .authorized(credential, null)
+            .authorized(baseUrl, credential, null, allowInsecureCredential)
             .get()
             .build()
         return withContext(Dispatchers.IO) {
@@ -172,10 +181,11 @@ class YacReaderApi(
         libraryId: Int,
         folderId: Int,
         credential: RemoteCredential = RemoteCredential.NONE,
+        allowInsecureCredential: Boolean = false,
     ): List<RemoteItem>? {
         val request = Request.Builder()
             .url("$baseUrl/v2/library/$libraryId/folder/$folderId/content")
-            .authorized(credential, null)
+            .authorized(baseUrl, credential, null, allowInsecureCredential)
             .get()
             .build()
         return withContext(Dispatchers.IO) {
@@ -221,10 +231,11 @@ class YacReaderApi(
         comicId: Int,
         token: String = YacReaderApiSession.requestId,
         credential: RemoteCredential = RemoteCredential.NONE,
+        allowInsecureCredential: Boolean = false,
     ): OpenComicResult {
         val request = Request.Builder()
             .url("$baseUrl/v2/library/$libraryId/comic/$comicId/remote")
-            .authorized(credential, token)
+            .authorized(baseUrl, credential, token, allowInsecureCredential)
             .get()
             .build()
         return withContext(Dispatchers.IO) {
@@ -298,10 +309,11 @@ class YacReaderApi(
         token: String = YacReaderApiSession.requestId,
         priority: RemotePageRequestGate.Priority = RemotePageRequestGate.Priority.VISIBLE,
         credential: RemoteCredential = RemoteCredential.NONE,
+        allowInsecureCredential: Boolean = false,
     ): RemotePageResult {
         val request = Request.Builder()
             .url("$baseUrl/v2/library/$libraryId/comic/$comicId/page/$page/remote")
-            .authorized(credential, token)
+            .authorized(baseUrl, credential, token, allowInsecureCredential)
             .get()
             .build()
         // 去重键必须包含服务端会话身份：同一 comicId 在不同库/不同会话下是不同资源。
@@ -421,7 +433,7 @@ class YacReaderApi(
         }
         val request = Request.Builder()
             .url("$baseUrl/v2/library/$libraryId/comic/$comicId")
-            .authorized(credential, YacReaderApiSession.requestId)
+            .authorized(baseUrl, credential, YacReaderApiSession.requestId, allowInsecureTransport)
             .delete()
             .build()
         return executeDelete(request)
@@ -451,7 +463,7 @@ class YacReaderApi(
         }
         val request = Request.Builder()
             .url("$baseUrl/v2/library/$libraryId/folder/$folderId")
-            .authorized(credential, YacReaderApiSession.requestId)
+            .authorized(baseUrl, credential, YacReaderApiSession.requestId, allowInsecureTransport)
             .delete()
             .build()
         return executeDelete(request)
@@ -477,11 +489,16 @@ class YacReaderApi(
         }
     }
 
-    /** Reports reading progress to the server (Android sync line format). */
+    /**
+     * Writes this device's reading progress to the server (Android sync line format).
+     *
+     * The protocol name is `sync`, but this call does not read or return server progress.
+     */
     suspend fun postSync(
         baseUrl: String,
         lines: List<String>,
         credential: RemoteCredential = RemoteCredential.NONE,
+        allowInsecureCredential: Boolean = false,
     ) {
         if (lines.isEmpty()) return
         // 匿名服务器（服务器端未配置令牌）允许同步进度；配置了令牌的服务器由它自己
@@ -489,7 +506,7 @@ class YacReaderApi(
         val body = lines.joinToString("\n").toRequestBody("text/plain; charset=utf-8".toMediaType())
         val request = Request.Builder()
             .url("$baseUrl/v2/sync")
-            .authorized(credential, YacReaderApiSession.requestId)
+            .authorized(baseUrl, credential, YacReaderApiSession.requestId, allowInsecureCredential)
             .post(body)
             .build()
         withContext(Dispatchers.IO) {

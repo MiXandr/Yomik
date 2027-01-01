@@ -69,11 +69,17 @@ class DatabaseMigrationsTest {
         val allSql = DatabaseMigrations.schema18RepairSteps().flatMap { it.statements }
         // Only *statement-leading* verbs matter. `ON DELETE CASCADE` inside a foreign key clause is
         // a referential action, not a deletion, and must not be flagged.
-        val destructivePrefixes = listOf("DROP ", "DELETE ", "TRUNCATE", "UPDATE ", "INSERT ")
+        val destructivePrefixes = listOf("DROP ", "DELETE ", "TRUNCATE ", "UPDATE ")
         allSql.forEach { sql ->
             val head = sql.trimStart().uppercase()
             destructivePrefixes.forEach { token ->
                 head.startsWith(token) shouldBe false
+            }
+            if (head.startsWith("INSERT ")) {
+                // Only the two fixed system-category seeds from 18.sqm are allowed; never arbitrary
+                // rows or user data.
+                head.startsWith("INSERT OR IGNORE INTO CATEGORIES(_ID, NAME, SORT, FLAGS, KIND)")
+                    .shouldBe(true)
             }
         }
     }
@@ -84,7 +90,9 @@ class DatabaseMigrationsTest {
             step.statements.forEach { sql ->
                 val isAddColumn = addColumn.find(sql)
                 val isIfNotExists = sql.contains("IF NOT EXISTS", ignoreCase = true)
-                (isAddColumn || isIfNotExists) shouldBe true
+                val head = sql.trimStart().uppercase()
+                val isIdempotentWrite = head.startsWith("INSERT OR IGNORE") || head.startsWith("UPDATE ")
+                (isAddColumn || isIfNotExists || isIdempotentWrite) shouldBe true
             }
         }
     }
@@ -95,6 +103,8 @@ class DatabaseMigrationsTest {
         names.distinct().size shouldBe names.size
         names.shouldContainExactly(
             "ensure categories.kind",
+            "ensure hidden system categories",
+            "ensure system category rename trigger",
             "ensure novels.on_shelf",
             "ensure novels_categories table",
         )

@@ -461,4 +461,72 @@ class NovelRepositoryImpl(
         )
         return true
     }
+
+    override suspend fun restoreNovelWithChapterStates(
+        novel: Novel,
+        chapters: List<NovelChapter>,
+    ): Long {
+        return database.transactionWithResult {
+            val novelId = database.novelsQueries
+                .getNovelByRelativePath(novel.relativePath, NovelMapper::mapNovel)
+                .awaitAsOneOrNull()
+                ?.id
+                ?.also { existingId ->
+                    database.novelsQueries.updateFromScan(
+                        title = novel.title,
+                        type = novel.type.name,
+                        format = novel.format.name,
+                        relativePath = novel.relativePath,
+                        coverPath = novel.coverPath,
+                        fileSize = novel.fileSize,
+                        chapterCount = novel.chapterCount,
+                        dateModified = novel.dateModified,
+                        novelId = existingId,
+                    )
+                }
+                ?: database.novelsQueries.insertReturningId(
+                    title = novel.title,
+                    type = novel.type.name,
+                    format = novel.format.name,
+                    relativePath = novel.relativePath,
+                    coverPath = novel.coverPath,
+                    fileSize = novel.fileSize,
+                    chapterCount = novel.chapterCount,
+                    dateAdded = novel.dateAdded,
+                    dateModified = novel.dateModified,
+                ).awaitAsOne()
+
+            if (chapters.isEmpty()) return@transactionWithResult novelId
+
+            val existing = database.novel_chaptersQueries
+                .getChaptersByNovelId(novelId, NovelMapper::mapChapter)
+                .awaitAsList()
+            val resolution = ChapterIdentityResolver.match(existing, chapters, byContent = false)
+
+            chapters.forEachIndexed { index, backupChapter ->
+                val matchedId = resolution.existingIdByIncomingIndex[index]
+                if (matchedId != null) {
+                    database.novel_chaptersQueries.updateReadState(
+                        read = backupChapter.read,
+                        position = backupChapter.position.coerceIn(0.0, 1.0),
+                        chapterId = matchedId,
+                    )
+                } else {
+                    database.novel_chaptersQueries.insert(
+                        novelId = novelId,
+                        title = backupChapter.title,
+                        volume = backupChapter.volume,
+                        volumeIndex = backupChapter.volumeIndex,
+                        relativePath = backupChapter.relativePath,
+                        sortIndex = backupChapter.sortIndex,
+                        sizeBytes = backupChapter.sizeBytes,
+                        lastModified = backupChapter.lastModified,
+                        read = backupChapter.read,
+                        position = backupChapter.position.coerceIn(0.0, 1.0),
+                    )
+                }
+            }
+            novelId
+        }
+    }
 }

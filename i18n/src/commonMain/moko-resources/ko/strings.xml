@@ -661,7 +661,6 @@
     <string name="relative_time_span_never">없음</string>
     <string name="available_disk_space_info">사용가능: %1$s / 전체: %2$s</string>
     <string name="theme_nord">Nord</string>
-    <string name="label_upcoming">곧 공개</string>
     <string name="label_auto">자동</string>
     <string name="action_sort_random">무작위</string>
     <string name="action_copy_link">링크 복사</string>
@@ -707,9 +706,6 @@
     <string name="possible_duplicates_title">중복 가능</string>
     <string name="possible_duplicates_summary">라이브러리에 유사한 이름의 항목이 있습니다.\n\n이동하거나 추가할 항목을 선택하십시오.</string>
     <string name="manga_interval_expected_update_null">이 만화는 완결되었거나 예상 출시일이 없습니다.</string>
-                <string name="upcoming_guide">예정일 안내</string>
-    <string name="upcoming_calendar_next">다음 달</string>
-    <string name="upcoming_calendar_prev">이전 달</string>
     <string name="file_picker_uri_permission_unsupported">지속적인 폴더 액세스에 실패했습니다. 앱이 예상치 못하게 동작할 수 있습니다.</string>
     <string name="pref_flash_with">플래시 대상</string>
     <string name="pref_flash_style_black">흑색</string>
@@ -721,15 +717,6 @@
     <string name="pref_disallow_non_ascii_filenames_details">유니코드를 지원하지 않는 특정 저장 매체와의 호환성을 보장합니다. 이 기능을 활성화하면 원본 폴더와 만화 폴더의 이름을 수동으로 변경해야 합니다. ASCII가 아닌 문자를 해당하는 소문자 UTF-8 16진수 표현으로 대체하여 이름을 변경하십시오. 챕터 파일은 이름을 변경할 필요가 없습니다.</string>
         <string name="notes_placeholder">인상 깊었던 부분은…</string>
                                                                                                                                             <string name="action_filter_excluded_scanlators">스캔레이터를 제외한 필터</string>
-    <string name="label_support_us">저희를 지원해 주세요</string>
-    <string name="supportUsScreen.perks">후원해 주시는 분들은 더 많은 혜택이 적용될 예정인 독점 채널에 접속할 수 있습니다.</string>
-    <string name="supportUsScreen.donationPlatform.patreon">Patreon (선호됨)</string>
-    <string name="supportUsScreen.donationPlatform.opencollective">OpenCollective</string>
-    <string name="supportUsScreen.contactForDetailsMessage">대체 옵션 또는 관련 질문이 있으실 경우, Discord 서버에 방문해 주십시오.</string>
-    <string name="supportUsScreen.contactPlatform">Discord</string>
-    <string name="donationCampaign.title">앱을 즐기고 있으신가요?</string>
-    <string name="donationCampaign.contactPlatform">Discord</string>
-    <string name="donationCampaign.dismiss">닫기</string>
                                             <string name="pref_webtoon_vertical_navigator_on_left">왼쪽에 세로 네비게이터 배치</string>
     <string name="pref_vertical_navigator">세로 챕터 탐색기 사용</string>
     <string name="pref_vertical_navigator_height">세로 탐색기 높이</string>

@@ -656,9 +656,7 @@
     <string name="theme_nord">Nord</string>
     <string name="manga_interval_expected_update_null">Deze manga is voltooid of er is geen voorspelde uitkomstdatum.</string>
     <string name="pref_auto_update_manga_on_mark_read">Voortgang bijwerken wanneer gemarkeerd als gelezen</string>
-        <string name="upcoming_calendar_next">Volgende Maand</string>
     <string name="action_create">Aanmaken</string>
-    <string name="label_upcoming">Toekomstige Updates</string>
     <string name="available_disk_space_info">Beschikbaar: %1$s / Totaal: %2$s</string>
     <string name="pref_storage_location_info">Gebruikt voor automatische back-ups, hoofdstukdownloads en als lokale bron.</string>
     <string name="pref_storage_location">Opslaglocatie</string>
@@ -667,7 +665,6 @@
     <string name="manga_interval_custom_amount">Aangepaste updatefrequentie:</string>
     <string name="exclude_scanlators">Scanlators uitsluiten</string>
     <string name="no_scanlators_found">Geen scanlators gevonden</string>
-            <string name="upcoming_calendar_prev">Vorige Maand</string>
     <string name="invalid_backup_file_json">JSON back-up niet ondersteund</string>
     <string name="invalid_backup_file_unknown">Back-up bestand is corrupt</string>
     <string name="manga_interval_expected_update">Nieuwe hoofdstukken zijn geschat om uit te komen in ongeveer %1$s. Word ongeveer elke %2$s gecontroleerd.</string>
@@ -713,18 +710,8 @@
     <string name="onboarding_permission_install_apps">App-installatierecht</string>
     <string name="onboarding_permission_notifications">Meldingsrecht</string>
     <string name="onboarding_permission_ignore_battery_opts">Achtergrondbatterijgebruik</string>
-        <string name="upcoming_guide">Toekomstige Updatesgids</string>
     <string name="file_picker_uri_permission_unsupported">Kon geen permanente toegang tot map vergijken. De app kan zich onverwacht gedragen.</string>
     <string name="onboarding_action_finish">Beginnen</string>
-    <string name="label_support_us">Steun Ons</string>
                                             <string name="pref_webtoon_vertical_navigator_on_left">Plaats verticale navigator aan de linkerkant</string>
-    <string name="supportUsScreen.perks">Donateurs krijgen toegang tot exclusieve kanalen, met meer voordelen in de toekomst.</string>
-    <string name="supportUsScreen.donationPlatform.patreon">Patreon (bij voorkeur)</string>
-    <string name="supportUsScreen.donationPlatform.opencollective">OpenCollective</string>
-    <string name="supportUsScreen.contactForDetailsMessage">Voor alternatieve opties of gerelateerde vragen, wordt lid van onze Discord server.</string>
-    <string name="supportUsScreen.contactPlatform">Discord</string>
-    <string name="donationCampaign.title">Bevalt de app je?</string>
-    <string name="donationCampaign.contactPlatform">Discord</string>
-    <string name="donationCampaign.dismiss">Afwijzen</string>
     <string name="considering">Aan het overwegen</string>
 </resources>

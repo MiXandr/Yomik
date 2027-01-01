@@ -42,23 +42,28 @@ internal class ArchiveInputStream(buffer: Long, size: Long) : InputStream() {
     }
 
     private fun read(buffer: ByteBuffer) {
-        buffer.clear()
-        Archive.readData(archive, buffer)
-        buffer.flip()
+        synchronized(lock) {
+            if (isClosed) return
+            buffer.clear()
+            Archive.readData(archive, buffer)
+            buffer.flip()
+        }
     }
 
     override fun close() {
         synchronized(lock) {
             if (isClosed) return
             isClosed = true
+            // Must free the native handle inside the same lock that guards readData/getNextEntry,
+            // otherwise readFree can run concurrently with an in-flight native call.
+            Archive.readFree(archive)
         }
-
-        Archive.readFree(archive)
     }
 
-    fun getNextEntry(): MihonArchiveEntry? {
-        return Archive.readNextHeader(archive).takeUnless { it == 0L }?.let { entry ->
-            val name = ArchiveEntry.pathnameUtf8(entry) ?: ArchiveEntry.pathname(entry)?.decodeToString() ?: return null
+    fun getNextEntry(): MihonArchiveEntry? = synchronized(lock) {
+        if (isClosed) return@synchronized null
+        Archive.readNextHeader(archive).takeUnless { it == 0L }?.let { entry ->
+            val name = ArchiveEntry.pathnameUtf8(entry) ?: ArchiveEntry.pathname(entry)?.decodeToString() ?: return@synchronized null
             val isFile = ArchiveEntry.filetype(entry) == ArchiveEntry.AE_IFREG
             MihonArchiveEntry(name, isFile)
         }

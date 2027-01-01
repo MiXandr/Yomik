@@ -664,10 +664,6 @@
     <string name="pref_webtoon_disable_zoom_out">Inaktivera utzoomning</string>
     <string name="action_add_anyway">Lägg till ändå</string>
     <string name="pref_display_profile">Anpassad skärmprofil</string>
-    <string name="label_upcoming">Kommande</string>
-    <string name="upcoming_calendar_prev">Föregående månad</string>
-    <string name="upcoming_calendar_next">Nästa månad</string>
-        <string name="upcoming_guide">Kommande guide</string>
     <string name="file_picker_uri_permission_unsupported">Misslyckades med att skaffa beständig mappåtkomst. Appen kan bete sig oväntat.</string>
     <string name="manga_interval_expected_update_null">Denna manga är antingen avslutad, eller så finns inget förutsebart publiceringsdatum.</string>
     <string name="pref_flash_duration">Blink varaktighet</string>
@@ -696,12 +692,6 @@
     <string name="author">Författare</string>
     <string name="artist">Tecknare</string>
         <string name="action_toggle_private_on">Spåra privat</string>
-            <string name="supportUsScreen.donationPlatform.patreon">Patreon (föredragen)</string>
-    <string name="supportUsScreen.donationPlatform.opencollective">OpenCollective</string>
-    <string name="supportUsScreen.contactPlatform">Discord</string>
-    <string name="donationCampaign.contactPlatform">Discord</string>
-    <string name="donationCampaign.dismiss">Avfärda</string>
-    <string name="label_support_us">Stöd oss</string>
     <string name="action_display_unread_badge">Olästa kapitel</string>
     <string name="action_notes">Anteckningar</string>
     <string name="action_edit_notes">Redigera anteckningar</string>
@@ -726,9 +716,6 @@
     <string name="possible_duplicates_summary">Du har artiklar i ditt bibliotek med ett liknande namn.\n\nVälj en artikel att sammanslå med, eller lägg till ändå.</string>
     <string name="action_filter_excluded_scanlators">Filtrera uteslutna scanöversättare</string>
     <string name="notes_placeholder">Gillade delen där…</string>
-                                                                                                                                                <string name="supportUsScreen.perks">Stödjare på Patreon får tillgång till exklusiva kanaler, med fler förmåner i framtiden.</string>
-    <string name="supportUsScreen.contactForDetailsMessage">För alternativa alternativ eller andra relaterade frågor, gå med i vår Discord-server.</string>
-    <string name="donationCampaign.title">Tycker du om appen?</string>
     <string name="label_auto">Automatisk</string>
                                             <string name="pref_webtoon_vertical_navigator_on_left">Placera navigatorn på vänster sida</string>
 </resources>

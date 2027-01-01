@@ -127,7 +127,9 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import logcat.LogPriority
+import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.system.logcat
+import tachiyomi.domain.novel.content.ChapterTooLargeException
 import tachiyomi.domain.novel.content.LargeTxtIndex
 import tachiyomi.domain.novel.content.LargeTxtIndexCache
 import tachiyomi.domain.novel.content.NovelChapterLocator
@@ -1357,7 +1359,24 @@ class NovelReaderViewModel(
     private suspend fun loadCurrentChapterPaged(index: Int) {
         val chapters = _chapters.value
         if (index !in chapters.indices) return
-        val spec = getOrBuildSpec(index, chapters) ?: return
+        val spec = try {
+            getOrBuildSpec(index, chapters)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            _loading.value = false
+            _error.value = if (e is ChapterTooLargeException) {
+                context.stringResource(
+                    MR.strings.novel_chapter_too_large,
+                    (e.chapterBytes / (1024 * 1024)).coerceAtLeast(1).toInt(),
+                    (e.limitBytes / (1024 * 1024)).toInt(),
+                )
+            } else {
+                e.message ?: e.javaClass.simpleName
+            }
+            logcat(LogPriority.ERROR, e) { "NovelReader: failed to render chapter $index" }
+            return
+        } ?: return
         _currentSpec.value = spec
         _contentGeneration.value += 1
         refreshNeighborSpecs(index, chapters)
@@ -1405,6 +1424,12 @@ class NovelReaderViewModel(
                     if (_currentIndex.value == index) {
                         if (i == index - 1) _prevSpec.value = spec else _nextSpec.value = spec
                     }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    // Neighbor preloading is best-effort; opening that chapter will surface the
+                    // explicit error (e.g. ChapterTooLargeException) instead of crashing here.
+                    logcat(LogPriority.WARN, e) { "NovelReader: neighbor chapter $i preload failed" }
                 } finally {
                     neighborLoads.remove(i)
                 }
@@ -1821,8 +1846,9 @@ class NovelReaderViewModel(
     private fun loadChapterTextRaw(file: UniFile, chapter: ReaderChapter): String {
         val large = cachedLargeIndex
         if (large != null && chapter.endOffset > 0) {
-            val range =
-                readByteRange(file, chapter.startOffset.toLong(), (chapter.endOffset - chapter.startOffset).toLong())
+            val length = (chapter.endOffset - chapter.startOffset).toLong()
+            TxtNovelParser.requireMaterializableChapterSize(length)
+            val range = readByteRange(file, chapter.startOffset.toLong(), length)
             return TextEncodingDetector.decode(range, large.charset)
         }
         // Small single-file TXT: the full parse is already resident, so slice the chapter out of
@@ -1832,6 +1858,9 @@ class NovelReaderViewModel(
             val end = chapter.endOffset.coerceAtMost(parsed.text.length)
             return parsed.text.substring(chapter.startOffset.coerceAtMost(end), end)
         }
+        // Directory chapters and any path that missed the streaming index must not silently read
+        // an unbounded file into a ByteArray first.
+        TxtNovelParser.requireMaterializableChapterSize(file.length())
         val bytes = readBytes(file)
         return if (chapter.endOffset <= 0) {
             TextEncodingDetector.decode(bytes, TextEncodingDetector.detect(bytes))

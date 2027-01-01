@@ -41,8 +41,8 @@ object SettingsAppearanceScreen : SearchableSettings {
     override fun getTitleRes() = MR.strings.pref_category_appearance
 
     /**
-     * 0.0.4-4: the appearance category uses the same dark neutral card language as the settings
-     * home instead of the legacy grouped PreferenceScaffold. All valid appearance settings are
+     * The appearance category uses the same theme-aware card layout as the settings home
+     * instead of the legacy grouped PreferenceScaffold. All valid appearance settings are
      * kept; only the App language entry is gone (the app follows the system language).
      */
     @Composable

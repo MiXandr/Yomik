@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.ClearAll
 import androidx.compose.material.icons.outlined.Folder
 import androidx.compose.material.icons.outlined.Refresh
@@ -29,6 +30,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import cafe.adriel.voyager.navigator.tab.LocalTabNavigator
 import eu.kanade.presentation.category.visualName
+import eu.kanade.presentation.components.HiddenShelfNotice
 import eu.kanade.presentation.library.components.LibraryLocateUi
 import eu.kanade.presentation.library.components.LibraryScrollableTabRow
 import eu.kanade.presentation.library.components.LibraryToolbar
@@ -48,9 +50,9 @@ import tachiyomi.domain.novel.model.NovelSort
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.components.material.LocalBottomNavContentPadding
 import tachiyomi.presentation.core.components.material.PullRefresh
-import tachiyomi.presentation.core.components.material.rememberRefreshIndicator
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.components.material.padding
+import tachiyomi.presentation.core.components.material.rememberRefreshIndicator
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.EmptyScreen
 import tachiyomi.presentation.core.screens.EmptyScreenAction
@@ -136,6 +138,7 @@ fun NovelLibraryScreen(
     onScan: () -> Unit,
     onPickRoot: () -> Unit,
     onCreateNovelDir: () -> Unit,
+    onImportClick: (() -> Unit)? = null,
     onOpenNovel: (Long) -> Unit,
     onTitleTap: () -> Unit = {},
     hiddenSpaceUnlocked: Boolean = false,
@@ -296,6 +299,7 @@ fun NovelLibraryScreen(
                 scrollBehavior = null,
                 // 隐藏空间入口：小说书架标题区域连续点击 6 次（无任何提示/次数/进度）。
                 onTitleTap = onTitleTap,
+                onImportClick = onImportClick,
             )
         },
         // 底部动作栏由调用方以 bottomBar 传入，交给 Scaffold 摆放 —— 与漫画书架
@@ -314,6 +318,9 @@ fun NovelLibraryScreen(
                         selectedCategoryId = selectedCategoryId,
                         onSelectCategory = onSelectCategory,
                     )
+                }
+                if (hiddenSpaceUnlocked) {
+                    HiddenShelfNotice()
                 }
 
                 Box(Modifier.weight(1f)) {
@@ -382,13 +389,24 @@ fun NovelLibraryScreen(
                                             ),
                                         )
                                     } else {
-                                        listOf(
-                                            EmptyScreenAction(
-                                                MR.strings.action_refresh,
-                                                Icons.Outlined.Refresh,
-                                                onScan,
-                                            ),
-                                        )
+                                        buildList {
+                                            if (onImportClick != null) {
+                                                add(
+                                                    EmptyScreenAction(
+                                                        MR.strings.novel_import_action,
+                                                        Icons.Outlined.Add,
+                                                        onImportClick,
+                                                    ),
+                                                )
+                                            }
+                                            add(
+                                                EmptyScreenAction(
+                                                    MR.strings.action_refresh,
+                                                    Icons.Outlined.Refresh,
+                                                    onScan,
+                                                ),
+                                            )
+                                        }
                                     },
                                 )
                             } else {

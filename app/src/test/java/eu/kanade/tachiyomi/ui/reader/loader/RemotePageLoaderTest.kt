@@ -97,7 +97,7 @@ class RemotePageLoaderTest {
             return bytes?.let { RemotePageResult.Success(it) } ?: RemotePageResult.Failed
         }
 
-        override suspend fun syncProgress(remotePage: Int, read: Boolean, numPages: Int) {}
+        override suspend fun uploadProgress(remotePage: Int, read: Boolean, numPages: Int) {}
     }
 
     private fun loader(

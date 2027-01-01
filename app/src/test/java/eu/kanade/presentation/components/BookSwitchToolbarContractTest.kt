@@ -117,25 +117,27 @@ class BookSwitchToolbarContractTest {
             headerArgs shouldNotContain "switchToNovelId"
         }
 
-        // Both phone toolbars and the tablet topBar pass the switch through, and the shared
-        // phone toolbar forwards it to MangaToolbar.
+        // Both the phone layout and the tablet topBar pass the switch to the shared
+        // MangaDetailTopBar, which forwards it to MangaToolbar (via MangaToolbar's own
+        // actions block).
         assertEquals(
-            4,
+            2,
             Regex("switchTarget = switchTarget,").findAll(screen).count(),
-            "phone grid + phone list + shared phone toolbar + tablet topBar",
+            "phone detail + tablet detail shared topBar",
         )
         assertEquals(
-            4,
+            2,
             Regex("onSwitchTarget = onSwitchTarget,").findAll(screen).count(),
-            "phone grid + phone list + shared phone toolbar + tablet topBar",
+            "phone detail + tablet detail shared topBar",
         )
 
-        val smallToolbar = screen.substringAfter("private fun MangaScreenSmallToolbar(")
-            .substringBefore("fun MangaScreenLargeImpl(")
-        smallToolbar shouldContain "switchTarget: BookSwitchTarget?,"
-        smallToolbar shouldContain "onSwitchTarget: (() -> Unit)?,"
-        smallToolbar shouldContain "switchTarget = switchTarget,"
-        smallToolbar shouldContain "onSwitchTarget = onSwitchTarget,"
+        val detailTopBar = screen.substringAfter("private fun MangaDetailTopBar(")
+            .substringBefore("private fun MangaScreenSmallImpl(")
+        detailTopBar shouldContain "switchTarget: BookSwitchTarget?,"
+        detailTopBar shouldContain "onSwitchTarget: (() -> Unit)?,"
+        detailTopBar shouldContain "switchTarget?.let { target ->"
+        detailTopBar shouldContain "onSwitchTarget?.let { action ->"
+        detailTopBar shouldContain "BookSwitchButton(target = target, onClick = action)"
 
         val largeImpl = screen.substringAfter("fun MangaScreenLargeImpl(")
         val largeTopBar = largeImpl.substringAfter("topBar = {")

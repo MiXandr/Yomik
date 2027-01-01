@@ -434,7 +434,11 @@ fun RemoteBrowseContent(
             phase = RemoteSyncPhase.LOADING_LIBRARY
             // F-01：带上用户为该服务器配置的凭据（未配置时为空凭据，服务端若已启用
             // 鉴权会返回 401；这里不把 401 当成"网络失败"，见 YacReaderApi）。
-            val remote = api.getLibraries(ok.baseUrl, fresh.credential)
+            val remote = api.getLibraries(
+                ok.baseUrl,
+                fresh.credential,
+                allowInsecureCredential = fresh.allowsPlaintextCredential,
+            )
             if (remote == null) {
                 // 端点探测已通过（/v2/version 可达），但库列表请求失败：
                 // 服务器响应异常或协议不兼容，与"网络不可达"严格区分。
@@ -772,7 +776,11 @@ class RemoteFolderScreen(
                 // Fix E：库 id 漂移自愈 / 库重构重新关联。连接成功后先按 remoteId/uuid 匹配刷新 id，
                 // 避免用陈旧 id 请求；缓存库在服务器上已不存在时按规则重新建立关联或返回书库列表。
                 var effective = libraryId
-                val serverLibs = api.getLibraries(ok.baseUrl, fresh.credential)
+                val serverLibs = api.getLibraries(
+                    ok.baseUrl,
+                    fresh.credential,
+                    allowInsecureCredential = fresh.allowsPlaintextCredential,
+                )
                 if (serverLibs != null) {
                     val cachedUuid = withContext(Dispatchers.IO) {
                         db.getLibraries(serverId).firstOrNull { it.remoteId == libraryId }?.uuid
@@ -838,8 +846,18 @@ class RemoteFolderScreen(
                 // 扫描状态感知（Fix A′）：服务端扫描中间态下 folder content 因 INNER JOIN 丢项
                 // 可能返回部分/空结果（但永远 200，客户端无法从 [] 区分"真空"与"扫描中"）。
                 // 先询问 /v2/libraries/update/status；若正在扫描，则只 upsert 不清理。
-                val libraryUpdating = api.isLibraryUpdating(ok.baseUrl, fresh.credential)
-                val items = api.getFolderContent(ok.baseUrl, effective, folderId, fresh.credential)
+                val libraryUpdating = api.isLibraryUpdating(
+                    ok.baseUrl,
+                    fresh.credential,
+                    allowInsecureCredential = fresh.allowsPlaintextCredential,
+                )
+                val items = api.getFolderContent(
+                    ok.baseUrl,
+                    effective,
+                    folderId,
+                    fresh.credential,
+                    allowInsecureCredential = fresh.allowsPlaintextCredential,
+                )
                 // 请求失败（null）≠ 文件夹真空（空列表）：失败时保留本地索引与进度，
                 // 不做 upsert + NOT IN 增量删除（否则一次瞬态网络失败就清空整个文件夹缓存）。
                 if (items == null) {
@@ -909,8 +927,18 @@ class RemoteFolderScreen(
         suspend fun refreshFolderContentAfterDelete(fresh: RemoteServerConfig): Boolean {
             val ok = conn.ensureEndpoint(fresh) as? EndpointResult.Ok ?: return false
             baseUrl = ok.baseUrl
-            val libraryUpdating = api.isLibraryUpdating(ok.baseUrl, fresh.credential)
-            val items = api.getFolderContent(ok.baseUrl, effectiveLibraryId, folderId, fresh.credential) ?: return false
+            val libraryUpdating = api.isLibraryUpdating(
+                ok.baseUrl,
+                fresh.credential,
+                allowInsecureCredential = fresh.allowsPlaintextCredential,
+            )
+            val items = api.getFolderContent(
+                ok.baseUrl,
+                effectiveLibraryId,
+                folderId,
+                fresh.credential,
+                allowInsecureCredential = fresh.allowsPlaintextCredential,
+            ) ?: return false
             val folderRows = items.filter { it.isFolder }.map {
                 RemoteIndexDb.FolderRow(
                     it.remoteId,

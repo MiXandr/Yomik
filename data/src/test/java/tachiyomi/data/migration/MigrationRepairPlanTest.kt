@@ -68,9 +68,25 @@ class MigrationRepairPlanTest {
 
         all.forEach { sql ->
             val addColumn = DatabaseSchemaPreflight.addColumnTarget(sql) != null
-            val selfGuarding = sql.contains("IF NOT EXISTS", ignoreCase = true)
-            (addColumn || selfGuarding) shouldBe true
+            val selfGuarding = sql.contains("IF NOT EXISTS", ignoreCase = true) ||
+                sql.contains("IF EXISTS", ignoreCase = true) ||
+                sql.trimStart().startsWith("INSERT OR IGNORE", ignoreCase = true) ||
+                sql.trimStart().startsWith("UPDATE ", ignoreCase = true)
+            // CREATE VIEW statements in 19 are each preceded by DROP VIEW IF EXISTS in the same
+            // atomic step, so re-running the step recreates them instead of failing.
+            val pairedView = sql.trimStart().startsWith("CREATE VIEW ", ignoreCase = true)
+            (addColumn || selfGuarding || pairedView) shouldBe true
         }
+    }
+
+    @Test
+    fun `schema 18 repair mirrors 18 sqm statement for statement`() {
+        assertMirrors(migration = 18, steps = DatabaseMigrations.schema18RepairSteps())
+    }
+
+    @Test
+    fun `schema 19 repair mirrors 19 sqm statement for statement`() {
+        assertMirrors(migration = 19, steps = DatabaseMigrations.schema19RepairSteps())
     }
 
     @Test
@@ -124,9 +140,39 @@ class MigrationRepairPlanTest {
             .lineSequence()
             .filterNot { it.trimStart().startsWith("--") }
             .joinToString("\n")
-            .split(";")
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
+            .let(::splitStatements)
+
+    /**
+     * Splits on `;` outside BEGIN/CASE ... END blocks (18.sqm's trigger body contains inner `;`).
+     */
+    private fun splitStatements(sql: String): List<String> {
+        val withoutLiterals = sql.replace(Regex("'[^']*'"), "''")
+        val depthAt = HashMap<Int, Int>()
+        var depth = 0
+        val tokenRegex = Regex("""\b(BEGIN|CASE|END)\b""", RegexOption.IGNORE_CASE)
+        for (m in tokenRegex.findAll(withoutLiterals)) {
+            when (m.value.uppercase()) {
+                "BEGIN", "CASE" -> depth++
+                "END" -> if (depth > 0) depth--
+            }
+            depthAt[m.range.last + 1] = depth
+        }
+        val result = mutableListOf<String>()
+        var start = 0
+        for (i in sql.indices) {
+            if (sql[i] != ';') continue
+            // Find depth just after the last keyword ending before i.
+            val nearest = depthAt.entries.filter { it.key <= i }.maxByOrNull { it.key }
+            val effectiveDepth = if (nearest == null) 0 else nearest.value
+            // Adjust if an END keyword sits between that key and i (already accounted by range.last+1).
+            if (effectiveDepth == 0) {
+                result += sql.substring(start, i).trim()
+                start = i + 1
+            }
+        }
+        sql.substring(start).trim().takeIf { it.isNotEmpty() }?.let { result += it }
+        return result.filter { it.isNotEmpty() }
+    }
 
     private fun migrationFile(migration: Int): File {
         val candidates = listOf(
@@ -148,7 +194,14 @@ class MigrationRepairPlanTest {
     private fun normalize(sql: String): String =
         sql.lowercase()
             .replace(Regex("""\s+"""), " ")
+            // SQLDelight's `.sqm` column-type annotation `INTEGER AS Boolean` is emitted by the
+            // compiler as plain `INTEGER` in executable SQL; the repair runs execSQL directly.
+            .replace(" as boolean", "")
             .replace("if not exists ", "")
+            .replace(Regex("""\s*\(\s*"""), "(")
+            .replace(Regex("""\s*\)"""), ")")
+            .replace(Regex("""\s+,"""), ",")
+            .replace(Regex(""",\s+"""), ",")
             // `CREATE TABLE x(\n  a,\n  b\n)` collapses to `x( a, b )` above; the repair writes the
             // columns inline. Normalise the parenthesised padding so both forms compare equal.
             .replace(Regex("""\(\s+"""), "(")

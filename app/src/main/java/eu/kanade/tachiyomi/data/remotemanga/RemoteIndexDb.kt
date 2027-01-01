@@ -367,7 +367,8 @@ class RemoteIndexDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null,
             db.beginTransaction()
             try {
                 for (row in rows) {
-                    // 进度合并：本地已记录的更大进度优先（server 进度可能落后于本地阅读）。
+                    // 进度合并：缓存只向前推进，已完成标记不会被清除；服务器时间戳未知时
+                    // 不猜测先后，也不回退本机已保存的进度。
                     val existingProgress = db.query(
                         "comics",
                         arrayOf("current_page", "read"),
@@ -376,12 +377,20 @@ class RemoteIndexDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null,
                         null,
                         null,
                         null,
-                    ).use { c -> if (c.moveToFirst()) c.getInt(0) else null }
-                    val effectiveProgress = if (existingProgress != null && row.currentPage < existingProgress) {
-                        existingProgress
-                    } else {
-                        row.currentPage
+                    ).use { c ->
+                        if (c.moveToFirst()) {
+                            c.getInt(0) to (c.getInt(1) == 1)
+                        } else {
+                            null
+                        }
                     }
+                    val mergedProgress = mergeRemoteProgress(
+                        localPage = existingProgress?.first,
+                        localRead = existingProgress?.second ?: false,
+                        serverPage = row.currentPage,
+                        serverRead = row.read,
+                        numPages = row.numPages,
+                    )
                     val values = ContentValues().apply {
                         put("server_id", serverId)
                         put("library_id", libraryId)
@@ -391,13 +400,8 @@ class RemoteIndexDb(context: Context) : SQLiteOpenHelper(context, DB_NAME, null,
                         put("title", row.title)
                         put("hash", row.hash)
                         put("num_pages", row.numPages)
-                        put("current_page", effectiveProgress)
-                        // 「读到末页即已读」的推导只在**页数已知**时成立。
-                        // numPages 为 0 表示服务端尚未算出页数（扫描中间态/未解压），
-                        // 此时 `effectiveProgress >= 0` 恒真，会把刚打开第 1 页的漫画
-                        // 误标成已读（数据正确性缺陷）。页数未知时只信服务端 read 标志。
-                        val reachedEnd = row.numPages > 0 && effectiveProgress >= row.numPages
-                        put("read", if (row.read || (existingProgress != null && reachedEnd)) 1 else 0)
+                        put("current_page", mergedProgress.page)
+                        put("read", if (mergedProgress.read) 1 else 0)
                         put("synced_at", syncedAt)
                     }
                     db.insertWithOnConflict("comics", null, values, SQLiteDatabase.CONFLICT_REPLACE)

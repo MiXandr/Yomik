@@ -6,6 +6,7 @@ import eu.kanade.tachiyomi.source.remote.RemoteMangaSource
 import eu.kanade.tachiyomi.source.remote.YacReaderRemoteComicPageSource
 import eu.kanade.tachiyomi.ui.reader.model.ReaderChapter
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.sync.withLock
 import logcat.LogPriority
 import mihon.core.archive.archiveReader
 import mihon.core.archive.epubReader
@@ -33,42 +34,52 @@ class ChapterLoader(
      * Assigns the chapter's page loader and loads the its pages. Returns immediately if the chapter
      * is already loaded.
      */
-    suspend fun loadChapter(chapter: ReaderChapter) {
-        if (chapterIsReady(chapter)) {
-            return
-        }
+    suspend fun loadChapter(chapter: ReaderChapter, requireReference: Boolean = false) {
+        // Same-chapter requests (preload vs toolbar/viewer navigation) are serialized. The second
+        // request waits, then observes Loaded + loader and returns without opening a second handle.
+        chapter.loadMutex.withLock {
+            if (chapterIsReady(chapter)) {
+                return
+            }
+            // Preload / adjacent loads must still belong to the currently referenced ViewerChapters.
+            // Initial load has no reference yet and is allowed explicitly.
+            if (requireReference && !chapter.isReferenced()) {
+                return
+            }
 
-        chapter.state = ReaderChapter.State.Loading
-        withIOContext {
-            logcat { "Loading pages for ${chapter.chapter.name}" }
+            chapter.beginLoad()
+            chapter.state = ReaderChapter.State.Loading
+            var createdLoader: PageLoader? = null
             try {
-                val loader = getPageLoader(chapter)
-                chapter.pageLoader = loader
+                withIOContext {
+                    logcat { "Loading pages for ${chapter.chapter.name}" }
+                    val loader = getPageLoader(chapter)
+                    createdLoader = loader
 
-                val pages = loader.getPages()
-                    .onEach { it.chapter = chapter }
+                    val pages = loader.getPages()
+                        .onEach { it.chapter = chapter }
 
-                if (pages.isEmpty()) {
-                    throw Exception(context.stringResource(MR.strings.page_list_empty_error))
+                    if (pages.isEmpty()) {
+                        throw Exception(context.stringResource(MR.strings.page_list_empty_error))
+                    }
+
+                    // If the chapter is partially read, set the starting page to the last the user read
+                    // otherwise use the requested page.
+                    if (!chapter.chapter.read) {
+                        chapter.requestedPage = chapter.chapter.last_page_read
+                    }
+
+                    // publishLoaded owns the Loaded transition: it drops/recycles the loader if
+                    // unref() invalidated this chapter while pages were being read.
+                    chapter.publishLoaded(loader, pages)
                 }
-
-                // If the chapter is partially read, set the starting page to the last the user read
-                // otherwise use the requested page.
-                if (!chapter.chapter.read) {
-                    chapter.requestedPage = chapter.chapter.last_page_read
-                }
-
-                chapter.state = ReaderChapter.State.Loaded(pages)
+            } catch (e: CancellationException) {
+                chapter.abortLoad(createdLoader, e, cancelled = true)
+                throw e
             } catch (e: Throwable) {
-                // 加载失败 = 不留下活的 loader。
-                // 上面已经把 loader 赋给了 chapter.pageLoader，但只要这儿抛出去，调用方
-                // （ReaderViewModel.init 的 catch 只设 initError）就不会创建 ViewerChapters，
-                // 该 chapter 从未被 ref() 过 → 永远不会 unref() → recycle() 永不被调用：
-                //   · RemotePageLoader 的进度轮询协程会永久存活到进程结束（每 800ms 醒一次）；
-                //   · ArchivePageLoader / EpubPageLoader 会一直持着已打开的归档/EPUB 句柄。
-                // 因此这里主动回收并清空引用（recycle 是幂等的，重复回收无副作用）。
-                chapter.recycleFailedPageLoader()
-                chapter.state = ReaderChapter.State.Error(e)
+                // Only the loader created by this task is recycled, and only this task publishes
+                // Error. Another task can never have its live loader closed by this failure path.
+                chapter.abortLoad(createdLoader, e, cancelled = false)
                 throw e
             }
         }

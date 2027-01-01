@@ -199,4 +199,27 @@ interface NovelRepository {
         onShelf: Boolean,
         hidden: Boolean,
     ): Boolean
+
+    /**
+     * Restores a novel and its backed-up per-chapter `read` / `position` state in one transaction.
+     *
+     * Differs from [upsertNovel] in three deliberate ways:
+     *  1. chapter identity is resolved **once** per chapter and `read` / `position` are written
+     *     directly onto the matched row (or into the INSERT for a newly inserted chapter), so
+     *     there is no second reconciliation pass that could pair a backup chapter with a wrong row;
+     *  2. existing chapter rows that are absent from the backup are **never deleted** — restoring
+     *     an older backup onto a newer library must not drop newly added chapters or their state;
+     *  3. scanner-owned chapter columns (`sizeBytes` / `lastModified`) of already existing rows are
+     *     left untouched instead of being reset to the backup's zero placeholders.
+     *
+     * An empty [chapters] list leaves existing chapter rows completely untouched (the backup had
+     * no chapter section selected). [novel.id] is ignored; the book is matched by
+     * [Novel.relativePath].
+     *
+     * @return the `novels._id` row id, for applying book-level state and category links.
+     */
+    suspend fun restoreNovelWithChapterStates(
+        novel: Novel,
+        chapters: List<NovelChapter>,
+    ): Long
 }

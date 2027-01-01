@@ -13,6 +13,7 @@ import eu.kanade.tachiyomi.data.remotemanga.RemotePageResult
 import eu.kanade.tachiyomi.data.remotemanga.RemoteServerStore
 import eu.kanade.tachiyomi.data.remotemanga.YacReaderApi
 import eu.kanade.tachiyomi.data.remotemanga.YacReaderApiSession
+import eu.kanade.tachiyomi.data.remotemanga.remoteProgressUploadLine
 import eu.kanade.tachiyomi.data.remotemanga.resolveLibraryIdByUuid
 import logcat.LogPriority
 import tachiyomi.core.common.util.system.logcat
@@ -72,8 +73,8 @@ interface RemoteComicPageSource {
     /** 当前使用的服务端会话 token（诊断/日志用，不参与业务判断）。 */
     val currentToken: String get() = ""
 
-    /** 桥接阅读进度：本地镜像（RemoteIndexDb，1-based）+ YACReader /v2/sync。 */
-    suspend fun syncProgress(remotePage: Int, read: Boolean, numPages: Int)
+    /** 上传阅读进度：先写本地镜像（RemoteIndexDb，1-based），再单向写入 YACReader /v2/sync。 */
+    suspend fun uploadProgress(remotePage: Int, read: Boolean, numPages: Int)
 }
 
 /**
@@ -191,14 +192,28 @@ internal class YacReaderRemoteComicPageSource(
         }
         // P7：openComic 与取页使用同一个 token，且该 token 在成功后被绑定。
         val token = comicToken
-        var result = api.openComic(base, libraryId, comicId, token = token, credential = server.credential)
+        var result = api.openComic(
+            base,
+            libraryId,
+            comicId,
+            token = token,
+            credential = server.credential,
+            allowInsecureCredential = server.allowsPlaintextCredential,
+        )
         // 424 = 服务端不认识这个会话 token（请求明确无 header 才会出现）。
         // 这不是"漫画不存在"，重开一次即可自愈；不重试会把可恢复状态显示成打开失败。
         if (!result.ok && result.httpStatus == 424) {
             logcat(LogPriority.WARN) {
                 "Remote: open got 424 (session unknown), retrying once (comic=$comicId)"
             }
-            result = api.openComic(base, libraryId, comicId, token = token, credential = server.credential)
+            result = api.openComic(
+                base,
+                libraryId,
+                comicId,
+                token = token,
+                credential = server.credential,
+                allowInsecureCredential = server.allowsPlaintextCredential,
+            )
         }
         opened = result.ok
         if (opened) {
@@ -263,7 +278,11 @@ internal class YacReaderRemoteComicPageSource(
             return false
         }
 
-        val serverLibs = api.getLibraries(base, server.credential)
+        val serverLibs = api.getLibraries(
+            base,
+            server.credential,
+            allowInsecureCredential = server.allowsPlaintextCredential,
+        )
         if (serverLibs == null) {
             // 网络/协议失败：不改动任何本地状态（避免把瞬时失败当成"库没了"）。
             logcat(LogPriority.WARN) { "Remote: library list fetch failed during recovery (comic=$comicId)" }
@@ -330,22 +349,35 @@ internal class YacReaderRemoteComicPageSource(
             token = token,
             priority = priority,
             credential = server.credential,
+            allowInsecureCredential = server.allowsPlaintextCredential,
         )
     }
 
-    override suspend fun syncProgress(remotePage: Int, read: Boolean, numPages: Int) {
+    override suspend fun uploadProgress(remotePage: Int, read: Boolean, numPages: Int) {
         val libraryId = effectiveLibraryId
-        // 本地镜像：RemoteIndexDb.comics.current_page / read（1-based，与 server 一致）。
+        // 先保存本机镜像：RemoteIndexDb.comics.current_page / read（1-based，与 server 一致）。
         indexDb.updateComicProgress(identity.serverId, libraryId, comicId, remotePage, read)
 
-        // 服务器同步（失败静默，不影响阅读）。
+        // 单向上传到服务器；上传失败不会回退本机已保存的进度。
         val uuid = indexDb.getLibraries(identity.serverId).firstOrNull { it.remoteId == libraryId }?.uuid
             ?: return
         val hash = knownComic()?.hash
             ?: return
         val server = server ?: return
         val base = (conn.ensureEndpoint(server) as? EndpointResult.Ok)?.baseUrl ?: return
-        val line = "u\t$uuid\t$comicId\t$hash\t$remotePage\t0\t${System.currentTimeMillis()}\t1\t${if (read) 1 else 0}"
-        api.postSync(base, listOf(line), server.credential)
+        val line = remoteProgressUploadLine(
+            libraryUuid = uuid,
+            comicId = comicId,
+            hash = hash,
+            remotePage = remotePage,
+            read = read,
+            timestampMs = System.currentTimeMillis(),
+        )
+        api.postSync(
+            base,
+            listOf(line),
+            server.credential,
+            allowInsecureCredential = server.allowsPlaintextCredential,
+        )
     }
 }
