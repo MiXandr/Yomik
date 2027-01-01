@@ -463,6 +463,7 @@ class NovelAnnotationRepositoryImpl(
             updatedAt = row.updatedAt,
             title = row.title,
             remark = row.remark,
+            colorArgb = row.colorArgb.toLong(),
         )
     }
 
@@ -495,6 +496,7 @@ class NovelAnnotationRepositoryImpl(
             updatedAt = row.updatedAt,
             title = row.title,
             remark = row.remark,
+            colorArgb = row.colorArgb.toLong(),
         )
     }
 }
@@ -640,6 +642,7 @@ private fun mapBookmark(
     updated_at: Long,
     title: String,
     remark: String,
+    color_argb: Long,
 ): NovelBookmarkMark = NovelBookmarkMark(
     id = id,
     novelId = novel_id,
@@ -669,6 +672,7 @@ private fun mapBookmark(
     remark = remark,
     createdAt = created_at,
     updatedAt = updated_at,
+    colorArgb = color_argb.toInt(),
 )
 
 private fun mapAnchor(

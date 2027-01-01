@@ -40,81 +40,53 @@ class NovelSelectionTapCopyTest {
     }
 
     @Test
-    fun `tapping inside the selection arms sentence expansion and never copy`() {
+    fun `taps are handled on ACTION_UP through pure three level logic and never copy`() {
         val src = viewSource()
         val down = downBlock(src)
 
-        // Existing selection + a tap inside the current selection: pending sentence expansion
-        // (not copy). A tap on any other text must NOT reach this branch.
-        down shouldContain "if (!stoppedInertia && tapInsideSelection(event.x, event.y))"
-        down shouldContain "pendingSentenceSelection = true"
-        down shouldNotContain "if (!stoppedInertia && hitTestText(event.x, event.y) != null)"
+        // DOWN never expands or clears text selection directly: scrolling drag on an existing
+        // selection must preserve it and handle dragging must not be treated as a tap.
+        down shouldNotContain "clearSelection("
+        down shouldContain "handleAt(event.x, event.y)"
         down shouldNotContain "onCopySelection"
         down shouldNotContain "copySelectionToClipboard()"
         down shouldNotContain "copyCurrentSelection()"
 
-        // The tap-copies-sentence implementation is gone completely.
+        // Tap decisions run on UP via ThreeLevelSelectionLogic and handleSelectionTapUp, never clipboard.
+        val upStart = src.indexOf("MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->")
+        val up = src.substring(upStart)
+        up shouldContain "!dragging"
+        up shouldContain "handleSelectionTapUp(event.x, event.y)"
+
+        val tapBlock = src.substringAfter("private fun handleSelectionTapUp(").substringBefore("\n    }")
+        tapBlock shouldContain "ThreeLevelSelectionLogic.onTap("
+        tapBlock shouldContain "tapInsideSelection = true"
+        tapBlock shouldContain "sentenceForSelection = sentenceSelectionForCurrentRange()"
+        tapBlock shouldNotContain "onCopySelection"
+        tapBlock shouldNotContain "copyCurrentSelection"
+        tapBlock shouldNotContain "copySelectionToClipboard"
         src shouldNotContain "pendingSentenceCopy"
         src shouldNotContain "copySentenceFromSelection"
     }
 
     @Test
-    fun `a tap outside the selection clears on ACTION_UP only and never queues sentence selection`() {
+    fun `move scrolling past slop never clears selection and tap cancel uses clearSelection`() {
         val src = viewSource()
-        val down = downBlock(src)
-        val handleBranch = down.substringAfter("val handle = handleAt(event.x, event.y)")
-        val insideBranch = handleBranch.substringAfter("if (!stoppedInertia && tapInsideSelection(event.x, event.y))")
-
-        // After the inside-selection branch returns, every other position (blank OR other text)
-        // falls through to pendingOutsideDismiss + suppressTapForTouch WITHOUT clearing on DOWN;
-        // there is no hitTestText / sentence-selection call on that path.
-        val outsideBranch = insideBranch.substringAfter("return true", "")
-        (outsideBranch.isNotEmpty()) shouldBe true
-        outsideBranch shouldNotContain "clearSelection("
-        outsideBranch shouldContain "pendingOutsideDismiss = !stoppedInertia"
-        outsideBranch shouldContain "suppressTapForTouch = true"
-        outsideBranch shouldNotContain "pendingSentenceSelection = true"
-        outsideBranch shouldNotContain "hitTestText"
-        outsideBranch shouldNotContain "selectSentenceAt"
-        outsideBranch shouldNotContain "expandSelectionToSentenceAt"
-
-        // MOVE past touchSlop turns into scrolling and cancels pending dismiss without clearing selection.
         val downIdx = src.indexOf("MotionEvent.ACTION_DOWN ->")
         val moveStart = src.indexOf("MotionEvent.ACTION_MOVE ->", downIdx)
         val moveEnd = src.indexOf("MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->", moveStart)
         (moveEnd > moveStart) shouldBe true
         val move = src.substring(moveStart, moveEnd)
-        move shouldContain "pendingOutsideDismiss = false"
+        move shouldContain "dragging = true"
         move shouldNotContain "clearSelection("
 
-        // ACTION_UP clears an un-moved non-inertia outside tap via clearSelection(reason = "tap_outside")
-        // and suppresses page turn (suppressTapForTouch stays true until the common tail).
-        val upStart = src.indexOf("MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->")
-        val up = src.substring(upStart, src.indexOf("// --- 文本选择与复制", upStart))
-        up shouldContain "if (pendingOutsideDismiss)"
-        up shouldContain "clearSelection(reason = \"tap_outside\")"
-    }
-
-    @Test
-    fun `ACTION_UP expands the current selection to its sentence without copying`() {
-        val src = viewSource()
-        val selectBlock = src.substringAfter("private fun expandSelectionToSentenceAt(").substringBefore("\n    }")
-
-        selectBlock shouldContain "val current = selection?.normalized() ?: return false"
-        selectBlock shouldContain "NovelSelectionMath.sentenceSelectionAt("
-        selectBlock shouldContain "selection = current.union(sentence)"
-        selectBlock shouldContain "publishSelectionUi()"
-        selectBlock shouldNotContain "onCopySelection"
-        selectBlock shouldNotContain "copyCurrentSelection"
-        selectBlock shouldNotContain "clearSelection"
-
-        // The ACTION_UP branch hands the tap to expandSelectionToSentenceAt, not to the clipboard.
-        val upStart = src.indexOf("MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->")
-        (upStart >= 0) shouldBe true
-        val up = src.substring(upStart)
-        up shouldContain "pendingSentenceSelection"
-        up shouldContain "expandSelectionToSentenceAt(event.x, event.y)"
-        up shouldNotContain "copySentenceFromSelection"
+        val tapBlock = src.substringAfter("private fun applyThreeLevelDecision(").substringBefore("\n    }")
+        tapBlock shouldContain "ThreeLevelDecision.Action.CLEAR_SELECTION ->"
+        tapBlock shouldContain "clearSelection(reason = d.reason, notify = false)"
+        val clearBlock = src.substringAfter("private fun clearSelection(reason: String = \"user\", notify: Boolean = true) {")
+            .substringBefore("\n    }")
+        clearBlock shouldContain "selectionStage = ThreeLevelStage.NONE"
+        clearBlock shouldContain "selection = null"
     }
 
     @Test
@@ -141,17 +113,16 @@ class NovelSelectionTapCopyTest {
         val src = viewSource()
         val down = downBlock(src)
         down shouldContain "val stoppedInertia = flingActive"
-        down shouldContain "if (selection != null)"
-        down shouldContain "if (!stoppedInertia && tapInsideSelection(event.x, event.y))"
-        down shouldContain "pendingOutsideDismiss = !stoppedInertia"
-        down shouldContain "suppressTapForTouch = true"
-        down shouldContain "if (stoppedInertia)"
+        down shouldContain "if (stoppedInertia) {"
+        down shouldContain "} else if (transientBubbleOpen) {"
+        down shouldContain "suppressTapForTouch = false"
+        down shouldContain "else if (selection == null)"
+        val upBubbleBranch = src.substringAfter("transientBubbleOpen -> {\n                            if (!cancelled")
+        upBubbleBranch shouldContain "handleTransientBubbleOutsideUp(event.x, event.y)"
 
-        val upStart = src.indexOf("MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->")
-        val up = src.substring(upStart, src.indexOf("// --- 文本选择与复制", upStart))
-        up shouldContain "!suppressTapForTouch"
-        up shouldContain "pendingSentenceSelection = false"
-        up shouldContain "suppressTapForTouch = false"
+        val tapBlock = src.substringAfter("private fun handleSelectionTapUp(").substringBefore("\n    }")
+        tapBlock shouldContain "if (d.action == ThreeLevelDecision.Action.IGNORE_AS_READER_TAP) return false"
+        tapBlock shouldContain "preferExistingHighlightMenu = existingHighlight != null"
     }
 
     @Test
@@ -164,8 +135,8 @@ class NovelSelectionTapCopyTest {
         schedule shouldContain
             "if (dragging || !isAttachedToWindow || windowVisibility != View.VISIBLE) return@Runnable"
         schedule shouldContain "val hit = hitTestText(x, y) ?: return@Runnable"
-        schedule shouldContain "glyphSelectionAt(hit)"
-        schedule shouldNotContain "wordSelectionAt"
+        schedule shouldContain "wordSelectionAtHit(hit)"
+        schedule shouldContain "ThreeLevelStage.WORD"
         schedule shouldNotContain "onCopySelection"
     }
 
@@ -277,7 +248,12 @@ class NovelSelectionTapCopyTest {
             .substringBefore("Paints one underline style")
         pinyinBlock shouldNotContain "underline"
         src shouldNotContain "private fun drawUnderlineSegment("
-        src shouldContain "drawUnderlineRun(canvas, underlineLeft, underlineRight, baseline, paint.textSize, underlineStyle)"
+        src shouldContain "drawUnifiedLineUnderlines("
+        src shouldContain "NoteUnderlineResolver.splitRunUnderline("
+        val unifiedBlock = src.substringAfter("private fun drawUnifiedLineUnderlines(")
+            .substringBefore("private fun drawDecorationsByLayout(")
+        unifiedBlock shouldContain "val bodyStart = seg.bodyStart.coerceIn(0, layout.text.length)"
+        unifiedBlock shouldNotContain "coerceIn(0, lineStart)"
 
         // Handles stay attached to the selection band instead of the old scaled line bottom.
         val handleBlock = src.substringAfter("private fun handlePositions(")

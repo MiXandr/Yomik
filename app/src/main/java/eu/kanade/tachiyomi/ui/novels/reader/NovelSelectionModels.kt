@@ -47,4 +47,30 @@ data class SegmentRawRange(
     val rawStart: Int,
     val rawEnd: Int,
     val colorArgb: Int,
+    val markId: String = "",
 )
+
+/** 批注下划线范围（rawText UTF-16 半开区间），colorArgb 已由宿主解析为非空批注色。 */
+data class NoteUnderlineSpan(
+    val noteId: String,
+    val segmentIndex: Int,
+    val rawStart: Int,
+    val rawEnd: Int,
+    val colorArgb: Int,
+    val updatedAt: Long = 0L,
+)
+
+/** 正文右侧边缘书签图标锚点（rawText UTF-16 位置）。 */
+data class BookmarkMarkerSpan(
+    val bookmarkId: String,
+    val segmentIndex: Int,
+    val rawOffset: Int,
+    val colorArgb: Int,
+)
+
+/** 用户直接点击正文已有标记（下划线 / 高亮背景 / 书签图标）时回调给宿主。 */
+sealed interface ReaderMarkTap {
+    data class NoteUnderline(val noteId: String, val anchorBounds: NovelSelectionBounds) : ReaderMarkTap
+    data class HighlightBody(val highlightId: String, val anchorBounds: NovelSelectionBounds) : ReaderMarkTap
+    data class BookmarkIcon(val bookmarkId: String, val anchorBounds: NovelSelectionBounds) : ReaderMarkTap
+}

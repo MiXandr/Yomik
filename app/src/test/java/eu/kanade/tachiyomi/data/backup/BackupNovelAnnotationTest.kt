@@ -16,6 +16,7 @@ import kotlinx.serialization.protobuf.ProtoBuf
 import kotlinx.serialization.protobuf.ProtoNumber
 import okio.Buffer
 import org.junit.jupiter.api.Test
+import tachiyomi.domain.novel.annotation.DEFAULT_BOOKMARK_COLOR_ARGB
 import tachiyomi.domain.novel.annotation.NovelBookmarkMark
 import tachiyomi.domain.novel.annotation.NovelHighlight
 import tachiyomi.domain.novel.annotation.NovelNoteMark
@@ -134,6 +135,7 @@ class BackupNovelAnnotationTest {
                 remark = "书签备注",
                 createdAt = 21L,
                 updatedAt = 22L,
+                colorArgb = 0xFFAB12CD.toInt(),
             ),
         ),
     )
@@ -193,6 +195,31 @@ class BackupNovelAnnotationTest {
         )
         BackupNovelNote().toDomain(43L).novelId shouldBe 43L
         BackupNovelBookmark().toDomain(44L).title shouldBe ""
+        BackupNovelBookmark().colorArgb shouldBe 0
+        BackupNovelBookmark().toDomain(44L).colorArgb shouldBe DEFAULT_BOOKMARK_COLOR_ARGB
+    }
+
+    @Test
+    fun `legacy bookmark without tag 26 maps zero color to default and custom color round-trips`() {
+        val legacyBookmark = BackupNovelBookmark(id = "legacy-bm", updatedAt = 10L)
+        legacyBookmark.toDomain(44L).colorArgb shouldBe DEFAULT_BOOKMARK_COLOR_ARGB
+        BackupNovelBookmark(id = "legacy-bm", colorArgb = 0).toDomain(44L).colorArgb shouldBe
+            DEFAULT_BOOKMARK_COLOR_ARGB
+
+        val customColor = 0xFF009688.toInt()
+        val domain = NovelBookmarkMark(
+            id = "bm-color",
+            novelId = 5L,
+            anchor = sampleAnchor(),
+            createdAt = 1L,
+            updatedAt = 2L,
+            colorArgb = customColor,
+        )
+        domain.toBackup().colorArgb shouldBe customColor
+        val bytes = parser.encodeToByteArray(BackupNovelBookmark.serializer(), domain.toBackup())
+        val decoded = parser.decodeFromByteArray(BackupNovelBookmark.serializer(), bytes)
+        decoded.colorArgb shouldBe customColor
+        decoded.toDomain(9L).colorArgb shouldBe customColor
     }
 
     @Test
@@ -246,7 +273,10 @@ class BackupNovelAnnotationTest {
             "n-1", 7L, anchor, "笔记内容",
             colorArgb = 0xFF00FF00.toInt(), createdAt = 300L, updatedAt = 400L,
         )
-        val bookmark = NovelBookmarkMark("b-1", 7L, anchor, "标题", "备注", 500L, 600L)
+        val bookmark = NovelBookmarkMark(
+            "b-1", 7L, anchor, "标题", "备注", 500L, 600L,
+            colorArgb = 0xFF0088CC.toInt(),
+        )
 
         val mappedNovelId = 999L
         val restoredHighlight = highlight.toBackup().toDomain(mappedNovelId)

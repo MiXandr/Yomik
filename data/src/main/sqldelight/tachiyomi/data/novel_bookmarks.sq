@@ -25,6 +25,7 @@ CREATE TABLE IF NOT EXISTS novel_bookmarks(
     updated_at INTEGER NOT NULL,
     title TEXT NOT NULL DEFAULT '',
     remark TEXT NOT NULL DEFAULT '',
+    color_argb INTEGER NOT NULL DEFAULT -10177034,
     FOREIGN KEY(novel_id) REFERENCES novels (_id) ON DELETE CASCADE
 );
 
@@ -60,13 +61,13 @@ INSERT INTO novel_bookmarks(
     start_block, start_utf16, end_block, end_utf16,
     quote_text, quote_tail, quote_length, quote_hash, context_before, context_after,
     start_element_id, end_element_id, fallback_fraction, source_size, source_mtime, anchor_version,
-    created_at, updated_at, title, remark
+    created_at, updated_at, title, remark, color_argb
 ) VALUES (
     :id, :novelId, :chapterKey, :contentRef, :chapterIndexHint, :chapterTitleSnapshot,
     :startBlock, :startUtf16, :endBlock, :endUtf16,
     :quoteText, :quoteTail, :quoteLength, :quoteHash, :contextBefore, :contextAfter,
     :startElementId, :endElementId, :fallbackFraction, :sourceSize, :sourceMtime, :anchorVersion,
-    :createdAt, :updatedAt, :title, :remark
+    :createdAt, :updatedAt, :title, :remark, :colorArgb
 )
 ON CONFLICT(id) DO UPDATE SET
     novel_id = excluded.novel_id,
@@ -92,7 +93,8 @@ ON CONFLICT(id) DO UPDATE SET
     anchor_version = excluded.anchor_version,
     updated_at = excluded.updated_at,
     title = excluded.title,
-    remark = excluded.remark;
+    remark = excluded.remark,
+    color_argb = excluded.color_argb;
 
 insertOrIgnore:
 INSERT OR IGNORE INTO novel_bookmarks(
@@ -100,13 +102,13 @@ INSERT OR IGNORE INTO novel_bookmarks(
     start_block, start_utf16, end_block, end_utf16,
     quote_text, quote_tail, quote_length, quote_hash, context_before, context_after,
     start_element_id, end_element_id, fallback_fraction, source_size, source_mtime, anchor_version,
-    created_at, updated_at, title, remark
+    created_at, updated_at, title, remark, color_argb
 ) VALUES (
     :id, :novelId, :chapterKey, :contentRef, :chapterIndexHint, :chapterTitleSnapshot,
     :startBlock, :startUtf16, :endBlock, :endUtf16,
     :quoteText, :quoteTail, :quoteLength, :quoteHash, :contextBefore, :contextAfter,
     :startElementId, :endElementId, :fallbackFraction, :sourceSize, :sourceMtime, :anchorVersion,
-    :createdAt, :updatedAt, :title, :remark
+    :createdAt, :updatedAt, :title, :remark, :colorArgb
 );
 
 deleteById:

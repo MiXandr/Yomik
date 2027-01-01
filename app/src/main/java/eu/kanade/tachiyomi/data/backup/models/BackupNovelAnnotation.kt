@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.data.backup.models
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.protobuf.ProtoNumber
+import tachiyomi.domain.novel.annotation.DEFAULT_BOOKMARK_COLOR_ARGB
 import tachiyomi.domain.novel.annotation.NovelBookmarkMark
 import tachiyomi.domain.novel.annotation.NovelHighlight
 import tachiyomi.domain.novel.annotation.NovelNoteMark
@@ -102,6 +103,7 @@ data class BackupNovelBookmark(
     @ProtoNumber(23) val remark: String = "",
     @ProtoNumber(24) val createdAt: Long = 0L,
     @ProtoNumber(25) val updatedAt: Long = 0L,
+    @ProtoNumber(26) val colorArgb: Int = 0,
 )
 
 private fun backupAnchor(
@@ -237,6 +239,7 @@ fun BackupNovelBookmark.toDomain(novelId: Long): NovelBookmarkMark = NovelBookma
     remark = remark,
     createdAt = createdAt,
     updatedAt = updatedAt,
+    colorArgb = if (this.colorArgb != 0) this.colorArgb else DEFAULT_BOOKMARK_COLOR_ARGB,
 )
 
 fun NovelHighlight.toBackup(): BackupNovelHighlight = BackupNovelHighlight(
@@ -320,4 +323,5 @@ fun NovelBookmarkMark.toBackup(): BackupNovelBookmark = BackupNovelBookmark(
     remark = remark,
     createdAt = createdAt,
     updatedAt = updatedAt,
+    colorArgb = colorArgb,
 )

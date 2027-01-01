@@ -282,6 +282,7 @@ private data class ViewMarksInput(
     val spec: ChapterSpec?,
     val highlights: List<tachiyomi.domain.novel.annotation.NovelHighlight>,
     val notes: List<tachiyomi.domain.novel.annotation.NovelNoteMark>,
+    val bookmarks: List<tachiyomi.domain.novel.annotation.NovelBookmarkMark>,
     val index: Int,
     val novel: Novel?,
 )
@@ -973,14 +974,18 @@ class NovelReaderViewModel(
     private val _currentSpec = MutableStateFlow<ChapterSpec?>(null)
     val currentSpec: StateFlow<ChapterSpec?> = _currentSpec.asStateFlow()
 
+    private val notesAndBookmarks: StateFlow<Pair<List<tachiyomi.domain.novel.annotation.NovelNoteMark>, List<tachiyomi.domain.novel.annotation.NovelBookmarkMark>>> =
+        combine(annotations.notes, annotations.bookmarks) { nt, bm -> nt to bm }
+            .stateIn(viewModelScope, SharingStarted.Eagerly, Pair(emptyList(), emptyList()))
+
     /** Resolved display-independent raw ranges for the currently visible chapter. */
-    val viewMarks: StateFlow<Pair<List<SegmentRawRange>, List<SegmentRawRange>>> = combine(
+    val viewMarks: StateFlow<ChapterViewMarks> = combine(
         _currentSpec,
         annotations.highlights,
-        annotations.notes,
+        notesAndBookmarks,
         _currentIndex,
         _novel,
-    ) { spec, hl, nt, idx, n -> ViewMarksInput(spec, hl, nt, idx, n) }
+    ) { spec, hl, nb, idx, n -> ViewMarksInput(spec, hl, nb.first, nb.second, idx, n) }
         .map { input ->
             annotations.resolveChapterMarks(
                 spec = input.spec,
@@ -989,13 +994,14 @@ class NovelReaderViewModel(
                 chapters = _chapters.value,
                 allHighlights = input.highlights,
                 allNotes = input.notes,
+                allBookmarks = input.bookmarks,
             )
         }
         .flowOn(Dispatchers.Default)
         .stateIn(
             viewModelScope,
             SharingStarted.Eagerly,
-            Pair(emptyList(), emptyList()),
+            ChapterViewMarks(emptyList(), emptyList(), emptyList()),
         )
 
     private val _prevSpec = MutableStateFlow<ChapterSpec?>(null)
@@ -2859,7 +2865,11 @@ private fun NovelReaderContent(
 
                 // Inner BackHandler registers after the reader-exit handler: close card/panel or
                 // clear selection first, never exit the whole reader while an overlay is active.
-                val transientPanelOpen = activeOverlay is ReaderOverlayUi.HighlightColors || activeOverlay is ReaderOverlayUi.Lookup
+                val transientPanelOpen = activeOverlay is ReaderOverlayUi.HighlightColors ||
+                    activeOverlay is ReaderOverlayUi.Lookup ||
+                    activeOverlay is ReaderOverlayUi.NoteBubble ||
+                    activeOverlay is ReaderOverlayUi.HighlightBubble ||
+                    activeOverlay is ReaderOverlayUi.BookmarkBubble
                 BackHandler(enabled = transientPanelOpen || selectionSnapshot != null) {
                     if (transientPanelOpen) {
                         viewModel.annotations.closeTransientOverlay()
@@ -2884,8 +2894,9 @@ private fun NovelReaderContent(
                 }
 
                 LaunchedEffect(viewMarks, pagedView) {
-                    pagedView?.setPersistentHighlights(viewMarks.first)
-                    pagedView?.setPersistentNoteMarkers(viewMarks.second)
+                    pagedView?.setPersistentHighlights(viewMarks.highlights)
+                    pagedView?.setNoteUnderlineSpans(viewMarks.noteUnderlines)
+                    pagedView?.setBookmarkMarkers(viewMarks.bookmarkMarkers)
                 }
 
                 LaunchedEffect(feedback?.id) {
@@ -2952,8 +2963,16 @@ private fun NovelReaderContent(
                             sourceSize = novel?.fileSize ?: 0L,
                             sourceMtime = novel?.dateModified ?: 0L,
                         )
-                        view.setPersistentHighlights(viewMarks.first)
-                        view.setPersistentNoteMarkers(viewMarks.second)
+                        view.setPersistentHighlights(viewMarks.highlights)
+                        view.setNoteUnderlineSpans(viewMarks.noteUnderlines)
+                        view.setBookmarkMarkers(viewMarks.bookmarkMarkers)
+                        view.onMarkTapListener = viewModel.annotations::onMarkTap
+                        view.setTransientBubbleState(
+                            open = activeOverlay is ReaderOverlayUi.NoteBubble ||
+                                activeOverlay is ReaderOverlayUi.HighlightBubble ||
+                                activeOverlay is ReaderOverlayUi.BookmarkBubble,
+                            onOutsideTap = { viewModel.annotations.closeTransientOverlay() },
+                        )
                         view.setGestureStyle(accentArgb, nextChapterLabel, prevChapterLabel)
                         view.setTapPageTurn(tapPageTurn)
                         view.setThemeBackdrop(theme == NovelReaderTheme.TEXTURE)
@@ -3156,9 +3175,17 @@ private fun NovelReaderContent(
                                             text = { Text(stringResource(MR.strings.novel_open_annotations)) },
                                             onClick = {
                                                 bookmarkMenuOpen = false
-                                                viewModel.annotations.openAnnotationNotebook(0)
+                                                viewModel.annotations.openAnnotationNotebook("all")
                                             },
                                             modifier = Modifier.testTag("open_notebook_menu"),
+                                        )
+                                        androidx.compose.material3.DropdownMenuItem(
+                                            text = { Text(stringResource(MR.strings.novel_bookmark_list_title)) },
+                                            onClick = {
+                                                bookmarkMenuOpen = false
+                                                viewModel.annotations.openAnnotationNotebook("bookmarks")
+                                            },
+                                            modifier = Modifier.testTag("open_bookmark_manager_menu"),
                                         )
                                     }
                                 }
@@ -3413,7 +3440,7 @@ private fun NovelReaderContent(
                                 TextButton(
                                     onClick = {
                                         viewModel.annotations.clearFeedback(fb.id)
-                                        viewModel.annotations.openAnnotationNotebook(0)
+                                        viewModel.annotations.openAnnotationNotebook("all")
                                     },
                                     modifier = Modifier.testTag("feedback_open_notebook"),
                                 ) {
@@ -3607,6 +3634,131 @@ private fun NovelReaderContent(
                 },
                 onEditNote = { note -> viewModel.annotations.openEditNote(note) },
                 onDeleteNote = { id -> interactionScope.launch { viewModel.annotations.deleteNoteById(id) } },
+            )
+        }
+        is ReaderOverlayUi.NoteBubble -> {
+            val note = allNotes.firstOrNull { it.id == ov.noteId }
+            if (note != null) {
+                NoteBubbleCardOverlay(
+                    anchorBounds = ov.anchorBounds,
+                    note = note,
+                    defaultNoteColorArgb = viewModel.annotations.defaultNoteColorArgb,
+                    background = background,
+                    foreground = foreground,
+                    onClose = { viewModel.annotations.closeTransientOverlay() },
+                    onSaveEdit = { text, color ->
+                        interactionScope.launch { viewModel.annotations.updateNoteInline(ov.noteId, text, color) }
+                    },
+                    onRecolor = { color ->
+                        interactionScope.launch { viewModel.annotations.recolorNote(ov.noteId, color) }
+                    },
+                    onCustomColorClick = {
+                        viewModel.annotations.openMarkColorPicker(
+                            "note", note.id, note.colorArgb ?: viewModel.annotations.defaultNoteColorArgb, ov.anchorBounds,
+                        )
+                    },
+                    onDelete = {
+                        interactionScope.launch { viewModel.annotations.deleteNoteWithUndo(ov.noteId) }
+                    },
+                )
+            }
+        }
+        is ReaderOverlayUi.HighlightBubble -> {
+            val hl = allHighlights.firstOrNull { it.id == ov.highlightId }
+            if (hl != null) {
+                HighlightBubbleCardOverlay(
+                    anchorBounds = ov.anchorBounds,
+                    highlight = hl,
+                    background = background,
+                    foreground = foreground,
+                    onClose = { viewModel.annotations.closeTransientOverlay() },
+                    onRecolor = { color -> interactionScope.launch { viewModel.annotations.updateHighlightColorById(ov.highlightId, color) } },
+                    onCustomColorClick = {
+                        viewModel.annotations.openMarkColorPicker("highlight", hl.id, hl.colorArgb, ov.anchorBounds)
+                    },
+                    onAddNote = { viewModel.annotations.openNewNoteForHighlight(hl) },
+                    onAddBookmark = { viewModel.annotations.addBookmarkForHighlight(hl) },
+                    onCopyText = { viewModel.annotations.copyHighlightText(hl) },
+                    onDelete = { interactionScope.launch { viewModel.annotations.deleteHighlightWithUndo(ov.highlightId) } },
+                )
+            }
+        }
+        is ReaderOverlayUi.BookmarkBubble -> {
+            val bm = allBookmarks.firstOrNull { it.id == ov.bookmarkId }
+            if (bm != null) {
+                BookmarkBubbleCardOverlay(
+                    anchorBounds = ov.anchorBounds,
+                    bookmark = bm,
+                    chapterTitle = bm.anchor.chapterTitleSnapshot.ifBlank {
+                        chapters.getOrNull(bm.anchor.chapterIndexHint)?.title.orEmpty()
+                    },
+                    background = background,
+                    foreground = foreground,
+                    onClose = { viewModel.annotations.closeTransientOverlay() },
+                    onSaveRemark = { remark -> interactionScope.launch { viewModel.annotations.updateBookmarkRemark(ov.bookmarkId, remark) } },
+                    onRecolor = { color -> interactionScope.launch { viewModel.annotations.recolorBookmark(ov.bookmarkId, color) } },
+                    onCustomColorClick = {
+                        viewModel.annotations.openMarkColorPicker("bookmark", bm.id, bm.colorArgb, ov.anchorBounds)
+                    },
+                    onJump = {
+                        viewModel.annotations.closeTransientOverlay()
+                        viewModel.jumpToAnchor(bm.anchor, bm.colorArgb, allowFractionFallback = true)
+                    },
+                    onDelete = { interactionScope.launch { viewModel.annotations.deleteBookmarkWithUndo(ov.bookmarkId) } },
+                )
+            }
+        }
+        is ReaderOverlayUi.MarkColorPicker -> {
+            ReaderHexColorPickerDialog(
+                title = stringResource(MR.strings.novel_selection_custom_color),
+                initialColorArgb = ov.initialColorArgb,
+                background = background,
+                foreground = foreground,
+                onDismiss = { viewModel.annotations.closeTransientOverlay() },
+                onConfirm = { color -> viewModel.annotations.applyMarkColorFromPicker(ov.kind, ov.targetId, color) },
+            )
+        }
+        is ReaderOverlayUi.MarksCenter -> {
+            val chapterPairs = chapters.mapIndexed { idx, ch ->
+                val key = if (novel != null) {
+                    ReaderAnnotationUiLogic.chapterKeyFor(
+                        novel.format, novel.type, ch.internalHref, ch.filePath, ch.startOffset, idx,
+                    )
+                } else {
+                    idx.toString()
+                }
+                key to ch.title
+            }
+            ReaderMarksCenterSheet(
+                chapterKeysAndTitles = chapterPairs,
+                highlights = allHighlights,
+                notes = allNotes,
+                bookmarks = allBookmarks,
+                defaultNoteColorArgb = viewModel.annotations.defaultNoteColorArgb,
+                initialCategory = ov.initialCategory,
+                background = background,
+                foreground = foreground,
+                onDismiss = { viewModel.annotations.closeTransientOverlay() },
+                onJumpHighlight = { hl ->
+                    viewModel.annotations.closeTransientOverlay()
+                    viewModel.jumpToAnchor(hl.anchor, hl.colorArgb, allowFractionFallback = false)
+                },
+                onJumpNote = { note ->
+                    viewModel.annotations.closeTransientOverlay()
+                    viewModel.jumpToAnchor(note.anchor, note.colorArgb ?: viewModel.annotations.defaultNoteColorArgb, allowFractionFallback = false)
+                },
+                onJumpBookmark = { bm ->
+                    viewModel.annotations.closeTransientOverlay()
+                    viewModel.jumpToAnchor(bm.anchor, bm.colorArgb, allowFractionFallback = true)
+                },
+                onEditNote = { note -> viewModel.annotations.openNoteBubbleForItem(note.id) },
+                onEditBookmark = { bm -> viewModel.annotations.openBookmarkBubbleForItem(bm.id) },
+                onRecolorHighlight = { id, color ->
+                    interactionScope.launch { viewModel.annotations.updateHighlightColorById(id, color) }
+                },
+                onDeleteHighlights = { ids -> viewModel.annotations.deleteMarksByKindBatch(ids, emptyList(), emptyList()) },
+                onDeleteNotes = { ids -> viewModel.annotations.deleteMarksByKindBatch(emptyList(), ids, emptyList()) },
+                onDeleteBookmarks = { ids -> viewModel.annotations.deleteMarksByKindBatch(emptyList(), emptyList(), ids) },
             )
         }
         else -> Unit

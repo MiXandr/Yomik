@@ -74,13 +74,14 @@ object ReaderAnnotationUiLogic {
         return result
     }
 
-    fun toViewRanges(ranges: List<ResolvedRawRange>, colorArgb: Int): List<SegmentRawRange> =
+    fun toViewRanges(ranges: List<ResolvedRawRange>, colorArgb: Int, markId: String = ""): List<SegmentRawRange> =
         ranges.filter { it.rawEnd > it.rawStart }.map {
             SegmentRawRange(
                 segmentIndex = it.block,
                 rawStart = it.rawStart,
                 rawEnd = it.rawEnd,
                 colorArgb = colorArgb,
+                markId = markId,
             )
         }
 

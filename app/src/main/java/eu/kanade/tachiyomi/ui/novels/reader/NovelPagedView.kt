@@ -1745,25 +1745,36 @@ class NovelPagedView(
     private var chapterAnchorSourceSize: Long = 0L
     private var chapterAnchorSourceMtime: Long = 0L
 
-    // 持久高亮 / 批注标记（按 segmentIndex 分桶，绘制时只查当前段，绝不每段扫全表）。
+    // 持久高亮 / 批注下划线 / 书签图标标记（按 segmentIndex 分桶，绘制时只查当前段，绝不每段扫全表）。
     private var persistentHighlightBuckets: Map<Int, List<SegmentRawRange>> = emptyMap()
-    private var persistentNoteBuckets: Map<Int, List<SegmentRawRange>> = emptyMap()
+    private var noteUnderlineBuckets: Map<Int, List<NoteUnderlineSpan>> = emptyMap()
+    private var noteUnderlineResolverBuckets: Map<Int, List<tachiyomi.domain.novel.annotation.NoteUnderlineResolver.NoteSpan>> = emptyMap()
+    private var bookmarkMarkerBuckets: Map<Int, List<BookmarkMarkerSpan>> = emptyMap()
+    private val bookmarkIconScreenRects = ArrayList<Pair<String, android.graphics.RectF>>()
+    private var lastNoteUnderlineSpans: List<NoteUnderlineSpan> = emptyList()
+    private var lastBookmarkMarkers: List<BookmarkMarkerSpan> = emptyList()
+
+    // 三级文字选择状态（无选择 / 自动选词 / 自动选句 / 手动调整）
+    private var selectionStage: ThreeLevelStage = ThreeLevelStage.NONE
+    private val icuWordBreakIterator: android.icu.text.BreakIterator by lazy {
+        android.icu.text.BreakIterator.getWordInstance(java.util.Locale.getDefault())
+    }
+    private var transientBubbleOpen: Boolean = false
+    private var onTransientBubbleOutsideTap: (() -> Unit)? = null
+    var onMarkTapListener: ((ReaderMarkTap) -> Unit)? = null
     private var marksVersion: Int = 0
     private val markHighlightPaint = Paint().apply {
         isAntiAlias = false
         style = Paint.Style.FILL
         alpha = 255
     }
-    private val markNotePaint = Paint().apply {
-        isAntiAlias = true
-        style = Paint.Style.STROKE
-        strokeCap = Paint.Cap.ROUND
-    }
-    private val markDotPaint = Paint().apply {
+
+    private val markBookmarkPaint = Paint().apply {
         isAntiAlias = true
         style = Paint.Style.FILL
-        alpha = 255
+        alpha = 240
     }
+    private val bookmarkIconPath = android.graphics.Path()
     private val markXBuf = FloatArray(2)
     private val segmentMarkBandCache = HashMap<TextSegment, SegmentMarkBandCache>()
 
@@ -3513,6 +3524,7 @@ class NovelPagedView(
         lineTop: Float,
         paint: TextPaint,
         seg: TextSegment,
+        segmentIndex: Int,
         justify: Boolean,
     ) {
         val text = layout.text
@@ -3539,6 +3551,7 @@ class NovelPagedView(
             drawDecorationsByLayout(
                 canvas, layout, line, maxOf(start, seg.bodyStart), last, baseline, lineTop, paint, seg,
             )
+            drawUnifiedLineUnderlines(canvas, layout, line, baseline, paint, seg, segmentIndex)
             return
         }
 
@@ -3548,12 +3561,6 @@ class NovelPagedView(
             justifiedWidthsBuf = FloatArray(count.coerceAtLeast(128))
         }
         paint.getTextWidths(text, start, last, justifiedWidthsBuf)
-        // Every underline style is one continuous run for the whole drawn line slice, so the
-        // extent is accumulated across glyphs (including whitespace between them) and painted
-        // once below. Per-glyph restarting produced ragged dash stubs and inconsistent gaps.
-        val underlineStyle = seg.underlineStyle.takeIf { it != NovelUnderlineStyle.NONE }
-        var underlineLeft = Float.NaN
-        var underlineRight = Float.NaN
         var x = layout.getLineLeft(line)
         var i = start
         var w = 0
@@ -3561,7 +3568,6 @@ class NovelPagedView(
             val charWidth = justifiedWidthsBuf[w]
             canvas.drawText(text, i, i + 1, x, baseline, paint)
             if (i >= seg.bodyStart) {
-                val cp = text[i].code
                 drawPinyin(
                     canvas = canvas,
                     seg = seg,
@@ -3571,17 +3577,73 @@ class NovelPagedView(
                     lineTop = lineTop,
                     pinyin = seg.pinyin?.getOrNull(i),
                 )
-                if (underlineStyle != null && !Character.isWhitespace(cp) && !Character.isSpaceChar(cp)) {
-                    if (underlineLeft.isNaN()) underlineLeft = x
-                    underlineRight = x + charWidth
-                }
             }
             x += charWidth + step
             i++
             w++
         }
-        if (underlineStyle != null && !underlineLeft.isNaN() && underlineRight > underlineLeft) {
-            drawUnderlineRun(canvas, underlineLeft, underlineRight, baseline, paint.textSize, underlineStyle)
+        drawUnifiedLineUnderlines(canvas, layout, line, baseline, paint, seg, segmentIndex)
+    }
+
+    /**
+     * 全局下划线与批注下划线共用的唯一渲染入口：
+     * - 形态由全局下划线样式决定；批注范围内只替换颜色（全局未开启时画批注色的 SINGLE 单实线）；
+     * - 批注覆盖范围与周围无批注范围按 [NoteUnderlineResolver] 切分为互不重叠的区间，逐段画一次线，
+     *   绝不叠加第二条线，也不会再退化成小圆点。
+     */
+    private fun drawUnifiedLineUnderlines(
+        canvas: Canvas,
+        layout: Layout,
+        line: Int,
+        baseline: Float,
+        paint: TextPaint,
+        seg: TextSegment,
+        segmentIndex: Int,
+    ) {
+        val lineStart = layout.getLineStart(line)
+        var lineEnd = layout.getLineEnd(line)
+        while (lineEnd > lineStart && (layout.text[lineEnd - 1] == '\n' || layout.text[lineEnd - 1] == '\r')) lineEnd--
+        // 不能用 lineStart 夹 bodyStart：首行 lineStart 常为 0（小于排版前缀 bodyStart），会把 bodyStart 压成 0，
+        // 使 raw 偏移映射 display 偏移时漏掉首行缩进长度，导致下划线左移且宽度缩水。
+        val bodyStart = seg.bodyStart.coerceIn(0, layout.text.length)
+        val runStart = maxOf(lineStart, bodyStart)
+        if (lineEnd <= runStart || seg.rawText.isEmpty()) return
+        val noteSpans = noteUnderlineResolverBuckets[segmentIndex]
+        val hasNotes = !noteSpans.isNullOrEmpty()
+        val globalStyle = seg.underlineStyle
+        if (globalStyle == NovelUnderlineStyle.NONE && !hasNotes) return
+
+        val rawStart = (runStart - bodyStart).coerceIn(0, seg.rawText.length)
+        val rawEnd = (lineEnd - bodyStart).coerceIn(rawStart, seg.rawText.length)
+        if (rawEnd <= rawStart) return
+        val defaultGlobalColor = withAlpha(paint.color, 0.88f)
+        val resolved = tachiyomi.domain.novel.annotation.NoteUnderlineResolver.splitRunUnderline(
+            runStartUtf16 = rawStart,
+            runEndUtf16 = rawEnd,
+            globalStyle = globalStyle,
+            globalColorArgb = defaultGlobalColor,
+            noteSpans = noteSpans.orEmpty(),
+        )
+        for (part in resolved) {
+            if (!part.visible) continue
+            val fromDisp = (part.startUtf16 + bodyStart).coerceIn(runStart, lineEnd)
+            val toDisp = (part.endUtf16 + bodyStart).coerceIn(fromDisp, lineEnd)
+            if (toDisp <= fromDisp) continue
+            if (!computeMarkX(seg, layout, line, fromDisp, toDisp)) continue
+            val left = markXBuf[0]
+            val right = markXBuf[1]
+            val overlapsNote = hasNotes && noteSpans!!.any {
+                part.startUtf16 < it.endUtf16 && part.endUtf16 > it.startUtf16
+            }
+            drawUnderlineRun(
+                canvas = canvas,
+                startX = left,
+                endX = right,
+                baseline = baseline,
+                textSize = paint.textSize,
+                style = part.style,
+                colorOverride = if (overlapsNote) part.colorArgb else null,
+            )
         }
     }
 
@@ -3596,26 +3658,15 @@ class NovelPagedView(
         paint: TextPaint,
         seg: TextSegment,
     ) {
-        val pinyin = seg.pinyin
-        val style = seg.underlineStyle
-        if (pinyin == null && style == NovelUnderlineStyle.NONE) return
+        val pinyin = seg.pinyin ?: return
         val text = layout.text
         val lineEnd = layout.getLineEnd(line)
-        // All underline styles span the whole line slice as one run (spaces included), so the
-        // horizontal extent is accumulated across glyphs and painted after the loop.
-        val underlineStyle = style.takeIf { it != NovelUnderlineStyle.NONE }
-        var underlineLeft = Float.NaN
-        var underlineRight = Float.NaN
         var i = start
         while (i < last) {
             val cp = Character.codePointAt(text, i)
             val n = Character.charCount(cp)
             val a = layout.getPrimaryHorizontal(i)
             val next = (i + n).coerceAtMost(text.length)
-            // At a wrapping boundary `getPrimaryHorizontal(next)` is the start of the NEXT
-            // line (x = 0), not the right edge of this character. Using it as `b` once drew
-            // the last syllable and underline across the whole line (spotted on-device).
-            // For that one character the natural advance from the paint is the correct edge.
             val b = if (next >= lineEnd) {
                 a + paint.measureText(text, i, next)
             } else {
@@ -3628,18 +3679,9 @@ class NovelPagedView(
                 startX = minOf(a, b),
                 endX = maxOf(a, b),
                 lineTop = lineTop,
-                pinyin = pinyin?.getOrNull(i),
+                pinyin = pinyin.getOrNull(i),
             )
-            if (underlineStyle != null && !Character.isWhitespace(cp) && !Character.isSpaceChar(cp)) {
-                val glyphLeft = minOf(a, b)
-                val glyphRight = maxOf(a, b)
-                if (underlineLeft.isNaN()) underlineLeft = glyphLeft
-                underlineRight = glyphRight
-            }
             i += n
-        }
-        if (underlineStyle != null && !underlineLeft.isNaN() && underlineRight > underlineLeft) {
-            drawUnderlineRun(canvas, underlineLeft, underlineRight, baseline, paint.textSize, underlineStyle)
         }
     }
 
@@ -3683,9 +3725,14 @@ class NovelPagedView(
         baseline: Float,
         textSize: Float,
         style: NovelUnderlineStyle,
+        colorOverride: Int? = null,
     ) {
         if (endX - startX <= 0.01f) return
-        underlinePaint.color = withAlpha(paint.color, 0.88f)
+        underlinePaint.color = if (colorOverride != null) {
+            colorOverride or 0xFF000000.toInt()
+        } else {
+            withAlpha(paint.color, 0.88f)
+        }
         val stroke = NovelUnderlineGeometry.strokeWidth(textSize)
         val y = baseline + NovelUnderlineGeometry.centerOffset(textSize)
         underlinePaint.strokeWidth = stroke
@@ -3812,6 +3859,7 @@ class NovelPagedView(
         // 而且几何与 setLineSpacing 的语义精确一致：
         //   实际行顶 = mult × 自然行顶；行内文字偏移不变。
         val overscanPx = prerenderBufferPx()
+        bookmarkIconScreenRects.clear()
         for ((segmentIndex, seg) in d.segments.withIndex()) {
             val segBottom = seg.docY + seg.height
             // 视口外但落在上下缓冲带里的段也要进入窗口：它们的边缘行会被绘制，只是被屏幕边界裁掉。
@@ -3850,7 +3898,7 @@ class NovelPagedView(
             // 不按行框裁剪：窗口内所有行都真实绘制。屏幕外的部分由 View 按屏幕边界自然裁剪，
             // 屏幕内边缘处的下伸笔画/ascender 也因此不会被行框或旧的行窗口削掉。
             if (persistentHighlightBuckets.isNotEmpty() ||
-                persistentNoteBuckets.isNotEmpty() ||
+                bookmarkMarkerBuckets.isNotEmpty() ||
                 activeFlashSpans.isNotEmpty()
             ) {
                 // 持久高亮与批注标记画在正文 drawBodyLine 之前（段局部坐标），临时选区仍最后最上层。
@@ -3882,6 +3930,7 @@ class NovelPagedView(
                     lineTop = lineTop,
                     paint = segPaint,
                     seg = seg,
+                    segmentIndex = segmentIndex,
                     justify = justifyText && !isLastLine,
                 )
             }
@@ -4301,6 +4350,7 @@ class NovelPagedView(
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     draggingHandle = null
+                    selectionStage = ThreeLevelStage.MANUAL
                     if (selection?.isEmpty == true) {
                         clearSelection(reason = "handle_empty")
                     } else {
@@ -4342,17 +4392,13 @@ class NovelPagedView(
                 pendingSentenceSelection = false
                 suppressTapForTouch = false
                 pendingOutsideDismiss = false
-                // 已有选择时的按下处理：
-                //
-                //  - 按在手柄上   → 立即进入拖手柄模式（上面已提前处理）；
-                //  - 按在**当前选区矩形内** → 保留旧选区到 ACTION_UP；若抬手仍是无移动的轻点，
-                //    就把选区扩展到点击所在位置的完整句子（只并集，不缩小、不复制）。
-                //  - 按在选区外（空白或未选中文字）→ 立即取消选区、隐藏选择框与两侧手柄；
-                //    本次抬手被抑制，不翻页、不切换控制栏、不重新选句、不复制。
-                //  - 正在停止惯性 fling → 只停止滚动，不把同一次触摸重新解释为选择/翻页。
-                if (selection != null) {
+                velocityTracker?.recycle()
+                velocityTracker = VelocityTracker.obtain().apply { addMovement(event) }
+                // 手柄优先级最高：按在手柄上立即进入 MANUAL（手动调整）状态，整条手势不滚动、不翻页。
+                if (selection != null && !transientBubbleOpen) {
                     val handle = handleAt(event.x, event.y)
                     if (handle != null) {
+                        selectionStage = ThreeLevelStage.MANUAL
                         draggingHandle = handle
                         handlePositions(selection!!.normalized())?.let { (startAnchor, endAnchor) ->
                             val anchor = if (handle == NovelSelectionHandle.START) {
@@ -4366,39 +4412,27 @@ class NovelPagedView(
                         cancelSelectionLongPress()
                         velocityTracker?.recycle()
                         velocityTracker = null
-                        // 正在调整选区：暂时收起工具栏，抬手后再按最终选区显示。
                         publishSelectionUi(show = false)
                         onSelectionEvent?.invoke(NovelSelectionEvent.HandleDragging(selectionVersion))
                         return true
                     }
-                    if (!stoppedInertia && tapInsideSelection(event.x, event.y)) {
-                        // 只有点击**已选中的文字**才准备“扩成整句”。点击选区外的任何位置
-                        // （包括其他未选中文字）都必须走下面的取消分支，不能在这里排选句。
-                        // 复制只能由工具栏的主动「复制」动作触发（见 copySelectionToClipboard）。
-                        pendingSentenceSelection = true
-                        cancelSelectionLongPress()
-                        velocityTracker?.recycle()
-                        velocityTracker = VelocityTracker.obtain().apply { addMovement(event) }
-                        return true
-                    }
-                    // 点选区外：DOWN 不立即清选区（想滑动阅读时先滑动不应丢选区）；先记待取消标记
-                    // 并抑制翻页。MOVE 超过 touchSlop 滚动则撤销取消，未移动的轻点在 ACTION_UP 才清。
-                    pendingOutsideDismiss = !stoppedInertia
-                    suppressTapForTouch = true
-                    velocityTracker?.recycle()
-                    velocityTracker = VelocityTracker.obtain().apply { addMovement(event) }
-                    return true
                 }
-                velocityTracker?.recycle()
-                velocityTracker = VelocityTracker.obtain().apply { addMovement(event) }
                 if (stoppedInertia) {
-                    // 这一次触摸只负责停下惯性；抬手不得再翻页或切换控制栏。
+                    // 停止惯性：本次手势只停止滚动，绝不翻页或选词。
                     suppressTapForTouch = true
-                } else {
-                    // 长按选词：按住不动到系统长按时长才进入选择；只接受实际正文 glyph 的
-                    // 起点。移动超过 touchSlop（任一方向）都会取消，见 ACTION_MOVE。
+                    cancelSelectionLongPress()
+                } else if (transientBubbleOpen) {
+                    // 气泡打开时的轻点在 ACTION_UP 走 handleTransientBubbleOutsideUp（关气泡或切标记），
+                    // 这里不能置 suppressTapForTouch = true，否则 UP 的 !suppressTapForTouch 条件永远不满足。
+                    suppressTapForTouch = false
+                    cancelSelectionLongPress()
+                } else if (selection == null) {
+                    // 仅无选区时排长按（长按也进入选词状态，长按抬手不会二次触发轻点选句）。
+                    // 已有选区时 DOWN 不排长按，避免“第二次点击被系统误判为新的独立长按”。
                     scheduleSelectionLongPress(event.x, event.y)
                 }
+                // 注意：有选区时点在选区外 DOWN 不立即清选区（手指拖动滚动阅读时保留选区），
+                // 所有轻点行为统一在 ACTION_UP 且 `!dragging` 时由 ThreeLevelSelectionLogic 决定。
                 return true
             }
             MotionEvent.ACTION_MOVE -> {
@@ -4516,42 +4550,37 @@ class NovelPagedView(
                         }
                     }
                 } else if (!dragging) {
-                    // ACTION_CANCEL（例如系统边缘手势接管）不触发任何点击动作；
-                    // 长按也不识别为点击翻页（也不切换控制栏），只有快速点击才走点击逻辑。
                     val isLongPress = event.eventTime - downTimeMs > longPressTimeoutMs
-                    // 长按刚触发选择（longPressFired）：这一下抬手只是"选词"的结束，
-                    // 绝不能同时被当成点击去翻页/切换工具栏 —— 这就是需求里要求的
-                    // "不要让单击、长按、拖动、再次点击之间产生操作冲突"。
-                    if (pendingOutsideDismiss) {
-                        pendingOutsideDismiss = false
-                        if (!cancelled) {
-                            clearSelection(reason = "tap_outside")
-                        }
-                    } else if (longPressFired) {
-                        longPressFired = false
-                    } else if (!cancelled && !isLongPress && pendingSentenceSelection) {
-                        // 已选中文字后的轻点：把当前选区扩展到点击位置所在的完整句子。
-                        // 注意这里没有 onCopySelection 调用：复制只能由用户主动点「复制」。
-                        expandSelectionToSentenceAt(event.x, event.y)
-                        pendingSentenceSelection = false
-                    } else if (!cancelled && !isLongPress && !suppressTapForTouch) {
-                        // XHTML internal links take precedence over tap-to-turn / control toggling:
-                        // tapping a clickable range navigates instead of turning the page.
-                        val linkHref = linkAt(event.x, event.y)
-                        if (linkHref != null) {
-                            onLinkClick(linkHref)
-                            return true
-                        }
-                        if (tapPageTurn) {
-                            val w = width
-                            when {
-                                event.x < w / 3f -> pageUp()
-                                event.x > 2f * w / 3f -> pageDown()
-                                else -> onToggleControls()
+                    when {
+                        transientBubbleOpen -> {
+                            if (!cancelled && !isLongPress && !suppressTapForTouch) {
+                                handleTransientBubbleOutsideUp(event.x, event.y)
                             }
-                        } else {
-                            // 点击两侧翻页关闭：点击屏幕不再翻页，仅开关控制栏。
-                            onToggleControls()
+                            suppressTapForTouch = true
+                        }
+                        longPressFired -> {
+                            // 长按已触发选词：本次抬手只属于选词结束，绝不触发翻页/选句/取消。
+                            longPressFired = false
+                        }
+                        !cancelled && !isLongPress && !suppressTapForTouch -> {
+                            val consumedBySelectionOrMark = handleSelectionTapUp(event.x, event.y)
+                            if (!consumedBySelectionOrMark) {
+                                val linkHref = linkAt(event.x, event.y)
+                                if (linkHref != null) {
+                                    onLinkClick(linkHref)
+                                    return true
+                                }
+                                if (tapPageTurn) {
+                                    val w = width
+                                    when {
+                                        event.x < w / 3f -> pageUp()
+                                        event.x > 2f * w / 3f -> pageDown()
+                                        else -> onToggleControls()
+                                    }
+                                } else {
+                                    onToggleControls()
+                                }
+                            }
                         }
                     }
                 } else if (abs(vY) > flingMinVelocity) {
@@ -5110,24 +5139,317 @@ class NovelPagedView(
      *    首行缩进和列表标记不会进入选区/复制结果；
      *  - 只修改 [selection]，绝不调用 [onCopySelection]；复制只能由工具栏主动触发。
      */
-    private fun expandSelectionToSentenceAt(x: Float, y: Float): Boolean {
-        val current = selection?.normalized() ?: return false
-        val hit = hitTestText(x, y) ?: return false
+    private fun sentenceSelectionForCurrentRange(): NovelSelection? {
+        val current = selection ?: return null
+        val d = activeDoc() ?: return null
+        return ThreeLevelSelectionLogic.sentenceSelectionForCurrent(
+            current = current,
+            segmentRawTextAt = { idx -> d.segments.getOrNull(idx)?.rawText },
+            bodyStartAt = { idx -> d.segments.getOrNull(idx)?.bodyStart ?: 0 },
+            displayLengthAt = { idx -> d.segments.getOrNull(idx)?.text?.length ?: 0 },
+        )
+    }
+
+    /** 基于 ICU 字典分词（android.icu.text.BreakIterator）在 raw 文本内取包含点击字符的完整词。 */
+    private fun wordSelectionAtHit(hit: TextHit): NovelSelection {
         val seg = hit.segment
-        val sentence = NovelSelectionMath.sentenceSelectionAt(
+        val raw = seg.rawText
+        if (raw.isEmpty()) return glyphSelectionAt(hit)
+        val rawOffset = (hit.charIndex - seg.bodyStart).coerceIn(0, raw.length - 1)
+        val boundaries = try {
+            // 以被点字符为中心取 ±1024 字符窗口，避免超长段每帧扫整段；窗口端点对齐代理对。
+            var wStart = (rawOffset - 1024).coerceAtLeast(0)
+            var wEnd = (rawOffset + 1024).coerceAtMost(raw.length)
+            if (wStart > 0 && wStart < raw.length &&
+                Character.isLowSurrogate(raw[wStart]) && Character.isHighSurrogate(raw[wStart - 1])
+            ) wStart--
+            if (wEnd > 0 && wEnd < raw.length &&
+                Character.isLowSurrogate(raw[wEnd]) && Character.isHighSurrogate(raw[wEnd - 1])
+            ) wEnd++
+            icuWordBreakIterator.setText(raw.substring(wStart, wEnd))
+            val list = ArrayList<Int>()
+            var b = icuWordBreakIterator.first()
+            while (b != android.icu.text.BreakIterator.DONE) {
+                list.add(b + wStart)
+                b = icuWordBreakIterator.next()
+            }
+            list.distinct().sorted().toIntArray()
+        } catch (_: Throwable) {
+            null
+        }
+        if (boundaries == null || boundaries.size < 2) return glyphSelectionAt(hit)
+        return ThreeLevelSelectionLogic.wordSelectionForHit(
             segmentIndex = hit.segmentIndex,
-            display = hit.layout.text,
-            raw = seg.rawText,
+            displayText = hit.layout.text,
+            rawText = raw,
             bodyStart = seg.bodyStart,
-            displayOffset = hit.charIndex,
-        ) ?: return false
-        selection = current.union(sentence)
-        draggingHandle = null
-        pendingSentenceSelection = false
-        invalidate()
-        publishSelectionUi()
-        publishSelectionSnapshotEvent()
+            hitDisplayCharIndex = hit.charIndex,
+            boundariesInRaw = boundaries,
+        ) ?: glyphSelectionAt(hit)
+    }
+
+    private fun applyThreeLevelDecision(d: ThreeLevelDecision) {
+        when (d.action) {
+            ThreeLevelDecision.Action.APPLY_SELECTION -> {
+                val s = d.selection?.normalized()
+                if (s != null && !s.isEmpty) {
+                    selectionStage = d.stage
+                    selection = s
+                    selectionVersion += 1
+                    draggingHandle = null
+                    invalidate()
+                    publishSelectionUi()
+                    publishSelectionSnapshotEvent()
+                    onSelectionStarted?.invoke()
+                } else {
+                    clearSelection(reason = d.reason, notify = false)
+                }
+            }
+            ThreeLevelDecision.Action.CLEAR_SELECTION -> {
+                selectionStage = ThreeLevelStage.NONE
+                clearSelection(reason = d.reason, notify = false)
+            }
+            ThreeLevelDecision.Action.KEEP_CURRENT -> {
+                selectionStage = d.stage
+                publishSelectionUi()
+            }
+            ThreeLevelDecision.Action.IGNORE_AS_READER_TAP,
+            ThreeLevelDecision.Action.OPEN_HIGHLIGHT_MENU,
+            -> Unit
+        }
+    }
+
+    /**
+     * 普通轻点抬手处理（只在 `!dragging` 且非取消、非长按时调用）：
+     * 返回 true 表示本次点击已被文字选择/标记消费，绝不翻页或切换控制栏；
+     * 返回 false 仅表示「无选区时点页面空白」，由外层继续原有链接/翻页/开关控制栏逻辑。
+     */
+    private fun handleSelectionTapUp(x: Float, y: Float): Boolean {
+        val current = selection?.normalized()?.takeIf { !it.isEmpty }
+        if (current != null && tapInsideSelection(x, y)) {
+            val word = hitTestText(x, y)?.let { wordSelectionAtHit(it) } ?: current
+            val d = ThreeLevelSelectionLogic.onTap(
+                stage = selectionStage,
+                currentSelection = current,
+                tapInsideSelection = true,
+                tappedWord = word,
+                sentenceForSelection = sentenceSelectionForCurrentRange(),
+            )
+            applyThreeLevelDecision(d)
+            return true
+        }
+
+        // 点在选区外或无选区：正文标记命中优先于新选词（下划线 / 书签图标与字形本体位置不同，不冲突）。
+        noteUnderlineHitAt(x, y)?.let { hitNote ->
+            clearSelectionForMarkTap()
+            onMarkTapListener?.invoke(ReaderMarkTap.NoteUnderline(hitNote.first, hitNote.second))
+            return true
+        }
+        bookmarkIconHitAt(x, y)?.let { (bmId, b) ->
+            clearSelectionForMarkTap()
+            onMarkTapListener?.invoke(ReaderMarkTap.BookmarkIcon(bmId, b))
+            return true
+        }
+
+        val hit = hitTestText(x, y)
+        val existingHighlight = if (current == null && selectionStage == ThreeLevelStage.NONE && hit != null) {
+            highlightHitAt(x, y)
+        } else {
+            null
+        }
+        val word = hit?.let { wordSelectionAtHit(it) }
+        val d = ThreeLevelSelectionLogic.onTap(
+            stage = if (current == null) ThreeLevelStage.NONE else selectionStage,
+            currentSelection = current,
+            tapInsideSelection = false,
+            tappedWord = word,
+            sentenceForSelection = null,
+            preferExistingHighlightMenu = existingHighlight != null,
+        )
+        if (d.action == ThreeLevelDecision.Action.IGNORE_AS_READER_TAP) return false
+        if (d.action == ThreeLevelDecision.Action.OPEN_HIGHLIGHT_MENU && existingHighlight != null) {
+            onMarkTapListener?.invoke(ReaderMarkTap.HighlightBody(existingHighlight.first, existingHighlight.second))
+            return true
+        }
+        applyThreeLevelDecision(d)
         return true
+    }
+
+    private fun clearSelectionForMarkTap() {
+        if (selection != null) {
+            clearSelection(reason = "mark_tap", notify = false)
+        } else {
+            selectionStage = ThreeLevelStage.NONE
+        }
+    }
+
+    /** 临时气泡打开时，气泡外轻点：优先切到被点中的其他标记，否则只关闭气泡，绝不翻页或新选词。 */
+    private fun handleTransientBubbleOutsideUp(x: Float, y: Float) {
+        noteUnderlineHitAt(x, y)?.let { hitNote ->
+            onMarkTapListener?.invoke(ReaderMarkTap.NoteUnderline(hitNote.first, hitNote.second))
+            return
+        }
+        bookmarkIconHitAt(x, y)?.let { (bmId, b) ->
+            onMarkTapListener?.invoke(ReaderMarkTap.BookmarkIcon(bmId, b))
+            return
+        }
+        highlightHitAt(x, y)?.let { (hlId, b) ->
+            onMarkTapListener?.invoke(ReaderMarkTap.HighlightBody(hlId, b))
+            return
+        }
+        onTransientBubbleOutsideTap?.invoke()
+    }
+
+    private fun noteUnderlineHitAt(x: Float, y: Float): Pair<String, NovelSelectionBounds>? {
+        val d = activeDoc() ?: return null
+        val viewTop = scrollOffset()
+        val vh = viewportHeight()
+        val tolX = 6f * gestureDensity
+        val tolY = 9f * gestureDensity
+        var best: NoteUnderlineSpan? = null
+        var bestRect: NovelSelectionBounds? = null
+        var bestDist = Float.MAX_VALUE
+        for ((index, seg) in d.segments.withIndex()) {
+            val spans = noteUnderlineBuckets[index] ?: continue
+            val layout = seg.natural?.layout ?: continue
+            val segTopScreen = topPad + seg.docY - viewTop
+            if (segTopScreen + seg.height < 0 || segTopScreen > vh) continue
+            val leftEdge = (hPad + seg.indentLeftPx).toFloat()
+            val segPaint = seg.paint ?: paint
+            val displayLimit = layout.text.length
+            val bodyStart = seg.bodyStart.coerceIn(0, displayLimit)
+            for (span in spans) {
+                val fromDisp = (span.rawStart + bodyStart).coerceIn(bodyStart, displayLimit)
+                val toDisp = (span.rawEnd + bodyStart).coerceIn(fromDisp, displayLimit)
+                if (toDisp <= fromDisp) continue
+                val l0 = layout.getLineForOffset(fromDisp.coerceAtMost((displayLimit - 1).coerceAtLeast(0)))
+                val l1 = layout.getLineForOffset((toDisp - 1).coerceAtMost((displayLimit - 1).coerceAtLeast(0)))
+                for (line in minOf(l0, l1)..maxOf(l0, l1)) {
+                    if (!computeMarkX(seg, layout, line, fromDisp, toDisp)) continue
+                    val baseline = LineGeometry.scaledBaseline(
+                        layout.getLineTop(line),
+                        layout.getLineBaseline(line),
+                        seg.lineSpacingMult,
+                        seg.pinyinLineExtraPx,
+                        line,
+                    )
+                    val lineScreenY = segTopScreen + baseline
+                    val underlineY = lineScreenY + NovelUnderlineGeometry.centerOffset(segPaint.textSize)
+                    val left = leftEdge + markXBuf[0]
+                    val right = leftEdge + markXBuf[1]
+                    if (x < left - tolX || x > right + tolX) continue
+                    val dist = abs(y - underlineY)
+                    if (dist <= tolY && dist < bestDist) {
+                        bestDist = dist
+                        best = span
+                        bestRect = NovelSelectionBounds(
+                            left = left,
+                            top = underlineY - 10f * gestureDensity,
+                            right = right,
+                            bottom = underlineY + 10f * gestureDensity,
+                        )
+                    }
+                }
+            }
+        }
+        val found = best ?: return null
+        if (found.noteId.isEmpty()) return null
+        val rect = bestRect ?: return null
+        return Pair(found.noteId, rect)
+    }
+
+    private fun bookmarkIconHitAt(x: Float, y: Float): Pair<String, NovelSelectionBounds>? {
+        val tol = 7f * gestureDensity
+        for ((id, r) in bookmarkIconScreenRects.asReversed()) {
+            if (x >= r.left - tol && x <= r.right + tol && y >= r.top - tol && y <= r.bottom + tol) {
+                return Pair(id, NovelSelectionBounds(r.left, r.top, r.right, r.bottom))
+            }
+        }
+        return null
+    }
+
+    private fun highlightHitAt(x: Float, y: Float): Pair<String, NovelSelectionBounds>? {
+        val d = activeDoc() ?: return null
+        val viewTop = scrollOffset()
+        val vh = viewportHeight()
+        var best: Pair<String, NovelSelectionBounds>? = null
+        for ((index, seg) in d.segments.withIndex()) {
+            val spans = persistentHighlightBuckets[index] ?: continue
+            val layout = seg.natural?.layout ?: continue
+            val segTopScreen = topPad + seg.docY - viewTop
+            if (segTopScreen + seg.height < 0 || segTopScreen > vh) continue
+            val leftEdge = (hPad + seg.indentLeftPx).toFloat()
+            val segPaint = seg.paint ?: paint
+            val displayLimit = layout.text.length
+            val bodyStart = seg.bodyStart.coerceIn(0, displayLimit)
+            if (bodyStart >= displayLimit) continue
+            val bands = segmentMarkBands(seg, layout, layout.lineCount, seg.lineSpacingMult, seg.pinyinLineExtraPx, segPaint)
+            for (span in spans) {
+                if (span.markId.isEmpty()) continue
+                val fromDisp = (span.rawStart + bodyStart).coerceIn(bodyStart, displayLimit)
+                val toDisp = (span.rawEnd + bodyStart).coerceIn(fromDisp, displayLimit)
+                if (toDisp <= fromDisp) continue
+                for (line in 0 until layout.lineCount) {
+                    if (!computeMarkX(seg, layout, line, fromDisp, toDisp)) continue
+                    val l = leftEdge + markXBuf[0]
+                    val r = leftEdge + markXBuf[1]
+                    val t = segTopScreen + bands[line * 2]
+                    val b = segTopScreen + bands[line * 2 + 1]
+                    if (x >= l && x <= r && y >= t && y <= b) {
+                        best = Pair(span.markId, NovelSelectionBounds(l, t, r, b))
+                    }
+                }
+            }
+        }
+        return best
+    }
+
+    /** 在正文右侧边距绘制小书签绶带（不压正文文字、不改行高排版），并缓存屏幕矩形供点击命中。 */
+    private fun drawBookmarkIconsForSegment(
+        canvas: Canvas,
+        bookmarks: List<BookmarkMarkerSpan>,
+        seg: TextSegment,
+        layout: Layout,
+        bodyStart: Int,
+        displayLimit: Int,
+        bandTopsBottoms: FloatArray,
+    ) {
+        val iconW = 9f * gestureDensity
+        val iconH = 19f * gestureDensity
+        val notch = 4f * gestureDensity
+        val rightMargin = 5f * gestureDensity
+        val leftEdgeLocal = (hPad + seg.indentLeftPx).toFloat()
+        val transY = topPad + seg.docY - scrollOffset()
+        for (span in bookmarks) {
+            val dispPos = (span.rawOffset + bodyStart).coerceIn(bodyStart, (displayLimit - 1).coerceAtLeast(bodyStart))
+            val line = layout.getLineForOffset(dispPos).coerceIn(0, (layout.lineCount - 1).coerceAtLeast(0))
+            if (line * 2 + 1 >= bandTopsBottoms.size) continue
+            val yTop = bandTopsBottoms[line * 2] - 2f * gestureDensity
+            val yBot = yTop + iconH
+            val xRight = width.toFloat() - rightMargin - leftEdgeLocal
+            val xLeft = xRight - iconW
+            if (xLeft < 0f) continue
+            bookmarkIconPath.reset()
+            bookmarkIconPath.moveTo(xLeft, yTop)
+            bookmarkIconPath.lineTo(xRight, yTop)
+            bookmarkIconPath.lineTo(xRight, yBot)
+            bookmarkIconPath.lineTo((xLeft + xRight) * 0.5f, yBot - notch)
+            bookmarkIconPath.lineTo(xLeft, yBot)
+            bookmarkIconPath.close()
+            markBookmarkPaint.color = span.colorArgb or 0xFF000000.toInt()
+            canvas.drawPath(bookmarkIconPath, markBookmarkPaint)
+            bookmarkIconScreenRects.add(
+                Pair(
+                    span.bookmarkId,
+                    android.graphics.RectF(
+                        xLeft + leftEdgeLocal,
+                        yTop + transY,
+                        xRight + leftEdgeLocal,
+                        yBot + transY,
+                    ),
+                ),
+            )
+        }
     }
 
     /**
@@ -5158,6 +5480,7 @@ class NovelPagedView(
         // Start at the explicit body boundary, not offset 0: selecting the layout-created
         // indentation would draw a highlight over blank space and poison later drags.
         selection = NovelSelection(firstIndex, firstSeg.bodyStart, lastIndex, lastText.length)
+        selectionStage = ThreeLevelStage.MANUAL
         invalidate()
         publishSelectionUi()
         publishSelectionSnapshotEvent()
@@ -5208,10 +5531,14 @@ class NovelPagedView(
      *   [NovelSelectionEvent.Cleared]，但不回调旧 [onSelectionCleared]，保留宿主的复制/操作提示。
      */
     private fun clearSelection(reason: String = "user", notify: Boolean = true) {
+        selectionStage = ThreeLevelStage.NONE
         if (selection == null) {
             draggingHandle = null
             pendingSentenceSelection = false
             pendingOutsideDismiss = false
+            onSelectionUiChanged?.invoke(null)
+            invalidate()
+            onSelectionEvent?.invoke(NovelSelectionEvent.Cleared(reason))
             return
         }
         selection = null
@@ -5587,11 +5914,52 @@ class NovelPagedView(
     }
 
     fun setPersistentNoteMarkers(spans: List<SegmentRawRange>) {
-        if (spans == lastNoteMarkersList) return
-        lastNoteMarkersList = spans
-        persistentNoteBuckets = bucketMarks(spans)
+        // 兼容旧签名：统一转成批注下划线数据，绝不走独立细线/圆点分支。
+        setNoteUnderlineSpans(
+            spans.map { NoteUnderlineSpan(it.markId, it.segmentIndex, it.rawStart, it.rawEnd, it.colorArgb, 0L) },
+        )
+    }
+
+    fun setNoteUnderlineSpans(spans: List<NoteUnderlineSpan>) {
+        if (spans == lastNoteUnderlineSpans) return
+        lastNoteUnderlineSpans = spans
+        val bySeg = HashMap<Int, MutableList<NoteUnderlineSpan>>()
+        val resolverBySeg = HashMap<Int, MutableList<tachiyomi.domain.novel.annotation.NoteUnderlineResolver.NoteSpan>>()
+        for (s in spans) {
+            if (s.rawEnd <= s.rawStart || s.segmentIndex < 0) continue
+            bySeg.getOrPut(s.segmentIndex) { ArrayList() }.add(s)
+            resolverBySeg.getOrPut(s.segmentIndex) { ArrayList() }.add(
+                tachiyomi.domain.novel.annotation.NoteUnderlineResolver.NoteSpan(
+                    startUtf16 = s.rawStart,
+                    endUtf16 = s.rawEnd,
+                    colorArgb = s.colorArgb,
+                    noteId = s.noteId,
+                    updatedAt = s.updatedAt,
+                ),
+            )
+        }
+        noteUnderlineBuckets = bySeg
+        noteUnderlineResolverBuckets = resolverBySeg
         marksVersion++
         invalidate()
+    }
+
+    fun setBookmarkMarkers(spans: List<BookmarkMarkerSpan>) {
+        if (spans == lastBookmarkMarkers) return
+        lastBookmarkMarkers = spans
+        val bySeg = HashMap<Int, MutableList<BookmarkMarkerSpan>>()
+        for (s in spans) {
+            if (s.segmentIndex < 0) continue
+            bySeg.getOrPut(s.segmentIndex) { ArrayList() }.add(s)
+        }
+        bookmarkMarkerBuckets = bySeg
+        marksVersion++
+        invalidate()
+    }
+
+    fun setTransientBubbleState(open: Boolean, onOutsideTap: (() -> Unit)? = null) {
+        transientBubbleOpen = open
+        onTransientBubbleOutsideTap = onOutsideTap
     }
 
     private fun bucketMarks(spans: List<SegmentRawRange>): Map<Int, List<SegmentRawRange>> {
@@ -5878,30 +6246,18 @@ class NovelPagedView(
             }
         }
 
-        val notes = persistentNoteBuckets[segmentIndex]
-        if (!notes.isNullOrEmpty()) {
-            val strokePx = 1.5f * gestureDensity
-            val offsetY = 2f * gestureDensity
-            markNotePaint.strokeWidth = strokePx
-            for (span in notes) {
-                val fromDisp = (span.rawStart + bodyStart).coerceIn(bodyStart, displayLimit)
-                val toDisp = (span.rawEnd + bodyStart).coerceIn(bodyStart, displayLimit)
-                if (toDisp <= fromDisp) continue
-                markNotePaint.color = span.colorArgb.takeIf { it != 0 } ?: selectionHandleColor
-                markNotePaint.color = markNotePaint.color or 0xFF000000.toInt()
-                markDotPaint.color = markNotePaint.color
-                for (line in lines) {
-                    if (line < 0 || line >= layout.lineCount) continue
-                    if (!computeMarkX(seg, layout, line, fromDisp, toDisp)) continue
-                    val lineY = bandTopsBottoms[line * 2 + 1] + offsetY
-                    if (seg.underlineStyle != NovelUnderlineStyle.NONE) {
-                        // 全局下划线开启时改画小圆点，避免与正文装饰下划线混淆。
-                        canvas.drawCircle(markXBuf[0], lineY + strokePx, 2f * gestureDensity, markDotPaint)
-                    } else {
-                        canvas.drawLine(markXBuf[0], lineY, markXBuf[1], lineY, markNotePaint)
-                    }
-                }
-            }
+        // 批注不再在这里画任何额外细线或圆点：批注线已由 drawUnifiedLineUnderlines 与全局下划线共用绘制。
+        val bookmarks = bookmarkMarkerBuckets[segmentIndex]
+        if (!bookmarks.isNullOrEmpty()) {
+            drawBookmarkIconsForSegment(
+                canvas = canvas,
+                bookmarks = bookmarks,
+                seg = seg,
+                layout = layout,
+                bodyStart = bodyStart,
+                displayLimit = displayLimit,
+                bandTopsBottoms = bandTopsBottoms,
+            )
         }
 
         if (activeFlashSpans.isNotEmpty()) {
@@ -5945,14 +6301,16 @@ class NovelPagedView(
         if (hitTestText(x, y) == null) return
         val r = Runnable {
             selectionLongPressRunnable = null
-            // 长按期间已经开始滚动了 → 这是阅读手势，不是选文字。
             if (dragging || !isAttachedToWindow || windowVisibility != View.VISIBLE) return@Runnable
             val hit = hitTestText(x, y) ?: return@Runnable
             longPressFired = true
             longPressConsumed = true
             stopFling()
             stopAuto()
-            selection = glyphSelectionAt(hit)
+            // 长按同样进入文字选择状态（选词级别 WORD），与轻点选词保持同一套词边界。
+            selectionStage = ThreeLevelStage.WORD
+            selection = wordSelectionAtHit(hit)
+            selectionVersion += 1
             performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
             invalidate()
             publishSelectionUi()
@@ -6027,6 +6385,7 @@ class NovelPagedView(
             offset = hit.boundaryOffset,
         )
         selection = updated.selection
+        selectionStage = ThreeLevelStage.MANUAL
         draggingHandle = updated.handle
         selectionVersion += 1
         onSelectionEvent?.invoke(NovelSelectionEvent.HandleDragging(selectionVersion))

@@ -1,6 +1,6 @@
 # Yomik privacy policy
 
-Last updated: 2027-01-01 · applies to version 0.0.6-3
+Last updated: 2027-01-01 · applies to version 0.0.6-5
 
 Yomik is a local-first reader. There is no Yomik account, no Yomik cloud sync, no advertising, and
 Yomik does not include analytics or automatic crash-report upload. Your reading data stays on your

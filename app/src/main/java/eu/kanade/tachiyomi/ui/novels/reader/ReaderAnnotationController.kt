@@ -51,7 +51,28 @@ sealed interface ReaderOverlayUi {
     ) : ReaderOverlayUi
 
     data class Notebook(val initialTab: Int = 0) : ReaderOverlayUi
+
+    data class NoteBubble(val noteId: String, val anchorBounds: NovelSelectionBounds) : ReaderOverlayUi
+    data class HighlightBubble(val highlightId: String, val anchorBounds: NovelSelectionBounds) : ReaderOverlayUi
+    data class BookmarkBubble(val bookmarkId: String, val anchorBounds: NovelSelectionBounds) : ReaderOverlayUi
+
+    data class MarkColorPicker(
+        val kind: String, // "note" / "highlight" / "bookmark"
+        val targetId: String,
+        val initialColorArgb: Int,
+        val anchorBounds: NovelSelectionBounds,
+    ) : ReaderOverlayUi
+
+    data class MarksCenter(val initialCategory: String = "all") : ReaderOverlayUi
 }
+
+val DEFAULT_NOTE_COLOR_ARGB: Int = 0xFF1E88E5.toInt()
+
+data class ChapterViewMarks(
+    val highlights: List<SegmentRawRange>,
+    val noteUnderlines: List<NoteUnderlineSpan>,
+    val bookmarkMarkers: List<BookmarkMarkerSpan>,
+)
 
 data class FeedbackNotice(
     val id: Long,
@@ -214,8 +235,14 @@ class ReaderAnnotationController(
         _overlay.value = ReaderOverlayUi.None
     }
 
-    fun openAnnotationNotebook(tab: Int = 0) {
-        _overlay.value = ReaderOverlayUi.Notebook(initialTab = tab)
+    var defaultNoteColorArgb: Int = DEFAULT_NOTE_COLOR_ARGB
+
+    fun openAnnotationNotebook(category: String = "all") {
+        val normalizedCategory = when (category) {
+            "all", "highlights", "notes", "bookmarks" -> category
+            else -> "all"
+        }
+        _overlay.value = ReaderOverlayUi.MarksCenter(initialCategory = normalizedCategory)
     }
 
     fun openNewNote(snapshot: NovelSelectionSnapshot?) {
@@ -428,8 +455,11 @@ class ReaderAnnotationController(
         chapters: List<ReaderChapter>,
         allHighlights: List<NovelHighlight>,
         allNotes: List<NovelNoteMark>,
-    ): Pair<List<SegmentRawRange>, List<SegmentRawRange>> = withContext(Dispatchers.Default) {
-        if (spec == null || novel == null || chapterIndex !in chapters.indices) return@withContext emptyList<SegmentRawRange>() to emptyList<SegmentRawRange>()
+        allBookmarks: List<NovelBookmarkMark>,
+    ): ChapterViewMarks = withContext(Dispatchers.Default) {
+        if (spec == null || novel == null || chapterIndex !in chapters.indices) {
+            return@withContext ChapterViewMarks(emptyList(), emptyList(), emptyList())
+        }
         val chapter = chapters[chapterIndex]
         val currentKey = ReaderAnnotationUiLogic.chapterKeyFor(
             format = novel.format,
@@ -441,6 +471,7 @@ class ReaderAnnotationController(
         )
         val currentContentRef = ReaderAnnotationUiLogic.contentRefFor(chapter.internalHref)
         val blocks = ReaderAnnotationUiLogic.anchorBlocksForSpec(spec)
+        val validSegmentOrdinals = blocks.mapTo(HashSet()) { it.ordinal }
         fun candidateAnchor(a: TextAnchorV1): Boolean =
             a.chapterKey == currentKey ||
                 (!a.contentRef.isNullOrBlank() && a.contentRef == currentContentRef) ||
@@ -451,20 +482,207 @@ class ReaderAnnotationController(
             if (!candidateAnchor(item.anchor)) continue
             val res = AnchorResolver.resolve(item.anchor, blocks)
             if (res.status != AnchorResolutionStatus.ORPHANED) {
-                hlSpans += ReaderAnnotationUiLogic.toViewRanges(res.ranges, item.colorArgb)
+                hlSpans += ReaderAnnotationUiLogic.toViewRanges(res.ranges, item.colorArgb, markId = item.id)
             }
         }
-        val noteSpans = ArrayList<SegmentRawRange>()
+        val noteSpans = ArrayList<NoteUnderlineSpan>()
         for (item in allNotes) {
             if (!candidateAnchor(item.anchor)) continue
             val res = AnchorResolver.resolve(item.anchor, blocks)
             if (res.status != AnchorResolutionStatus.ORPHANED) {
-                val markerColor = item.colorArgb ?: novelTypeMarkerFallback()
-                noteSpans += ReaderAnnotationUiLogic.toViewRanges(res.ranges, markerColor)
+                val color = item.colorArgb ?: defaultNoteColorArgb
+                for (r in res.ranges) {
+                    if (r.rawEnd <= r.rawStart) continue
+                    noteSpans += NoteUnderlineSpan(
+                        noteId = item.id,
+                        segmentIndex = r.block,
+                        rawStart = r.rawStart,
+                        rawEnd = r.rawEnd,
+                        colorArgb = color,
+                        updatedAt = item.updatedAt,
+                    )
+                }
             }
         }
-        hlSpans to noteSpans
+        val bookmarkIcons = ArrayList<BookmarkMarkerSpan>()
+        for (item in allBookmarks) {
+            val a = item.anchor
+            if (!candidateAnchor(a)) continue
+            if (a.startBlock !in validSegmentOrdinals) continue
+            bookmarkIcons += BookmarkMarkerSpan(
+                bookmarkId = item.id,
+                segmentIndex = a.startBlock,
+                rawOffset = a.startUtf16.coerceAtLeast(0),
+                colorArgb = item.colorArgb,
+            )
+        }
+        ChapterViewMarks(hlSpans, noteSpans, bookmarkIcons)
     }
 
-    private fun novelTypeMarkerFallback(): Int = 0xFF74C0FC.toInt()
+    private fun defaultSheetBubbleBounds(): NovelSelectionBounds {
+        val dm = context.resources.displayMetrics
+        val w = dm.widthPixels.toFloat()
+        val h = dm.heightPixels.toFloat()
+        return NovelSelectionBounds(left = w * 0.2f, top = h * 0.2f, right = w * 0.8f, bottom = h * 0.24f)
+    }
+
+    fun openNoteBubbleForItem(noteId: String) {
+        _overlay.value = ReaderOverlayUi.NoteBubble(noteId, defaultSheetBubbleBounds())
+    }
+
+    fun openBookmarkBubbleForItem(bookmarkId: String) {
+        _overlay.value = ReaderOverlayUi.BookmarkBubble(bookmarkId, defaultSheetBubbleBounds())
+    }
+
+    fun onMarkTap(tap: ReaderMarkTap) {
+        when (tap) {
+            is ReaderMarkTap.NoteUnderline -> {
+                if (notes.value.none { it.id == tap.noteId }) return
+                _overlay.value = ReaderOverlayUi.NoteBubble(noteId = tap.noteId, anchorBounds = tap.anchorBounds)
+            }
+            is ReaderMarkTap.HighlightBody -> {
+                if (highlights.value.none { it.id == tap.highlightId }) return
+                _overlay.value = ReaderOverlayUi.HighlightBubble(highlightId = tap.highlightId, anchorBounds = tap.anchorBounds)
+            }
+            is ReaderMarkTap.BookmarkIcon -> {
+                if (bookmarks.value.none { it.id == tap.bookmarkId }) return
+                _overlay.value = ReaderOverlayUi.BookmarkBubble(bookmarkId = tap.bookmarkId, anchorBounds = tap.anchorBounds)
+            }
+        }
+    }
+
+    suspend fun updateNoteInline(noteId: String, text: String, colorArgb: Int?): Boolean {
+        val trimmed = text.trim()
+        if (trimmed.isEmpty() || trimmed.length > 20_000) return false
+        val existing = notes.value.firstOrNull { it.id == noteId } ?: return false
+        return try {
+            repository.upsertNote(
+                existing.copy(noteText = trimmed, colorArgb = colorArgb, updatedAt = System.currentTimeMillis()),
+            )
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    suspend fun recolorNote(noteId: String, colorArgb: Int) {
+        val existing = notes.value.firstOrNull { it.id == noteId } ?: return
+        repository.upsertNote(existing.copy(colorArgb = colorArgb, updatedAt = System.currentTimeMillis()))
+    }
+
+    suspend fun deleteNoteWithUndo(noteId: String) {
+        val existing = notes.value.firstOrNull { it.id == noteId } ?: return
+        repository.deleteNote(noteId)
+        if (_overlay.value is ReaderOverlayUi.NoteBubble) _overlay.value = ReaderOverlayUi.None
+        emitFeedback(context.stringResource(MR.strings.novel_mark_delete)) {
+            scope.launch { repository.upsertNote(existing) }
+        }
+    }
+
+    suspend fun updateBookmarkRemark(bookmarkId: String, remark: String) {
+        val existing = bookmarks.value.firstOrNull { it.id == bookmarkId } ?: return
+        repository.upsertBookmark(existing.copy(remark = remark, updatedAt = System.currentTimeMillis()))
+    }
+
+    suspend fun recolorBookmark(bookmarkId: String, colorArgb: Int) {
+        val existing = bookmarks.value.firstOrNull { it.id == bookmarkId } ?: return
+        repository.upsertBookmark(existing.copy(colorArgb = colorArgb, updatedAt = System.currentTimeMillis()))
+    }
+
+    suspend fun deleteBookmarkWithUndo(bookmarkId: String) {
+        val existing = bookmarks.value.firstOrNull { it.id == bookmarkId } ?: return
+        repository.deleteBookmark(bookmarkId)
+        if (_overlay.value is ReaderOverlayUi.BookmarkBubble) _overlay.value = ReaderOverlayUi.None
+        emitFeedback(context.stringResource(MR.strings.novel_mark_delete)) {
+            scope.launch { repository.upsertBookmark(existing) }
+        }
+    }
+
+    suspend fun deleteHighlightWithUndo(highlightId: String) {
+        val existing = highlights.value.firstOrNull { it.id == highlightId } ?: return
+        repository.deleteHighlights(listOf(highlightId))
+        if (_overlay.value is ReaderOverlayUi.HighlightBubble) _overlay.value = ReaderOverlayUi.None
+        emitFeedback(context.stringResource(MR.strings.novel_mark_delete)) {
+            scope.launch { repository.saveHighlight(existing) }
+        }
+    }
+
+    fun openNewNoteForHighlight(hl: NovelHighlight) {
+        _overlay.value = ReaderOverlayUi.NoteEditor(
+            noteId = null,
+            initialText = "",
+            quote = hl.anchor.quoteText,
+            initialColorArgb = null,
+            anchor = hl.anchor,
+        )
+    }
+
+    fun addBookmarkForHighlight(hl: NovelHighlight) {
+        scope.launch {
+            try {
+                val now = System.currentTimeMillis()
+                val point = hl.anchor.copy(
+                    endBlock = hl.anchor.startBlock,
+                    endUtf16 = hl.anchor.startUtf16,
+                )
+                repository.upsertBookmark(
+                    NovelBookmarkMark(
+                        id = UUID.randomUUID().toString(),
+                        novelId = novelId,
+                        anchor = point,
+                        title = "",
+                        remark = "",
+                        createdAt = now,
+                        updatedAt = now,
+                    ),
+                )
+                emitFeedback(context.stringResource(MR.strings.novel_bookmark_added))
+            } catch (e: Exception) {
+                emitFeedback(e.message.orEmpty())
+            }
+        }
+    }
+
+    fun copyHighlightText(hl: NovelHighlight) {
+        val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+        cm.setPrimaryClip(android.content.ClipData.newPlainText("Yomik", hl.anchor.quoteText))
+        _overlay.value = ReaderOverlayUi.None
+        emitFeedback(context.stringResource(MR.strings.novel_copied))
+    }
+
+    fun openMarkColorPicker(kind: String, targetId: String, currentColor: Int, bounds: NovelSelectionBounds) {
+        _overlay.value = ReaderOverlayUi.MarkColorPicker(
+            kind = kind,
+            targetId = targetId,
+            initialColorArgb = currentColor,
+            anchorBounds = bounds,
+        )
+    }
+
+    fun applyMarkColorFromPicker(kind: String, targetId: String, colorArgb: Int) {
+        scope.launch {
+            when (kind) {
+                "note" -> recolorNote(targetId, colorArgb)
+                "highlight" -> updateHighlightColorById(targetId, colorArgb)
+                "bookmark" -> recolorBookmark(targetId, colorArgb)
+            }
+        }
+        _overlay.value = ReaderOverlayUi.None
+    }
+
+    fun deleteMarksByKindBatch(
+        highlightIds: List<String>,
+        noteIds: List<String>,
+        bookmarkIds: List<String>,
+    ) {
+        scope.launch {
+            try {
+                if (highlightIds.isNotEmpty()) repository.deleteHighlights(highlightIds)
+                for (id in noteIds) repository.deleteNote(id)
+                for (id in bookmarkIds) repository.deleteBookmark(id)
+            } catch (e: Exception) {
+                emitFeedback(e.message.orEmpty())
+            }
+        }
+    }
 }

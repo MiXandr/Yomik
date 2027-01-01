@@ -743,7 +743,7 @@
     <string name="clear_database_source_item_count">数据库中有 %1$d 部作品未添加到书架</string>
         <string name="privacy_policy">隐私声明</string>
         <string name="about_privacy_policy_summary">了解 Yomik 如何处理本地数据、权限、备份与服务器连接</string>
-        <string name="privacy_policy_body">Yomik 隐私政策\n最后更新：2027-01-01 · 适用于 0.0.6-3\n\nYomik 是本地优先的阅读器。没有 Yomik 账号、没有 Yomik 云同步、没有广告，也不包含分析 SDK 或自动上传崩溃报告。除非你主动导出或连接到自己配置的服务器，阅读数据只保存在本机。\n\n1. 本地书库与阅读数据\nYomik 读取你选择的书库文件夹中的小说和漫画文件，默认位于共享存储的 Yomik/，下设 novel/ 与 comic/。应用还会在自己的私有存储中保存索引、章节进度、阅读统计、分类、设置和服务器列表缓存（SQLite 数据库、SharedPreferences 与缓存文件）。原始书籍不会上传给 Yomik。\n\n2. 文件权限\n选择书库文件夹或备份文件时使用 Android 的存储访问框架（SAF），应用保留你授予的读写权限。主构建版本还提供可选的默认共享文件夹：Android 11+ 需要所有文件访问权限，Android 8–10 需要 WRITE_EXTERNAL_STORAGE；FOSS 构建版本不申请所有文件访问权限，仅使用文件夹选择器。通知权限用于本地备份/恢复和书库通知，拒绝后不影响阅读。\n\n3. 备份\n创建备份和恢复备份使用你选择的 .tachibk 文件。备份可以包含书架条目、分类、书籍与章节元数据、已读标记、阅读位置、高亮、批注、书签、历史、阅读会话以及你勾选的应用设置；不包含书籍文件、封面图片和书库文件夹路径。服务器访问令牌与其他应用内部状态不会写入导出。请把备份当作个人数据：打开它的人可能了解你的阅读内容和进度。\n\n4. 隐藏空间\n隐藏空间只是应用内的可见性过滤，不是加密、不是密码保险库，也不是独立安全容器。文件不会被加密或移动，数据库也没有加密；备份仍可能包含隐藏条目及其阅读进度。能访问设备或应用数据的人仍可能读到这些内容。\n\n5. 远程 YACReader 服务器\n添加兼容 YACReader 的服务器后，Yomik 只会连接你配置的局域网或 Tailscale 地址，并调用其 /v2 接口。Yomik 会向该服务器发送书库、封面/页面和阅读进度请求，并在你主动操作时发送删除请求。服务器配置、可选的访问令牌以及缓存列表/进度保存在应用私有存储中。访问令牌只在 HTTPS 下作为 Authorization 请求头发送；使用 HTTP 时，必须由你为该服务器明确允许明文令牌传输。Yomik 不会把令牌值写入日志。服务器由你或服务提供者运营，具有自己的隐私和保留规则，Yomik 不控制服务器端数据。远程阅读不是跨设备同步服务。\n\n6. 可选诊断信息\nYomik 没有遥测。只有你点击“关于 → 版本”时，本地调试信息才会复制到剪贴板，不会自动发送。Android 或设备厂商可能按操作系统自身的设置收集崩溃信息，这不属于 Yomik 控制的范围。\n\n7. 删除数据\n如需删除应用管理的数据，请打开 Android 设置 → 应用 → Yomik → 存储，清除应用存储空间，或卸载应用。这会删除本机数据库、设置、服务器配置、缓存和 Yomik 保存的阅读统计；不会删除你的原始书籍文件或备份文件，请在文件管理中自行删除。你可以随时在相应界面或文件位置删除备份、服务器配置和书库文件夹。\n\n8. 联系方式\n隐私问题或请求可提交至 https://github.com/MiXandr/Yomik/issues 。Yomik 是开源项目，代码仓库和问题跟踪器公开可访问。</string>
+        <string name="privacy_policy_body">Yomik 隐私政策\n最后更新：2027-01-01 · 适用于 0.0.6-5\n\nYomik 是本地优先的阅读器。没有 Yomik 账号、没有 Yomik 云同步、没有广告，也不包含分析 SDK 或自动上传崩溃报告。除非你主动导出或连接到自己配置的服务器，阅读数据只保存在本机。\n\n1. 本地书库与阅读数据\nYomik 读取你选择的书库文件夹中的小说和漫画文件，默认位于共享存储的 Yomik/，下设 novel/ 与 comic/。应用还会在自己的私有存储中保存索引、章节进度、阅读统计、分类、设置和服务器列表缓存（SQLite 数据库、SharedPreferences 与缓存文件）。原始书籍不会上传给 Yomik。\n\n2. 文件权限\n选择书库文件夹或备份文件时使用 Android 的存储访问框架（SAF），应用保留你授予的读写权限。主构建版本还提供可选的默认共享文件夹：Android 11+ 需要所有文件访问权限，Android 8–10 需要 WRITE_EXTERNAL_STORAGE；FOSS 构建版本不申请所有文件访问权限，仅使用文件夹选择器。通知权限用于本地备份/恢复和书库通知，拒绝后不影响阅读。\n\n3. 备份\n创建备份和恢复备份使用你选择的 .tachibk 文件。备份可以包含书架条目、分类、书籍与章节元数据、已读标记、阅读位置、高亮、批注、书签、历史、阅读会话以及你勾选的应用设置；不包含书籍文件、封面图片和书库文件夹路径。服务器访问令牌与其他应用内部状态不会写入导出。请把备份当作个人数据：打开它的人可能了解你的阅读内容和进度。\n\n4. 隐藏空间\n隐藏空间只是应用内的可见性过滤，不是加密、不是密码保险库，也不是独立安全容器。文件不会被加密或移动，数据库也没有加密；备份仍可能包含隐藏条目及其阅读进度。能访问设备或应用数据的人仍可能读到这些内容。\n\n5. 远程 YACReader 服务器\n添加兼容 YACReader 的服务器后，Yomik 只会连接你配置的局域网或 Tailscale 地址，并调用其 /v2 接口。Yomik 会向该服务器发送书库、封面/页面和阅读进度请求，并在你主动操作时发送删除请求。服务器配置、可选的访问令牌以及缓存列表/进度保存在应用私有存储中。访问令牌只在 HTTPS 下作为 Authorization 请求头发送；使用 HTTP 时，必须由你为该服务器明确允许明文令牌传输。Yomik 不会把令牌值写入日志。服务器由你或服务提供者运营，具有自己的隐私和保留规则，Yomik 不控制服务器端数据。远程阅读不是跨设备同步服务。\n\n6. 可选诊断信息\nYomik 没有遥测。只有你点击“关于 → 版本”时，本地调试信息才会复制到剪贴板，不会自动发送。Android 或设备厂商可能按操作系统自身的设置收集崩溃信息，这不属于 Yomik 控制的范围。\n\n7. 删除数据\n如需删除应用管理的数据，请打开 Android 设置 → 应用 → Yomik → 存储，清除应用存储空间，或卸载应用。这会删除本机数据库、设置、服务器配置、缓存和 Yomik 保存的阅读统计；不会删除你的原始书籍文件或备份文件，请在文件管理中自行删除。你可以随时在相应界面或文件位置删除备份、服务器配置和书库文件夹。\n\n8. 联系方式\n隐私问题或请求可提交至 https://github.com/MiXandr/Yomik/issues 。Yomik 是开源项目，代码仓库和问题跟踪器公开可访问。</string>
     <!-- P2-28: 许可证页空态 / 隐私政策未配置 -->
     <string name="about_licenses_unavailable">无法从当前版本读取许可证列表</string>
     <!-- 关于 → 版本 → 更新页 -->
@@ -1237,4 +1237,22 @@
     <string name="novel_open_annotations">书签与标注</string>
     <string name="novel_note_saved_color_default">默认</string>
     <string name="novel_jump_to_source">跳转原文</string>
+    <string name="novel_bubble_no_remark">暂无备注</string>
+    <string name="novel_bubble_jump">跳转</string>
+    <string name="novel_mc_title">标记管理</string>
+    <string name="novel_mc_select">多选</string>
+    <string name="novel_mc_done">完成</string>
+    <string name="novel_mc_delete_selected">删除已选 (%1$d)</string>
+    <string name="novel_mc_cat_all">全部</string>
+    <string name="novel_mc_cat_highlights">高亮</string>
+    <string name="novel_mc_cat_notes">批注</string>
+    <string name="novel_mc_cat_bookmarks">书签</string>
+    <string name="novel_mc_search_hint">搜索原文、备注或批注…</string>
+    <string name="novel_mc_all_chapters">全部章节</string>
+    <string name="novel_mc_sort_time_desc">时间 ↓</string>
+    <string name="novel_mc_sort_time_asc">时间 ↑</string>
+    <string name="novel_mc_sort_chapter">按章节</string>
+    <string name="novel_mc_color_label">颜色</string>
+    <string name="novel_mc_color_all">全部颜色</string>
+    <string name="novel_mc_empty">暂无匹配的标记</string>
 </resources>

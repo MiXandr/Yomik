@@ -4,8 +4,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.calculateEndPadding
+import androidx.compose.foundation.layout.calculateStartPadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -33,6 +37,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -392,6 +397,7 @@ private fun NovelDetailContent(
         chapters.asSequence().filter { it.read }.map { it.id }.toHashSet()
     }
     val isEpub = novel.format == NovelFormat.EPUB
+    val density = LocalDensity.current
     // EPUB 目录就绪前显示稳定的加载占位，绝不回退到 DB 平铺旧列表（避免旧 UI → 树形切换）。
     val tocPreparing = isEpub && !tocReady
     Box(modifier = Modifier.fillMaxSize()) {
@@ -406,18 +412,25 @@ private fun NovelDetailContent(
         val chapterListState = rememberLazyListState()
         VerticalFastScroller(
             listState = chapterListState,
-            // 列表内容已自带 contentPadding（含状态栏内边距），拇指轨道同样要让开，
-            // 否则顶部一段轨道会被工具栏遮住。
+            // LazyColumn 的内边距统一放在 contentPadding 参数里（修改器不再外层扣掉 88dp），
+            // 因此列表视口本身一直铺到屏幕底部，下方不再出现只有背景板的空白带。
+            // VerticalFastScroller 内部已减去 listState.layoutInfo.afterContentPadding，
+            // 这里 bottomContentPadding 传 0.dp 避免重复扣除底部预留。
             topContentPadding = contentPadding.calculateTopPadding(),
-            // LazyColumn 的底部留白（Scaffold 底部内边距 + 给悬浮按钮预留的 88dp）是加在
-            // modifier 上的；滚动条轨道要按同样留白收底，否则拇指会一路画到屏幕最底、
-            // 盖住底部区域（折叠目录时最明显）。
-            bottomContentPadding = contentPadding.calculateBottomPadding() + 88.dp,
+            bottomContentPadding = 0.dp,
             endContentPadding = contentPadding.calculateEndPadding(LocalLayoutDirection.current),
         ) {
             LazyColumn(
-                // 底部留出悬浮按钮的高度，避免最后一行章节被按钮盖住。
-                modifier = Modifier.fillMaxSize().padding(contentPadding).padding(bottom = 88.dp),
+                // 视口 fillMaxSize 铺满整个章节区到底部（系统导航栏上沿），不再在 LazyColumn 外层扣 88dp
+                // 或叠加 FAB 高度留白：最后一行下面只保留系统导航栏 inset，右侧按钮悬浮在列表之上共存，
+                // 按钮旁边的章节行一路铺到底部且可以直接点击。
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    top = contentPadding.calculateTopPadding(),
+                    bottom = with(density) { WindowInsets.navigationBars.getBottom(density).toDp() },
+                    start = contentPadding.calculateStartPadding(LocalLayoutDirection.current),
+                    end = contentPadding.calculateEndPadding(LocalLayoutDirection.current),
+                ),
                 state = chapterListState,
             ) {
                 item {

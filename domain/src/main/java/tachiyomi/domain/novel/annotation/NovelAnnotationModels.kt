@@ -59,4 +59,8 @@ data class NovelBookmarkMark(
     val remark: String = "",
     val createdAt: Long,
     val updatedAt: Long,
+    val colorArgb: Int = DEFAULT_BOOKMARK_COLOR_ARGB,
 )
+
+/** Default bookmark color (#64B5F6, ARGB 0xFF64B5F6). Must match SQL DEFAULT in novel_bookmarks.sq. */
+const val DEFAULT_BOOKMARK_COLOR_ARGB: Int = -10177034

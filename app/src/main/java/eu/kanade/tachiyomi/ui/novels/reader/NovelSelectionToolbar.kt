@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -194,7 +195,7 @@ private fun NovelSelectionToolbarSurface(
         Column {
             Row(
                 modifier = Modifier
-                    .height(46.dp)
+                    .height(40.dp)
                     .horizontalScroll(rememberScrollState()),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -237,7 +238,7 @@ private fun NovelSelectionToolbarSurface(
                 val moreLabel = stringResource(MR.strings.novel_selection_more)
                 Box(
                     modifier = Modifier
-                        .size(width = 36.dp, height = 46.dp)
+                        .size(width = 36.dp, height = 40.dp)
                         .clickable(role = Role.Button, onClick = { moreExpanded = true })
                         .semantics { contentDescription = moreLabel },
                     contentAlignment = Alignment.Center,
@@ -304,7 +305,7 @@ private fun NovelSelectionToolbarSurface(
                         label = stringResource(MR.strings.novel_selection_custom_color),
                         ink = ink,
                         emphasized = false,
-                        horizontalPadding = 6.dp,
+                        horizontalPadding = 12.dp,
                         onClick = onCustomColorClick,
                     )
                     if (hasOverlappingHighlight) {
@@ -312,7 +313,7 @@ private fun NovelSelectionToolbarSurface(
                             label = stringResource(MR.strings.novel_selection_remove_highlight),
                             ink = ink,
                             emphasized = false,
-                            horizontalPadding = 6.dp,
+                            horizontalPadding = 12.dp,
                             onClick = onRemoveHighlight,
                         )
                     }
@@ -337,12 +338,12 @@ private fun SelectionToolbarAction(
     label: String,
     ink: Color,
     emphasized: Boolean,
-    horizontalPadding: androidx.compose.ui.unit.Dp = 8.dp,
+    horizontalPadding: androidx.compose.ui.unit.Dp = 15.dp,
     onClick: () -> Unit,
 ) {
     Box(
         modifier = Modifier
-            .height(44.dp)
+            .fillMaxHeight()
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = horizontalPadding),
         contentAlignment = Alignment.Center,
@@ -351,7 +352,6 @@ private fun SelectionToolbarAction(
             text = label,
             color = ink,
             style = MaterialTheme.typography.labelLarge.copy(
-                fontSize = 13.sp,
                 fontWeight = if (emphasized) FontWeight.SemiBold else FontWeight.Medium,
             ),
             maxLines = 1,

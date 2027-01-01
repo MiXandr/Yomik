@@ -1,0 +1,3 @@
+-- 迁移 25（v25 -> v26）：为小说书签新增颜色列 color_argb。
+-- 默认值与 novel_bookmarks.sq 一致（ARGB 0xFF64B5F6 = -10177034），老数据自动获得默认书签蓝。
+ALTER TABLE novel_bookmarks ADD COLUMN color_argb INTEGER NOT NULL DEFAULT -10177034;
