@@ -314,7 +314,7 @@ class P0P1DataVerificationTest {
         }
         val r18 = DatabaseSchemaPreflight.repairIfNeeded(part18, Database.Schema.version)
         assertEquals("18 must advance to 19 so SQLDelight skips 18.sqm", 19L, r18.versionAfter)
-        assertEquals(24L, migrateOnlyDriver(part18))
+        assertEquals(Database.Schema.version, migrateOnlyDriver(part18))
 
         val check18 = SQLiteDatabase.openDatabase(part18.absolutePath, null, SQLiteDatabase.OPEN_READONLY)
         check18.use { db ->

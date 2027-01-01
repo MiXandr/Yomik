@@ -1,0 +1,104 @@
+CREATE TABLE IF NOT EXISTS novel_notes(
+    id TEXT NOT NULL PRIMARY KEY,
+    novel_id INTEGER NOT NULL,
+    chapter_key TEXT NOT NULL,
+    content_ref TEXT,
+    chapter_index_hint INTEGER NOT NULL DEFAULT -1,
+    chapter_title_snapshot TEXT NOT NULL DEFAULT '',
+    start_block INTEGER NOT NULL,
+    start_utf16 INTEGER NOT NULL,
+    end_block INTEGER NOT NULL,
+    end_utf16 INTEGER NOT NULL,
+    quote_text TEXT NOT NULL DEFAULT '',
+    quote_tail TEXT NOT NULL DEFAULT '',
+    quote_length INTEGER NOT NULL DEFAULT 0,
+    quote_hash TEXT NOT NULL DEFAULT '',
+    context_before TEXT NOT NULL DEFAULT '',
+    context_after TEXT NOT NULL DEFAULT '',
+    start_element_id TEXT,
+    end_element_id TEXT,
+    fallback_fraction REAL NOT NULL DEFAULT 0,
+    source_size INTEGER NOT NULL DEFAULT 0,
+    source_mtime INTEGER NOT NULL DEFAULT 0,
+    anchor_version INTEGER NOT NULL DEFAULT 1,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    note_text TEXT NOT NULL,
+    color_argb INTEGER,
+    FOREIGN KEY(novel_id) REFERENCES novels (_id) ON DELETE CASCADE
+);
+
+CREATE INDEX IF NOT EXISTS idx_novel_notes_chapter_pos
+    ON novel_notes(novel_id, chapter_key, start_block, start_utf16);
+CREATE INDEX IF NOT EXISTS idx_novel_notes_novel_updated
+    ON novel_notes(novel_id, updated_at DESC, id);
+
+getByNovelId:
+SELECT *
+FROM novel_notes
+WHERE novel_id = :novelId
+ORDER BY chapter_key ASC, start_block ASC, start_utf16 ASC, end_block ASC, end_utf16 ASC, id ASC;
+
+getById:
+SELECT *
+FROM novel_notes
+WHERE id = :id;
+
+upsert:
+INSERT INTO novel_notes(
+    id, novel_id, chapter_key, content_ref, chapter_index_hint, chapter_title_snapshot,
+    start_block, start_utf16, end_block, end_utf16,
+    quote_text, quote_tail, quote_length, quote_hash, context_before, context_after,
+    start_element_id, end_element_id, fallback_fraction, source_size, source_mtime, anchor_version,
+    created_at, updated_at, note_text, color_argb
+) VALUES (
+    :id, :novelId, :chapterKey, :contentRef, :chapterIndexHint, :chapterTitleSnapshot,
+    :startBlock, :startUtf16, :endBlock, :endUtf16,
+    :quoteText, :quoteTail, :quoteLength, :quoteHash, :contextBefore, :contextAfter,
+    :startElementId, :endElementId, :fallbackFraction, :sourceSize, :sourceMtime, :anchorVersion,
+    :createdAt, :updatedAt, :noteText, :colorArgb
+)
+ON CONFLICT(id) DO UPDATE SET
+    novel_id = excluded.novel_id,
+    chapter_key = excluded.chapter_key,
+    content_ref = excluded.content_ref,
+    chapter_index_hint = excluded.chapter_index_hint,
+    chapter_title_snapshot = excluded.chapter_title_snapshot,
+    start_block = excluded.start_block,
+    start_utf16 = excluded.start_utf16,
+    end_block = excluded.end_block,
+    end_utf16 = excluded.end_utf16,
+    quote_text = excluded.quote_text,
+    quote_tail = excluded.quote_tail,
+    quote_length = excluded.quote_length,
+    quote_hash = excluded.quote_hash,
+    context_before = excluded.context_before,
+    context_after = excluded.context_after,
+    start_element_id = excluded.start_element_id,
+    end_element_id = excluded.end_element_id,
+    fallback_fraction = excluded.fallback_fraction,
+    source_size = excluded.source_size,
+    source_mtime = excluded.source_mtime,
+    anchor_version = excluded.anchor_version,
+    updated_at = excluded.updated_at,
+    note_text = excluded.note_text,
+    color_argb = excluded.color_argb;
+
+insertOrIgnore:
+INSERT OR IGNORE INTO novel_notes(
+    id, novel_id, chapter_key, content_ref, chapter_index_hint, chapter_title_snapshot,
+    start_block, start_utf16, end_block, end_utf16,
+    quote_text, quote_tail, quote_length, quote_hash, context_before, context_after,
+    start_element_id, end_element_id, fallback_fraction, source_size, source_mtime, anchor_version,
+    created_at, updated_at, note_text, color_argb
+) VALUES (
+    :id, :novelId, :chapterKey, :contentRef, :chapterIndexHint, :chapterTitleSnapshot,
+    :startBlock, :startUtf16, :endBlock, :endUtf16,
+    :quoteText, :quoteTail, :quoteLength, :quoteHash, :contextBefore, :contextAfter,
+    :startElementId, :endElementId, :fallbackFraction, :sourceSize, :sourceMtime, :anchorVersion,
+    :createdAt, :updatedAt, :noteText, :colorArgb
+);
+
+deleteById:
+DELETE FROM novel_notes
+WHERE id = :id;

@@ -1,10 +1,7 @@
 package eu.kanade.tachiyomi.ui.search.core
 
-import net.sourceforge.pinyin4j.PinyinHelper
-import net.sourceforge.pinyin4j.format.HanyuPinyinCaseType
-import net.sourceforge.pinyin4j.format.HanyuPinyinOutputFormat
-import net.sourceforge.pinyin4j.format.HanyuPinyinToneType
-import net.sourceforge.pinyin4j.format.HanyuPinyinVCharType
+import eu.kanade.tachiyomi.ui.novels.reader.pinyin.NovelPinyinEngine
+import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -16,12 +13,6 @@ import java.util.concurrent.ConcurrentHashMap
 object PinyinReadings {
 
     private val cache = ConcurrentHashMap<Char, List<String>>()
-
-    private val format = HanyuPinyinOutputFormat().apply {
-        caseType = HanyuPinyinCaseType.LOWERCASE
-        toneType = HanyuPinyinToneType.WITHOUT_TONE
-        vCharType = HanyuPinyinVCharType.WITH_V
-    }
 
     fun isHan(c: Char): Boolean {
         val code = c.code
@@ -38,19 +29,19 @@ object PinyinReadings {
     }
 
     private fun load(c: Char): List<String> {
-        val raw = try {
-            PinyinHelper.toHanyuPinyinStringArray(c, format)?.toList().orEmpty()
-        } catch (_: Throwable) {
-            emptyList()
-        }
+        val raw = NovelPinyinEngine.plainReadingsOf(c.code)
         if (raw.isEmpty()) return emptyList()
-        // Deduplicate and add the common "v"/"u" spelling variants of ü (lv <-> lu, nv <-> nu).
+        // Primary ("v" spelling, ASCII-only) first for PreparedText's flat pinyin string,
+        // plus "u" and literal "ü" variants for polyphonic search compatibility.
         val out = LinkedHashSet<String>()
         for (reading in raw) {
-            val r = reading.lowercase()
+            val r = reading.lowercase(Locale.ROOT)
             if (r.isEmpty()) continue
-            out += r
-            if ('v' in r) out += r.replace('v', 'u')
+            val vForm = r.replace('ü', 'v')
+            val uForm = r.replace('ü', 'u')
+            out += vForm
+            if (uForm != vForm) out += uForm
+            if (r != vForm) out += r
         }
         return out.toList()
     }

@@ -2,21 +2,32 @@ package eu.kanade.tachiyomi.ui.novels.reader
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -27,22 +38,40 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import tachiyomi.i18n.MR
 import tachiyomi.presentation.core.i18n.stringResource
 
 /**
+ * 一级选择工具栏动作顺序（硬约束）：
+ * 复制 → 查词 → 高亮 → 批注 → 书签；全选放在末尾 `⋮` 菜单里。
+ */
+internal val PrimarySelectionActions: List<String> =
+    listOf("copy", "lookup", "highlight", "note", "bookmark")
+
+/** 高亮色板预设色（ARGB）。 */
+internal val SelectionHighlightPresetColors: List<Int> = listOf(
+    0xFFFFE066.toInt(),
+    0xFF8CE99A.toInt(),
+    0xFF74C0FC.toInt(),
+    0xFFFAA2C1.toInt(),
+    0xFFD0BFFF.toInt(),
+)
+
+/**
  * 阅读器专属的文本选择悬浮工具栏。
  *
- * 不是系统 ActionMode 菜单：容器、圆角、描边、分隔线、按钮层级与颜色全部由本组件
- * 按阅读器当前的背景/前景色（纸色、暗色、AMOLED、自定义主题）推导，因此在任意
- * 阅读主题下都保持同一套克制的视觉语言。当前阶段只提供「复制」「全选」两个操作，
- * 不包含划线、笔记、释义、设置等入口。
+ * 一级顺序固定为「复制 → 查词 → 高亮 → 批注 → 书签」，末尾紧凑 `⋮` 菜单提供「全选」与
+ * 「取消选择」。`highlightPanelExpanded` 展开时在同一容器第二行显示色板，整块合并测量后
+ * 统一交给 [NovelSelectionToolbarPlacement] 定位，上下翻转时两行不分离。
  *
- * 布局由 [NovelSelectionToolbarPlacement] 负责：优先选区上方，上方不足转下方，
- * 水平按选区中心对齐并夹在安全边距内，始终以当前选区为定位依据。
+ * 窄屏或大字体下按钮行超过可用宽度时通过单行 `horizontalScroll` 兜底，保证按钮不被裁切或
+ * 挤出屏幕；容器消费所有落在工具栏留白上的 pointer 事件，防止穿透到正文翻页/清选区。
  */
 @Composable
 fun NovelSelectionToolbarOverlay(
@@ -50,8 +79,18 @@ fun NovelSelectionToolbarOverlay(
     background: Color,
     foreground: Color,
     onCopy: () -> Unit,
-    onSelectAll: () -> Unit,
-    modifier: Modifier = Modifier,
+    onLookup: () -> Unit,
+    onHighlight: () -> Unit,
+    onNote: () -> Unit,
+    onBookmark: () -> Unit,
+    onSelectAll: () -> Unit = {},
+    onDismissSelection: () -> Unit = {},
+    highlightPanelExpanded: Boolean = false,
+    onHighlightColor: (Int) -> Unit = {},
+    onRemoveHighlight: () -> Unit = {},
+    hasOverlappingHighlight: Boolean = false,
+    activeHighlightColor: Int? = null,
+    onCustomColorClick: () -> Unit = {},
 ) {
     val density = LocalDensity.current
     val edgeMarginPx = with(density) { 8.dp.roundToPx() }
@@ -59,7 +98,7 @@ fun NovelSelectionToolbarOverlay(
     val safeTopPx = maxOf(WindowInsets.safeDrawing.getTop(density), edgeMarginPx)
     val safeBottomInsetPx = WindowInsets.safeDrawing.getBottom(density)
 
-    SubcomposeLayout(modifier = modifier.fillMaxSize()) { constraints ->
+    SubcomposeLayout(modifier = Modifier.fillMaxSize()) { constraints ->
         val viewportWidth = constraints.maxWidth
         val viewportHeight = constraints.maxHeight
         if (!constraints.hasBoundedWidth || !constraints.hasBoundedHeight) {
@@ -71,7 +110,18 @@ fun NovelSelectionToolbarOverlay(
                 background = background,
                 foreground = foreground,
                 onCopy = onCopy,
+                onLookup = onLookup,
+                onHighlight = onHighlight,
+                onNote = onNote,
+                onBookmark = onBookmark,
                 onSelectAll = onSelectAll,
+                onDismissSelection = onDismissSelection,
+                highlightPanelExpanded = highlightPanelExpanded,
+                onHighlightColor = onHighlightColor,
+                onRemoveHighlight = onRemoveHighlight,
+                hasOverlappingHighlight = hasOverlappingHighlight,
+                activeHighlightColor = activeHighlightColor,
+                onCustomColorClick = onCustomColorClick,
             )
         }.first().measure(
             Constraints(maxWidth = maxToolbarWidth, maxHeight = Constraints.Infinity),
@@ -98,10 +148,20 @@ private fun NovelSelectionToolbarSurface(
     background: Color,
     foreground: Color,
     onCopy: () -> Unit,
+    onLookup: () -> Unit,
+    onHighlight: () -> Unit,
+    onNote: () -> Unit,
+    onBookmark: () -> Unit,
     onSelectAll: () -> Unit,
+    onDismissSelection: () -> Unit,
+    highlightPanelExpanded: Boolean,
+    onHighlightColor: (Int) -> Unit,
+    onRemoveHighlight: () -> Unit,
+    hasOverlappingHighlight: Boolean,
+    activeHighlightColor: Int?,
+    onCustomColorClick: () -> Unit,
 ) {
     val isLight = background.luminance() > 0.5f
-    // 阅读器自定义主题的容器色：浅色上下贴近纸色（不刺眼），深色上比正文背景略抬一层。
     val container = if (isLight) {
         lerp(background, Color.White, 0.72f)
     } else {
@@ -111,12 +171,12 @@ private fun NovelSelectionToolbarSurface(
     val separator = foreground.copy(alpha = if (isLight) 0.14f else 0.18f)
     val ink = foreground
     val shape = RoundedCornerShape(10.dp)
+    var moreExpanded by remember { mutableStateOf(false) }
 
     Surface(
         modifier = Modifier
-            .height(40.dp)
             .clip(shape)
-            // 吃掉落在工具栏留白上的触摸，避免穿透到正文触发翻页/选区复制。
+            // 吃掉落在工具栏留白上的触摸，避免穿透到正文触发翻页/取消选区。
             .pointerInput(Unit) {
                 awaitPointerEventScope {
                     while (true) {
@@ -131,30 +191,145 @@ private fun NovelSelectionToolbarSurface(
         shadowElevation = 6.dp,
         border = BorderStroke(1.dp, outline),
     ) {
-        Row(
-            modifier = Modifier.fillMaxHeight(),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            SelectionToolbarAction(
-                label = stringResource(MR.strings.novel_selection_copy),
-                ink = ink,
-                emphasized = true,
-                onClick = onCopy,
-            )
-            Box(
+        Column {
+            Row(
                 modifier = Modifier
-                    .width(1.dp)
-                    .height(18.dp)
-                    .background(separator),
-            )
-            SelectionToolbarAction(
-                label = stringResource(MR.strings.novel_selection_select_all),
-                ink = ink,
-                emphasized = false,
-                onClick = onSelectAll,
-            )
+                    .height(46.dp)
+                    .horizontalScroll(rememberScrollState()),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                SelectionToolbarAction(
+                    label = stringResource(MR.strings.novel_selection_copy),
+                    ink = ink,
+                    emphasized = true,
+                    onClick = onCopy,
+                )
+                SelectionToolbarDivider(separator)
+                SelectionToolbarAction(
+                    label = stringResource(MR.strings.novel_selection_lookup),
+                    ink = ink,
+                    emphasized = false,
+                    onClick = onLookup,
+                )
+                SelectionToolbarDivider(separator)
+                SelectionToolbarAction(
+                    label = stringResource(MR.strings.novel_selection_highlight),
+                    ink = ink,
+                    emphasized = highlightPanelExpanded,
+                    onClick = onHighlight,
+                )
+                SelectionToolbarDivider(separator)
+                SelectionToolbarAction(
+                    label = stringResource(MR.strings.novel_selection_note),
+                    ink = ink,
+                    emphasized = false,
+                    onClick = onNote,
+                )
+                SelectionToolbarDivider(separator)
+                SelectionToolbarAction(
+                    label = stringResource(MR.strings.novel_selection_bookmark),
+                    ink = ink,
+                    emphasized = false,
+                    onClick = onBookmark,
+                )
+                SelectionToolbarDivider(separator)
+
+                val moreLabel = stringResource(MR.strings.novel_selection_more)
+                Box(
+                    modifier = Modifier
+                        .size(width = 36.dp, height = 46.dp)
+                        .clickable(role = Role.Button, onClick = { moreExpanded = true })
+                        .semantics { contentDescription = moreLabel },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = "⋮",
+                        color = ink,
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    DropdownMenu(
+                        expanded = moreExpanded,
+                        onDismissRequest = { moreExpanded = false },
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(MR.strings.novel_selection_select_all)) },
+                            onClick = {
+                                moreExpanded = false
+                                onSelectAll()
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(MR.strings.novel_selection_cancel_selection)) },
+                            onClick = {
+                                moreExpanded = false
+                                onDismissSelection()
+                            },
+                        )
+                    }
+                }
+            }
+
+            if (highlightPanelExpanded) {
+                Row(
+                    modifier = Modifier
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SelectionHighlightPresetColors.forEach { colorArgb ->
+                        val selected = activeHighlightColor == colorArgb
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(CircleShape)
+                                .clickable(role = Role.Button, onClick = { onHighlightColor(colorArgb) }),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(if (selected) 26.dp else 22.dp)
+                                    .background(Color(colorArgb), CircleShape)
+                                    .border(
+                                        BorderStroke(
+                                            width = if (selected) 2.dp else 1.dp,
+                                            color = if (selected) ink else outline,
+                                        ),
+                                        CircleShape,
+                                    ),
+                            )
+                        }
+                    }
+                    SelectionToolbarAction(
+                        label = stringResource(MR.strings.novel_selection_custom_color),
+                        ink = ink,
+                        emphasized = false,
+                        horizontalPadding = 6.dp,
+                        onClick = onCustomColorClick,
+                    )
+                    if (hasOverlappingHighlight) {
+                        SelectionToolbarAction(
+                            label = stringResource(MR.strings.novel_selection_remove_highlight),
+                            ink = ink,
+                            emphasized = false,
+                            horizontalPadding = 6.dp,
+                            onClick = onRemoveHighlight,
+                        )
+                    }
+                }
+            }
         }
     }
+}
+
+@Composable
+private fun SelectionToolbarDivider(color: Color) {
+    Box(
+        modifier = Modifier
+            .width(1.dp)
+            .height(18.dp)
+            .background(color),
+    )
 }
 
 @Composable
@@ -162,19 +337,21 @@ private fun SelectionToolbarAction(
     label: String,
     ink: Color,
     emphasized: Boolean,
+    horizontalPadding: androidx.compose.ui.unit.Dp = 8.dp,
     onClick: () -> Unit,
 ) {
     Box(
         modifier = Modifier
-            .fillMaxHeight()
+            .height(44.dp)
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 15.dp),
+            .padding(horizontal = horizontalPadding),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = label,
             color = ink,
             style = MaterialTheme.typography.labelLarge.copy(
+                fontSize = 13.sp,
                 fontWeight = if (emphasized) FontWeight.SemiBold else FontWeight.Medium,
             ),
             maxLines = 1,

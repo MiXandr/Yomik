@@ -148,9 +148,9 @@ android {
         // 更低的**降级安装**，那是 `adb install -d` 的场景，与覆盖安装无关）。
         // 本次 0.0.5 → 0.0.6-1 正常递增（507 → 601）。
         // ============================================================
-val appVersionName = "0.0.6-2"
-        // 规则推导：0 * 1_000_000 + 0 * 10_000 + 6 * 100 + 1 = 601。
-        val appVersionCode = 602
+val appVersionName = "0.0.6-3"
+        // 规则推导：0 * 1_000_000 + 0 * 10_000 + 6 * 100 + 3 = 603。
+        val appVersionCode = 603
 
         versionName = appVersionName
         versionCode = appVersionCode
@@ -468,10 +468,9 @@ dependencies {
     // String similarity
     implementation(libs.stringSimilarity)
 
-    // Chinese pinyin readings for the global search matcher (pure Java, BSD, no transitive deps).
-    implementation(libs.pinyin4j)
-    // Phrase-aware tone-marked pinyin + simplified/traditional mapping (reading display only).
-    implementation(libs.jpinyin)
+    // Pinyin (body annotation, lookup bubble and search) uses our own engine backed by
+    // Unicode Unihan (Unicode License v3) + MIT phrase-pinyin-data/pinyin.txt + OpenCC
+    // rather than the former GPL-licensed JPinyin / pinyin4j artifacts.
 
     // Tests
     testImplementation(libs.bundles.test)

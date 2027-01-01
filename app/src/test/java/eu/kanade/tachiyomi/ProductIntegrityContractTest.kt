@@ -96,13 +96,17 @@ class ProductIntegrityContractTest {
     }
 
     @Test
-    fun `underline is labelled as decoration and not as saved annotation`() {
+    fun `underline is decorative while highlights notes and bookmarks are persistent`() {
         val base = source("i18n/src/commonMain/moko-resources/base/strings.xml")
         val zh = source("i18n/src/commonMain/moko-resources/zh-rCN/strings.xml")
         base shouldContain "<string name=\"novel_underline_style\">Decorative underline</string>"
         zh shouldContain "<string name=\"novel_underline_style\">装饰性下划线</string>"
         val readme = source("README.md")
-        readme shouldContain "does not save highlights"
+        readme shouldNotContain "does not save highlights"
+        readme shouldContain "highlights"
+        val build = source("app/build.gradle.kts")
+        build shouldNotContain "libs.jpinyin"
+        build shouldNotContain "libs.pinyin4j"
     }
 
     @Test

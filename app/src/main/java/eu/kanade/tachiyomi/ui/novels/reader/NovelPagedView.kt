@@ -9,6 +9,7 @@ import android.graphics.PointF
 import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Typeface
+import android.os.SystemClock
 import android.text.Layout
 import android.text.SpannableStringBuilder
 import android.text.StaticLayout
@@ -31,6 +32,7 @@ import eu.kanade.tachiyomi.data.novel.epub.EpubTextStyle
 import eu.kanade.tachiyomi.data.novel.epub.TextLink
 import logcat.LogPriority
 import tachiyomi.core.common.util.system.logcat
+import tachiyomi.domain.novel.annotation.TextAnchorV1
 import tachiyomi.domain.novel.content.NovelChapterTitles
 import tachiyomi.domain.novel.content.NovelTitleParts
 import tachiyomi.domain.novel.service.NovelConversionMode
@@ -1724,6 +1726,103 @@ class NovelPagedView(
      */
     private var onSelectionUiChanged: ((NovelSelectionUi?) -> Unit)? = null
 
+    /** 每次选区变化、清空或发布新快照时递增，供宿主 Compose 做状态 key。 */
+    var selectionVersion: Long = 0L
+        private set
+
+    private var onSelectionEvent: (NovelSelectionEvent) -> Unit = {}
+
+    /**
+     * 已有选区时点按选区外：不在 DOWN 立刻清选区（否则想滑动阅读会先丢选区），而是先记此标记，
+     * MOVE 超过 touchSlop 变滚动则撤销；未移动的非惯性轻点在 ACTION_UP 才按 tap_outside 清除。
+     */
+    private var pendingOutsideDismiss: Boolean = false
+
+    // 章节锚点上下文（由宿主在 AndroidView.update 中通过 setChapterAnchorContext 下发）。
+    private var chapterAnchorKey: String? = null
+    private var chapterAnchorContentRef: String? = null
+    private var chapterAnchorTitle: String = ""
+    private var chapterAnchorSourceSize: Long = 0L
+    private var chapterAnchorSourceMtime: Long = 0L
+
+    // 持久高亮 / 批注标记（按 segmentIndex 分桶，绘制时只查当前段，绝不每段扫全表）。
+    private var persistentHighlightBuckets: Map<Int, List<SegmentRawRange>> = emptyMap()
+    private var persistentNoteBuckets: Map<Int, List<SegmentRawRange>> = emptyMap()
+    private var marksVersion: Int = 0
+    private val markHighlightPaint = Paint().apply {
+        isAntiAlias = false
+        style = Paint.Style.FILL
+        alpha = 255
+    }
+    private val markNotePaint = Paint().apply {
+        isAntiAlias = true
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+    }
+    private val markDotPaint = Paint().apply {
+        isAntiAlias = true
+        style = Paint.Style.FILL
+        alpha = 255
+    }
+    private val markXBuf = FloatArray(2)
+    private val segmentMarkBandCache = HashMap<TextSegment, SegmentMarkBandCache>()
+
+    private class SegmentMarkBandCache(
+        val layout: Layout,
+        val mult: Float,
+        val extra: Float,
+        val marksVersion: Int,
+        val background: Int,
+        /** 每行两个 float：[baseline+ascent, baseline+descent]（段局部 y）。 */
+        val bands: FloatArray,
+    )
+
+    // 精确定位与闪烁高亮（不写入永久高亮，不重复触发位置回调）。
+    private class PendingExactLanding(
+        val segmentIndex: Int,
+        val rawOffsetInBody: Int,
+        val flashSpans: List<SegmentRawRange>,
+        val fallbackFraction: Float,
+        val deadlineUptimeMs: Long,
+    )
+
+    private var pendingExactLanding: PendingExactLanding? = null
+    private var exactLandingPolling: Boolean = false
+    private val exactLandingRunnable = Runnable { pollExactLanding() }
+
+    private var activeFlashSpans: List<SegmentRawRange> = emptyList()
+    private var flashStartUptimeMs: Long = 0L
+    private var flashEndUptimeMs: Long = 0L
+    private var flashAnimating: Boolean = false
+    private val flashFillPaint = Paint().apply {
+        isAntiAlias = false
+        style = Paint.Style.FILL
+    }
+    private val flashStrokePaint = Paint().apply {
+        isAntiAlias = true
+        style = Paint.Style.STROKE
+    }
+    private val flashRunnable = object : Runnable {
+        override fun run() {
+            val now = SystemClock.uptimeMillis()
+            if (activeFlashSpans.isEmpty() || now >= flashEndUptimeMs) {
+                activeFlashSpans = emptyList()
+                flashAnimating = false
+                invalidate()
+            } else {
+                invalidate()
+                postOnAnimation(this)
+            }
+        }
+    }
+
+    // 滚动中节流一次的选区 bounds / snapshot 同步（每帧最多一次，不每像素重算）。
+    private var selectionScrollSyncPosted: Boolean = false
+    private val selectionScrollSyncRunnable = Runnable {
+        selectionScrollSyncPosted = false
+        syncSelectionAfterGeometryChange()
+    }
+
     /** 手柄视觉半径（px），由密度换算。 */
     private val handleRadiusPx: Float get() = 6f * resources.displayMetrics.density
 
@@ -1902,6 +2001,10 @@ class NovelPagedView(
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         requestFocus()
+        if (pendingExactLanding != null && !exactLandingPolling) {
+            exactLandingPolling = true
+            postOnAnimation(exactLandingRunnable)
+        }
     }
 
     override fun onKeyDown(keyCode: Int, event: KeyEvent): Boolean {
@@ -2028,6 +2131,15 @@ class NovelPagedView(
         longPressFired = false
         pendingSentenceSelection = false
         suppressTapForTouch = false
+        pendingOutsideDismiss = false
+        removeCallbacks(selectionScrollSyncRunnable)
+        selectionScrollSyncPosted = false
+        removeCallbacks(exactLandingRunnable)
+        exactLandingPolling = false
+        removeCallbacks(flashRunnable)
+        flashAnimating = false
+        activeFlashSpans = emptyList()
+        clearSelection(reason = "detach", notify = false)
         velocityTracker?.recycle()
         velocityTracker = null
     }
@@ -2052,6 +2164,13 @@ class NovelPagedView(
             draggingHandle = null
             pendingSentenceSelection = false
             suppressTapForTouch = false
+            pendingOutsideDismiss = false
+            removeCallbacks(selectionScrollSyncRunnable)
+            selectionScrollSyncPosted = false
+            removeCallbacks(flashRunnable)
+            flashAnimating = false
+            activeFlashSpans = emptyList()
+            clearSelection(reason = "window_hidden", notify = false)
             longPressConsumed = false
             longPressFired = false
         }
@@ -2114,6 +2233,12 @@ class NovelPagedView(
          * 与 [PRERENDER_BUFFER_LINES] 取同一个值，保证上下滚动观感一致（需求 1 第 4 条）。
          */
         private const val PRERENDER_BUFFER_LINES_UP = PRERENDER_BUFFER_LINES
+
+        /** Exact landing pending slot timeout before fraction fallback (4 s, spec). */
+        private const val EXACT_LANDING_TIMEOUT_MS = 4_000L
+
+        /** Temporary landing flash highlight duration (ms). */
+        private const val FLASH_DURATION_MS = 900L
     }
 
     private fun viewportHeight(): Int = (height - topPad - bottomPad).coerceAtLeast(1)
@@ -2297,6 +2422,8 @@ class NovelPagedView(
                 // 若本轮是"参数变化后的重排"，待还原的位置**只在这里**消费一次。
                 val restored = consumePendingPositionRestore()
                 notifyPosition()
+                if (selection != null) syncSelectionAfterGeometryChange()
+                tryConsumeExactLanding()
                 if (restored) invalidate()
             }
             invalidate()
@@ -2330,6 +2457,8 @@ class NovelPagedView(
                 ?.coerceIn(doc.minScroll, doc.maxScroll) ?: 0
         }
         notifyPosition()
+        if (selection != null) syncSelectionAfterGeometryChange()
+        tryConsumeExactLanding()
         invalidate()
         kickLayoutPump()
     }
@@ -2454,15 +2583,21 @@ class NovelPagedView(
 
     private fun setScrollOffset(v: Int) {
         val d = activeDoc() ?: return
-        // 滚动 = 用户在继续阅读，选择应当收起（需求 5：选择与滚动手势互斥）。
-        if (selection != null) clearSelection()
         // **滚动前先把目标位置需要的文字排好**（0.0.2 需求 1）。
         //
         // 这里是所有滚动路径的唯一汇聚点（手指 MOVE、fling、自动滚动、翻页、跳转），
         // 因此在这一处保证预渲染，就覆盖了全部"文字还没排好就已经被滚进视口"的情况。
         // 只在 `contentHeight` 确实不够时才花时间，正常滚动一次判断都不花。
         ensurePrerendered(d, v)
-        chapterScrolls[activeIndex] = v.coerceIn(d.minScroll, d.maxScroll)
+        val newOffset = v.coerceIn(d.minScroll, d.maxScroll)
+        val changed = chapterScrolls[activeIndex] != newOffset
+        chapterScrolls[activeIndex] = newOffset
+        // 纯滚动不清选区：选区矩形按新滚动位重算；仍在屏内则实时发布新 bounds 与快照
+        // （每帧节流一次），完全滚出视口才发 Cleared("scrolled_offscreen")。
+        if (changed && selection != null && !selectionScrollSyncPosted) {
+            selectionScrollSyncPosted = true
+            postOnAnimation(selectionScrollSyncRunnable)
+        }
     }
 
     private fun fraction(): Float {
@@ -2758,12 +2893,12 @@ class NovelPagedView(
             !specs.any { it.index !in docs } &&
             current?.index == activeIndex && prev == prevSpec && next == nextSpec
 
-        // 进行中的选择属于旧版式/旧章的文字坐标：版式（字号/行距/边距…）或章节变更后，
-        // 旧高亮与工具栏锚点会指向错误位置。先让选区失效（posted 回主线程，避免在
-        // AndroidView.update 的组合阶段直接写宿主状态）；纯换色不影响断行，则保留选区。
-        if (selection != null && (chapterChanged || paramsChanged)) {
-            val invalidated = selection
-            post { if (selection === invalidated) clearSelection() }
+        // 选区坐标是「段序号 + 显示文本偏移」，行距/段距/字号/边距等版式变化并不改变文字本身，
+        // 因此不再清选区：只重算几何并在新几何生效后重发 snapshot/bounds（屏幕外 staging 文档
+        // 未换入前仍按屏幕上完整旧文档计算，绝不用半成品坐标）。真正切章（章序号改变）才清旧选区。
+        val chapterIndexChanged = current != null && activeIndex >= 0 && current.index != activeIndex
+        if (selection != null && chapterIndexChanged) {
+            clearSelection(reason = "chapter_changed")
         }
 
         this.background = backgroundColor
@@ -2904,6 +3039,8 @@ class NovelPagedView(
             if (allOk) {
                 restoreReadingAnchor(anchor, oldFraction)
                 staleDocs.clear()
+                if (selection != null) syncSelectionAfterGeometryChange()
+                tryConsumeExactLanding()
                 notifyPosition()
                 kickLayoutPump()
                 invalidate()
@@ -3023,6 +3160,10 @@ class NovelPagedView(
         if (specsChanged || chapterChanged) {
             notifyPosition()
         }
+        if (selection != null && (paramsChanged || chapterChanged)) {
+            syncSelectionAfterGeometryChange()
+        }
+        tryConsumeExactLanding()
         invalidate()
     }
 
@@ -3111,10 +3252,7 @@ class NovelPagedView(
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         if (w <= 0 || h <= 0) return
-        // 宽高变化会重建每段 StaticLayout；旧选区的屏幕矩形/手柄锚点全部失效，收起选择。
-        selection?.let { invalidated ->
-            post { if (selection === invalidated) clearSelection() }
-        }
+        // 尺寸变化（旋转/分屏）重建断行：选区段/字符坐标仍然有效，重排完成后按新几何重算矩形。
         // A size change invalidates the viewport-relative threshold and every laid-out document:
         // drop any in-flight pull so a stale offset can never survive a configuration change.
         cancelGesture()
@@ -3190,6 +3328,8 @@ class NovelPagedView(
             deferredInitialAnchor = null
             deferredInitialLanding = null
         }
+        if (selection != null) syncSelectionAfterGeometryChange()
+        tryConsumeExactLanding()
         notifyPosition()
         invalidate()
     }
@@ -3258,6 +3398,7 @@ class NovelPagedView(
             drawSelection(canvas)
             return
         }
+        // 翻章拉动/过渡帧里正文整体平移了 e：此时绝不画未平移的选区高亮，避免画在错位文字上。
         // Chapter pull in flight: only the current chapter is displaced (rubber-band). The seam
         // that opens below (forward) or above (backward) stays plain background while the finger
         // is down — the neighbouring chapter is *not* revealed during the drag. It enters only
@@ -3289,8 +3430,6 @@ class NovelPagedView(
             smoothStep(0f, 0.45f, gesture.progress)
         }
         drawGestureIndicator(canvas, seamY, fade)
-        // 翻章过渡期间选择已失效（选择属于某一章的文字），但仍画一次以便过渡帧不闪烁。
-        drawSelection(canvas)
     }
 
     /**
@@ -3673,7 +3812,7 @@ class NovelPagedView(
         // 而且几何与 setLineSpacing 的语义精确一致：
         //   实际行顶 = mult × 自然行顶；行内文字偏移不变。
         val overscanPx = prerenderBufferPx()
-        for (seg in d.segments) {
+        for ((segmentIndex, seg) in d.segments.withIndex()) {
             val segBottom = seg.docY + seg.height
             // 视口外但落在上下缓冲带里的段也要进入窗口：它们的边缘行会被绘制，只是被屏幕边界裁掉。
             if (segBottom <= viewTop - overscanPx || seg.docY >= viewBottom + overscanPx) continue
@@ -3710,6 +3849,13 @@ class NovelPagedView(
             canvas.translate(leftEdge.toFloat(), (topPad + seg.docY - viewTop).toFloat())
             // 不按行框裁剪：窗口内所有行都真实绘制。屏幕外的部分由 View 按屏幕边界自然裁剪，
             // 屏幕内边缘处的下伸笔画/ascender 也因此不会被行框或旧的行窗口削掉。
+            if (persistentHighlightBuckets.isNotEmpty() ||
+                persistentNoteBuckets.isNotEmpty() ||
+                activeFlashSpans.isNotEmpty()
+            ) {
+                // 持久高亮与批注标记画在正文 drawBodyLine 之前（段局部坐标），临时选区仍最后最上层。
+                drawSegmentMarks(canvas, segmentIndex, seg, layout, lines, mult, extra)
+            }
             for (line in lines) {
                 val ls = layout.getLineStart(line)
                 val le = layout.getLineEnd(line)
@@ -4000,6 +4146,7 @@ class NovelPagedView(
         if (d == null) {
             // The neighbour document vanished mid-transition (window rebuilt): fall back to the
             // ViewModel-driven load instead of committing a chapter with no layout.
+            clearSelection(reason = "chapter_switch")
             gesture.reset()
             // 手势已结束：快照兜底不再有意义。不清空会让一份完整的章节文档
             // （全部 StaticLayout + 可能数 MB 的插图位图）在 docs 被裁剪后仍被本字段持有，
@@ -4009,6 +4156,7 @@ class NovelPagedView(
             onChapterRequested(target, forward)
             return
         }
+        clearSelection(reason = "chapter_switch")
         chapterScrolls[activeIndex] = scrollOffset()
         activeIndex = target
         // 换章：上一章的"屏幕外重排 + 待还原锚点"对新章毫无意义，立即作废（P1-1）。
@@ -4107,6 +4255,7 @@ class NovelPagedView(
     private fun switchChapter(delta: Int) {
         val from = activeIndex
         val target = from + delta
+        clearSelection(reason = "chapter_switch")
         // 翻章是**离散的用户操作**（不是每帧绘制），而且向后翻章要用 `contentHeight` 计算落点
         // （让上一章的章尾贴在视口底部）—— 这个几何必须完整，否则落点会错。
         // 因此这里是**唯一**允许整章同步排版的路径：正常情况下邻章已被预排版泵排完，
@@ -4153,10 +4302,11 @@ class NovelPagedView(
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     draggingHandle = null
                     if (selection?.isEmpty == true) {
-                        clearSelection()
+                        clearSelection(reason = "handle_empty")
                     } else {
                         // 拖动期间工具栏隐藏（避免逐帧追着选区跳动）；抬手后按最终选区重新定位。
                         publishSelectionUi()
+                        publishSelectionSnapshotEvent()
                     }
                     kickLayoutPump()
                     return true
@@ -4191,6 +4341,7 @@ class NovelPagedView(
                 longPressConsumed = false
                 pendingSentenceSelection = false
                 suppressTapForTouch = false
+                pendingOutsideDismiss = false
                 // 已有选择时的按下处理：
                 //
                 //  - 按在手柄上   → 立即进入拖手柄模式（上面已提前处理）；
@@ -4217,6 +4368,7 @@ class NovelPagedView(
                         velocityTracker = null
                         // 正在调整选区：暂时收起工具栏，抬手后再按最终选区显示。
                         publishSelectionUi(show = false)
+                        onSelectionEvent?.invoke(NovelSelectionEvent.HandleDragging(selectionVersion))
                         return true
                     }
                     if (!stoppedInertia && tapInsideSelection(event.x, event.y)) {
@@ -4229,8 +4381,9 @@ class NovelPagedView(
                         velocityTracker = VelocityTracker.obtain().apply { addMovement(event) }
                         return true
                     }
-                    // 点选区外：立即清掉选区，选择框与手柄随 onSelectionUiChanged(null) 收起。
-                    clearSelection()
+                    // 点选区外：DOWN 不立即清选区（想滑动阅读时先滑动不应丢选区）；先记待取消标记
+                    // 并抑制翻页。MOVE 超过 touchSlop 滚动则撤销取消，未移动的轻点在 ACTION_UP 才清。
+                    pendingOutsideDismiss = !stoppedInertia
                     suppressTapForTouch = true
                     velocityTracker?.recycle()
                     velocityTracker = VelocityTracker.obtain().apply { addMovement(event) }
@@ -4262,8 +4415,8 @@ class NovelPagedView(
                     // 开始滚动 → 这明显不是长按选词，取消尚未触发的长按识别。
                     cancelSelectionLongPress()
                     pendingSentenceSelection = false
-                    // 从选区开始拖动就是滚动阅读，不应留下旧的句子高亮/工具栏追着内容走。
-                    if (selection != null) clearSelection()
+                    // 拖动超过 touchSlop 进入滚动：撤销 DOWN 时的待取消标记，滚动阅读保留选区。
+                    pendingOutsideDismiss = false
                 }
                 if (!dragging) return true
                 if (gesture.state == ChapterGestureState.DRAGGING ||
@@ -4369,7 +4522,12 @@ class NovelPagedView(
                     // 长按刚触发选择（longPressFired）：这一下抬手只是"选词"的结束，
                     // 绝不能同时被当成点击去翻页/切换工具栏 —— 这就是需求里要求的
                     // "不要让单击、长按、拖动、再次点击之间产生操作冲突"。
-                    if (longPressFired) {
+                    if (pendingOutsideDismiss) {
+                        pendingOutsideDismiss = false
+                        if (!cancelled) {
+                            clearSelection(reason = "tap_outside")
+                        }
+                    } else if (longPressFired) {
                         longPressFired = false
                     } else if (!cancelled && !isLongPress && pendingSentenceSelection) {
                         // 已选中文字后的轻点：把当前选区扩展到点击位置所在的完整句子。
@@ -4404,6 +4562,7 @@ class NovelPagedView(
                 cancelSelectionLongPress()
                 longPressConsumed = false
                 pendingSentenceSelection = false
+                pendingOutsideDismiss = false
                 suppressTapForTouch = false
                 velocityTracker?.recycle()
                 velocityTracker = null
@@ -4414,6 +4573,7 @@ class NovelPagedView(
                 // A second finger makes this a multi-touch gesture, not a text selection.
                 cancelSelectionLongPress()
                 pendingSentenceSelection = false
+                pendingOutsideDismiss = false
                 suppressTapForTouch = true
                 return true
             }
@@ -4966,6 +5126,7 @@ class NovelPagedView(
         pendingSentenceSelection = false
         invalidate()
         publishSelectionUi()
+        publishSelectionSnapshotEvent()
         return true
     }
 
@@ -4977,6 +5138,8 @@ class NovelPagedView(
      * 选区终点是最后一段的显示文本末尾，复制时仍会去掉各段排版前缀。
      */
     private fun selectAllText() {
+        stopAuto()
+        stopFling()
         val d = activeDoc() ?: return
         var firstIndex = -1
         var lastIndex = -1
@@ -4997,6 +5160,7 @@ class NovelPagedView(
         selection = NovelSelection(firstIndex, firstSeg.bodyStart, lastIndex, lastText.length)
         invalidate()
         publishSelectionUi()
+        publishSelectionSnapshotEvent()
         onSelectionStarted?.invoke()
     }
 
@@ -5009,7 +5173,7 @@ class NovelPagedView(
      */
     fun copySelectionToClipboard() {
         if (copyCurrentSelection()) {
-            clearSelection(notify = false)
+            clearSelection(reason = "action", notify = false)
         }
     }
 
@@ -5036,23 +5200,31 @@ class NovelPagedView(
     }
 
     /**
-     * 清掉当前选择（点击空白、滚动、翻页、切章都必须调用）。
+     * 清掉当前选择（点选区外轻点、切章、主动动作清除等；纯滚动/行距变化不再调用）。
      *
-     * @param notify false 仅用于复制成功后的自动收起：仍通知宿主隐藏工具栏并重绘，
-     *   但不回调 [onSelectionCleared]，保留宿主短暂的「已复制」反馈。
+     * @param reason 写入 [NovelSelectionEvent.Cleared] 的原因（`tap_outside`、`chapter_changed`、
+     *   `chapter_switch`、`action`、`scrolled_offscreen` 等）。
+     * @param notify false 时仍通知宿主隐藏工具栏（`onUiChanged(null)`）并发送
+     *   [NovelSelectionEvent.Cleared]，但不回调旧 [onSelectionCleared]，保留宿主的复制/操作提示。
      */
-    private fun clearSelection(notify: Boolean = true) {
+    private fun clearSelection(reason: String = "user", notify: Boolean = true) {
         if (selection == null) {
             draggingHandle = null
             pendingSentenceSelection = false
+            pendingOutsideDismiss = false
             return
         }
         selection = null
+        selectionVersion += 1
         draggingHandle = null
         longPressConsumed = false
         pendingSentenceSelection = false
+        pendingOutsideDismiss = false
+        removeCallbacks(selectionScrollSyncRunnable)
+        selectionScrollSyncPosted = false
         onSelectionUiChanged?.invoke(null)
         invalidate()
+        onSelectionEvent?.invoke(NovelSelectionEvent.Cleared(reason))
         if (notify) onSelectionCleared?.invoke()
     }
 
@@ -5072,6 +5244,7 @@ class NovelPagedView(
         onCleared: () -> Unit,
         onStarted: () -> Unit = {},
         onUiChanged: (NovelSelectionUi?) -> Unit = {},
+        onSelectionEvent: (NovelSelectionEvent) -> Unit = {},
     ) {
         selectionHighlightColor = highlightColor
         selectionHandleColor = handleColor
@@ -5079,6 +5252,7 @@ class NovelPagedView(
         onSelectionCleared = onCleared
         onSelectionStarted = onStarted
         onSelectionUiChanged = onUiChanged
+        this.onSelectionEvent = onSelectionEvent
     }
 
     /** 当前选区的屏幕包围盒（只统计视口内可见高亮；空选区返回 null）。 */
@@ -5108,6 +5282,655 @@ class NovelPagedView(
         onSelectionUiChanged?.invoke(if (show) currentSelectionUi() else null)
     }
 
+    /** 递增 [selectionVersion] 并向 [onSelectionEvent] 发出当前选区的 [NovelSelectionEvent.Updated]。 */
+    private fun publishSelectionSnapshotEvent(): NovelSelectionSnapshot? {
+        selectionVersion += 1
+        val snap = currentSelectionSnapshotInternal(selectionVersion) ?: return null
+        onSelectionEvent?.invoke(NovelSelectionEvent.Updated(snap))
+        return snap
+    }
+
+    /**
+     * 选区仍保留但屏幕几何/滚动位置改变（滚动、行距段距、字号重排换入、尺寸变化）时调用。
+     *
+     * - 仍在视口内可见：重发 `onUiChanged` 与新 `Updated(snapshot)`，工具栏/查词卡跟随新 bounds 移动；
+     * - 所有选区矩形完全滚出正文视口：清除选区并发出 `Cleared("scrolled_offscreen")`（推荐策略：
+     *   屏内滚动选区与浮层实时跟随，彻底滚出屏幕才关闭浮层，避免浮层悬在空白处）。
+     */
+    private fun syncSelectionAfterGeometryChange() {
+        val sel = selection ?: return
+        if (width <= 1 || height <= 1 || !isAttachedToWindow || windowVisibility != View.VISIBLE) return
+        val vTop = topPad.toFloat()
+        val vBottom = (topPad + viewportHeight()).toFloat()
+        val visibleBounds = visibleBoundsOf(selectionRects(sel), vTop, vBottom)
+        if (visibleBounds != null) {
+            onSelectionUiChanged?.invoke(NovelSelectionUi(visibleBounds))
+            publishSelectionSnapshotEvent()
+        } else {
+            clearSelection(reason = "scrolled_offscreen", notify = false)
+        }
+    }
+
+    private fun visibleBoundsOf(
+        rects: List<RectF>,
+        vTop: Float = 0f,
+        vBottom: Float = Float.MAX_VALUE,
+    ): NovelSelectionBounds? {
+        if (rects.isEmpty()) return null
+        var left = Float.MAX_VALUE
+        var top = Float.MAX_VALUE
+        var right = -Float.MAX_VALUE
+        var bottom = -Float.MAX_VALUE
+        for (r in rects) {
+            if (r.bottom <= vTop || r.top >= vBottom || r.right <= 0f || r.left >= width.toFloat()) continue
+            val cl = r.left.coerceIn(0f, width.toFloat())
+            val cr = r.right.coerceIn(0f, width.toFloat())
+            val ct = r.top.coerceIn(vTop, vBottom)
+            val cb = r.bottom.coerceIn(vTop, vBottom)
+            if (cr <= cl || cb <= ct) continue
+            if (cl < left) left = cl
+            if (ct < top) top = ct
+            if (cr > right) right = cr
+            if (cb > bottom) bottom = cb
+        }
+        if (right <= left || bottom <= top) return null
+        return NovelSelectionBounds(left, top, right, bottom)
+    }
+
+    // --- 对宿主公开的选区/持久标记/定位 API -----------------------------------
+
+    /** 当前选区的不可变快照（无选区或选区暂不可投影时返回 null；不修改 [selectionVersion]）。 */
+    fun currentSelectionSnapshot(): NovelSelectionSnapshot? =
+        currentSelectionSnapshotInternal(selectionVersion)
+
+    private fun segmentRawInputAt(d: ChapterDoc, index: Int): SegmentRawInput? {
+        val seg = d.segments.getOrNull(index) ?: return null
+        val natural = seg.natural
+        val displayLen = natural?.layout?.text?.length ?: seg.text.length
+        return SegmentRawInput(
+            segmentIndex = index,
+            rawText = seg.rawText,
+            bodyStart = seg.bodyStart,
+            displayLength = displayLen,
+            selectable = natural != null && seg.rawText.isNotEmpty(),
+        )
+    }
+
+    private fun currentSelectionSnapshotInternal(version: Long): NovelSelectionSnapshot? {
+        val sel = selection?.normalized() ?: return null
+        if (sel.isEmpty) return null
+        val d = activeDoc() ?: return null
+        val bounds = boundsOfAllRects(selectionRects(sel)) ?: return null
+        val inputAt: (Int) -> SegmentRawInput? = { idx -> segmentRawInputAt(d, idx) }
+        val slices = NovelSelectionRawProjection.projectSlices(sel, inputAt)
+        if (slices.isEmpty()) return null
+        val firstSlice = slices.first()
+        val lastSlice = slices.last()
+        val contextProj = NovelSelectionRawProjection.buildContextProjection(slices = slices, inputAt = inputAt)
+        val quote = contextProj.selectedRawText.take(2048)
+        val chapterKey = chapterAnchorKey?.takeIf { it.isNotEmpty() } ?: activeIndex.toString()
+        val chapterTitle = chapterAnchorTitle.ifEmpty { currentSpec?.title.orEmpty() }
+        val anchor = TextAnchorV1(
+            chapterKey = chapterKey,
+            contentRef = chapterAnchorContentRef,
+            chapterIndexHint = activeIndex,
+            chapterTitleSnapshot = chapterTitle,
+            startBlock = firstSlice.segmentIndex,
+            startUtf16 = firstSlice.rawStart,
+            endBlock = lastSlice.segmentIndex,
+            endUtf16 = lastSlice.rawEnd,
+            quoteText = quote,
+            quoteTail = NovelSelectionRawProjection.quoteTailFor(contextProj.selectedRawText),
+            quoteLength = contextProj.selectedRawText.length,
+            quoteHash = NovelSelectionRawProjection.sha256Hex(contextProj.selectedRawText),
+            contextBefore = contextProj.contextBefore,
+            contextAfter = contextProj.contextAfter,
+            startElementId = d.segments.getOrNull(firstSlice.segmentIndex)?.anchors?.firstOrNull(),
+            endElementId = d.segments.getOrNull(lastSlice.segmentIndex)?.anchors?.firstOrNull(),
+            fallbackFraction = fraction(),
+            sourceSize = chapterAnchorSourceSize,
+            sourceMtime = chapterAnchorSourceMtime,
+        )
+        return NovelSelectionSnapshot(
+            version = version,
+            chapterIndex = activeIndex,
+            startSegment = sel.startSegment,
+            startOffset = sel.startOffset,
+            endSegment = sel.endSegment,
+            endOffset = sel.endOffset,
+            anchor = anchor,
+            selectedRawText = contextProj.selectedRawText,
+            selectedDisplayText = NovelSelectionMath.copyText(selectionBlocks(sel)),
+            contextText = contextProj.contextText,
+            selectionStartInContext = contextProj.selectionStartInContext,
+            selectionEndInContext = contextProj.selectionEndInContext,
+            chapterKey = chapterKey,
+            contentRef = chapterAnchorContentRef,
+            chapterTitle = chapterTitle,
+            fallbackFraction = fraction(),
+            sourceSize = chapterAnchorSourceSize,
+            sourceMtime = chapterAnchorSourceMtime,
+            bounds = bounds,
+        )
+    }
+
+    private fun boundsOfAllRects(rects: List<RectF>): NovelSelectionBounds? {
+        if (rects.isEmpty()) return null
+        var left = Float.MAX_VALUE
+        var top = Float.MAX_VALUE
+        var right = -Float.MAX_VALUE
+        var bottom = -Float.MAX_VALUE
+        for (r in rects) {
+            if (r.left < left) left = r.left
+            if (r.top < top) top = r.top
+            if (r.right > right) right = r.right
+            if (r.bottom > bottom) bottom = r.bottom
+        }
+        return NovelSelectionBounds(left, top, right, bottom)
+    }
+
+    /**
+     * 无选区时的点书签快照：取视口顶部第一条可见可选正文行的行首，构造点 anchor
+     * （`startUtf16 == endUtf16`），quote 取该点起后最多 120 字，contextBefore/After 前后 64 字，
+     * bounds 用该行屏幕矩形。同时满足 `contextText.substring(start, end) == selectedRawText`。
+     */
+    fun currentReadingPositionSnapshot(): NovelSelectionSnapshot? {
+        val d = activeDoc() ?: return null
+        val viewTop = scrollOffset()
+        val vh = viewportHeight()
+        for ((index, seg) in d.segments.withIndex()) {
+            val natural = seg.natural ?: continue
+            if (seg.rawText.isEmpty()) continue
+            if (seg.bodyStart >= natural.layout.text.length) continue
+            if (seg.docY + seg.height <= viewTop || seg.docY >= viewTop + vh) continue
+            val layout = natural.layout
+            val mult = seg.lineSpacingMult
+            val extra = seg.pinyinLineExtraPx
+            var line = lineAtScaledOffset(layout, mult, extra, (viewTop - seg.docY).toFloat())
+            while (line < natural.lineCount - 1 &&
+                LineGeometry.scaledLineTop(layout.getLineBottom(line), mult, extra, line) + seg.docY <= viewTop
+            ) {
+                line++
+            }
+            val charOffset = maxOf(layout.getLineStart(line), seg.bodyStart)
+            if (charOffset >= layout.text.length) continue
+            val rawLen = seg.rawText.length
+            var rawOffset = (charOffset - seg.bodyStart).coerceIn(0, rawLen)
+            rawOffset = NovelSelectionRawProjection.snapStartToCodePoint(seg.rawText, rawOffset)
+            val quoteEnd = NovelSelectionRawProjection.snapEndToCodePoint(
+                seg.rawText,
+                (rawOffset + 120).coerceIn(rawOffset, rawLen),
+            ).coerceAtLeast(rawOffset)
+            val quoteText = seg.rawText.subSequence(rawOffset, quoteEnd).toString()
+            if (quoteText.isEmpty()) continue
+
+            val segPaint = seg.paint ?: paint
+            val baseline = LineGeometry.scaledBaseline(
+                layout.getLineTop(line),
+                layout.getLineBaseline(line),
+                mult,
+                extra,
+                line,
+            )
+            val screenTop = topPad + seg.docY - viewTop + baseline + segPaint.ascent()
+            val screenBottom = topPad + seg.docY - viewTop + baseline + segPaint.descent()
+            val lineLeft = hPad + seg.indentLeftPx + layout.getLineLeft(line)
+            val lineRight = (hPad + seg.indentLeftPx + layout.getLineRight(line)).coerceAtLeast(lineLeft + 1f)
+            val bounds = NovelSelectionBounds(
+                left = lineLeft,
+                top = screenTop.coerceAtMost(screenBottom - 1f),
+                right = lineRight,
+                bottom = screenBottom.coerceAtLeast(screenTop + 1f),
+            )
+
+            // 点上下文窗口：点前后各取余量包住 quoteText，保证 substring 不变量。
+            val ctxStartRaw = NovelSelectionRawProjection.snapStartToCodePoint(
+                seg.rawText,
+                (rawOffset - 64).coerceAtLeast(0),
+            )
+            val ctxEndRaw = NovelSelectionRawProjection.snapEndToCodePoint(
+                seg.rawText,
+                (quoteEnd + 64).coerceAtMost(rawLen),
+            ).coerceAtLeast(quoteEnd)
+            val ctxPrefix = seg.rawText.subSequence(ctxStartRaw, rawOffset).toString()
+            val ctxSuffix = seg.rawText.subSequence(quoteEnd.coerceAtMost(rawLen), ctxEndRaw).toString()
+            val contextText = ctxPrefix + quoteText + ctxSuffix
+            val contextStart = ctxPrefix.length
+            val contextEnd = contextStart + quoteText.length
+            val contextBefore = takeContextBefore(index, rawOffset, d)
+            val contextAfter = NovelSelectionRawProjection.takeFirstUnitsSafe(
+                seg.rawText.subSequence(rawOffset.coerceAtMost(rawLen), rawLen),
+                64,
+            )
+
+            val chapterKey = chapterAnchorKey?.takeIf { it.isNotEmpty() } ?: activeIndex.toString()
+            val chapterTitle = chapterAnchorTitle.ifEmpty { currentSpec?.title.orEmpty() }
+            val pointAnchor = TextAnchorV1(
+                chapterKey = chapterKey,
+                contentRef = chapterAnchorContentRef,
+                chapterIndexHint = activeIndex,
+                chapterTitleSnapshot = chapterTitle,
+                startBlock = index,
+                startUtf16 = rawOffset,
+                endBlock = index,
+                endUtf16 = rawOffset,
+                quoteText = quoteText,
+                quoteTail = "",
+                quoteLength = quoteText.length,
+                quoteHash = NovelSelectionRawProjection.sha256Hex(quoteText),
+                contextBefore = contextBefore,
+                contextAfter = contextAfter,
+                startElementId = seg.anchors.firstOrNull(),
+                endElementId = seg.anchors.firstOrNull(),
+                fallbackFraction = fraction(),
+                sourceSize = chapterAnchorSourceSize,
+                sourceMtime = chapterAnchorSourceMtime,
+            )
+            return NovelSelectionSnapshot(
+                version = selectionVersion,
+                chapterIndex = activeIndex,
+                startSegment = index,
+                startOffset = charOffset,
+                endSegment = index,
+                endOffset = charOffset,
+                anchor = pointAnchor,
+                selectedRawText = quoteText,
+                selectedDisplayText = quoteText,
+                contextText = contextText,
+                selectionStartInContext = contextStart,
+                selectionEndInContext = contextEnd,
+                chapterKey = chapterKey,
+                contentRef = chapterAnchorContentRef,
+                chapterTitle = chapterTitle,
+                fallbackFraction = fraction(),
+                sourceSize = chapterAnchorSourceSize,
+                sourceMtime = chapterAnchorSourceMtime,
+                bounds = bounds,
+            )
+        }
+        return null
+    }
+
+    private fun takeContextBefore(segmentIndex: Int, rawStart: Int, d: ChapterDoc): String {
+        val seg = d.segments.getOrNull(segmentIndex) ?: return ""
+        val sb = StringBuilder(seg.rawText.subSequence(0, rawStart.coerceIn(0, seg.rawText.length)))
+        var i = segmentIndex - 1
+        var guard = 0
+        while (sb.length < 64 && i >= 0 && guard++ < 1000) {
+            val prev = d.segments.getOrNull(i)
+            if (prev != null && prev.natural != null && prev.rawText.isNotEmpty()) {
+                sb.insert(0, "\n")
+                sb.insert(0, prev.rawText)
+            }
+            i--
+        }
+        return NovelSelectionRawProjection.takeLastUnitsSafe(sb, 64)
+    }
+
+    /**
+     * 宿主保存高亮/批注/书签成功后主动清掉临时选区：发 `Cleared("action")` 并 `onUiChanged(null)`
+     * 隐藏工具栏，但不调用旧 `onSelectionCleared`（避免把宿主刚弹出的提示清掉）。
+     */
+    fun clearSelectionFromAction() {
+        clearSelection(reason = "action", notify = false)
+    }
+
+    private var lastHighlightsList: List<SegmentRawRange> = emptyList()
+    private var lastNoteMarkersList: List<SegmentRawRange> = emptyList()
+
+    fun setPersistentHighlights(spans: List<SegmentRawRange>) {
+        if (spans == lastHighlightsList) return
+        lastHighlightsList = spans
+        persistentHighlightBuckets = bucketMarks(spans)
+        marksVersion++
+        invalidate()
+    }
+
+    fun setPersistentNoteMarkers(spans: List<SegmentRawRange>) {
+        if (spans == lastNoteMarkersList) return
+        lastNoteMarkersList = spans
+        persistentNoteBuckets = bucketMarks(spans)
+        marksVersion++
+        invalidate()
+    }
+
+    private fun bucketMarks(spans: List<SegmentRawRange>): Map<Int, List<SegmentRawRange>> {
+        val out = HashMap<Int, MutableList<SegmentRawRange>>()
+        for (span in spans) {
+            if (span.rawEnd <= span.rawStart || span.segmentIndex < 0) continue
+            out.getOrPut(span.segmentIndex) { ArrayList() }.add(span)
+        }
+        return out
+    }
+
+    fun setChapterAnchorContext(
+        chapterKey: String,
+        contentRef: String?,
+        chapterTitle: String,
+        sourceSize: Long = 0L,
+        sourceMtime: Long = 0L,
+    ) {
+        // 幂等 setter：只更新锚点上下文字段，不触发布局重排或清选区。
+        if (chapterAnchorKey == chapterKey &&
+            chapterAnchorContentRef == contentRef &&
+            chapterAnchorTitle == chapterTitle &&
+            chapterAnchorSourceSize == sourceSize &&
+            chapterAnchorSourceMtime == sourceMtime
+        ) {
+            return
+        }
+        chapterAnchorKey = chapterKey
+        chapterAnchorContentRef = contentRef
+        chapterAnchorTitle = chapterTitle
+        chapterAnchorSourceSize = sourceSize
+        chapterAnchorSourceMtime = sourceMtime
+    }
+
+    // --- 精确定位落点与持久标记绘制 -------------------------------------------
+
+    /**
+     * 在当前 active 文档（或下次文档装载后）定位到 `segmentIndex` 段内 `rawOffsetInBody + seg.bodyStart`
+     * 所在行：目标段已排版后一次性滚到视口上方约 1/4 处（夹 min/max scroll），对 `flashSpans`
+     * 画约 900ms 淡色/描边闪烁，最后只调用一次 [notifyPosition]。
+     *
+     * - 单槽位 pending：目标段尚未排到时保留请求，排完文档换入或后续帧推进后消费，绝不因一次
+     *   半成品读取失败就丢请求，也绝不在半成品坐标上提前滚动；
+     * - 超 4 秒仍未找到目标段 → 降级到 `d.offsetForFraction(fallbackFraction)` 一次；
+     * - `segmentIndex < 0` → 立即（或文档可用后立刻）降级到 `fallbackFraction` 且不闪烁区间。
+     */
+    fun requestExactLanding(
+        segmentIndex: Int,
+        rawOffsetInBody: Int,
+        flashSpans: List<SegmentRawRange> = emptyList(),
+        fallbackFraction: Float = 0f,
+    ) {
+        val now = SystemClock.uptimeMillis()
+        if (segmentIndex < 0) {
+            pendingExactLanding = PendingExactLanding(
+                segmentIndex = -1,
+                rawOffsetInBody = 0,
+                flashSpans = emptyList(),
+                fallbackFraction = fallbackFraction.coerceIn(0f, 1f),
+                deadlineUptimeMs = now + EXACT_LANDING_TIMEOUT_MS,
+            )
+            if (!tryConsumeExactLanding() && !exactLandingPolling) {
+                exactLandingPolling = true
+                postOnAnimation(exactLandingRunnable)
+            }
+            return
+        }
+        pendingExactLanding = PendingExactLanding(
+            segmentIndex = segmentIndex,
+            rawOffsetInBody = rawOffsetInBody.coerceAtLeast(0),
+            flashSpans = flashSpans.filter { it.rawEnd > it.rawStart },
+            fallbackFraction = fallbackFraction.coerceIn(0f, 1f),
+            deadlineUptimeMs = now + EXACT_LANDING_TIMEOUT_MS,
+        )
+        if (!tryConsumeExactLanding() && !exactLandingPolling) {
+            exactLandingPolling = true
+            postOnAnimation(exactLandingRunnable)
+        }
+    }
+
+    private fun pollExactLanding() {
+        exactLandingPolling = false
+        if (pendingExactLanding == null) return
+        if (tryConsumeExactLanding()) return
+        if (pendingExactLanding != null) {
+            exactLandingPolling = true
+            postOnAnimation(exactLandingRunnable)
+        }
+    }
+
+    /** @return true 表示本次 pending 已被消费（成功落点或超时降级）或没有 pending。 */
+    private fun tryConsumeExactLanding(): Boolean {
+        val req = pendingExactLanding ?: return false
+        if (width <= 1 || height <= 1 || windowVisibility != View.VISIBLE) return false
+        val d = activeDoc()
+        if (d == null || !d.ready) {
+            if (SystemClock.uptimeMillis() >= req.deadlineUptimeMs && d != null) {
+                pendingExactLanding = null
+                setScrollOffset(d.offsetForFraction(req.fallbackFraction))
+                notifyPosition()
+                invalidate()
+                return true
+            }
+            return false
+        }
+
+        if (req.segmentIndex < 0) {
+            pendingExactLanding = null
+            setScrollOffset(d.offsetForFraction(req.fallbackFraction))
+            notifyPosition()
+            invalidate()
+            return true
+        }
+
+        val seg = d.segments.getOrNull(req.segmentIndex)
+        // buildStep 先构建 natural 再 segments += seg，因此能取到 seg 就意味着该段 StaticLayout 已建好；
+        // natural == null（被吸收进标题的段）则等整章 buildComplete 后按 seg.docY 定位。
+        val segReady = seg != null && (seg.natural != null || d.buildComplete)
+        if (segReady && seg != null) {
+            pendingExactLanding = null
+            val layout = seg.natural?.layout
+            val targetY = if (layout != null) {
+                val displayOffset = (req.rawOffsetInBody + seg.bodyStart)
+                    .coerceIn(0, layout.text.length)
+                val line = layout.getLineForOffset(
+                    displayOffset.coerceIn(0, (layout.text.length - 1).coerceAtLeast(0)),
+                )
+                val lineTop = LineGeometry.scaledLineTop(
+                    layout.getLineTop(line),
+                    seg.lineSpacingMult,
+                    seg.pinyinLineExtraPx,
+                    line,
+                )
+                (seg.docY + lineTop - viewportHeight() * 0.25f).roundToInt()
+                    .coerceIn(d.minScroll, d.maxScroll)
+            } else {
+                seg.docY.coerceIn(d.minScroll, d.maxScroll)
+            }
+            setScrollOffset(targetY)
+            startFlashSpans(req.flashSpans)
+            notifyPosition()
+            invalidate()
+            return true
+        }
+
+        if (SystemClock.uptimeMillis() >= req.deadlineUptimeMs) {
+            pendingExactLanding = null
+            setScrollOffset(d.offsetForFraction(req.fallbackFraction))
+            notifyPosition()
+            invalidate()
+            return true
+        }
+        return false
+    }
+
+    private fun startFlashSpans(spans: List<SegmentRawRange>) {
+        removeCallbacks(flashRunnable)
+        activeFlashSpans = spans
+        if (spans.isEmpty()) {
+            flashAnimating = false
+            return
+        }
+        val now = SystemClock.uptimeMillis()
+        flashStartUptimeMs = now
+        flashEndUptimeMs = now + FLASH_DURATION_MS
+        flashAnimating = true
+        postOnAnimation(flashRunnable)
+    }
+
+    private fun segmentMarkBands(
+        seg: TextSegment,
+        layout: Layout,
+        lineCount: Int,
+        mult: Float,
+        extra: Float,
+        segPaint: TextPaint,
+    ): FloatArray {
+        val cached = segmentMarkBandCache[seg]
+        if (cached != null &&
+            cached.layout === layout &&
+            cached.mult == mult &&
+            cached.extra == extra &&
+            cached.marksVersion == marksVersion &&
+            cached.background == background &&
+            cached.bands.size == lineCount * 2
+        ) {
+            return cached.bands
+        }
+        val arr = FloatArray(lineCount * 2)
+        val ascent = segPaint.ascent()
+        val descent = segPaint.descent()
+        for (line in 0 until lineCount) {
+            val baseline = LineGeometry.scaledBaseline(
+                layout.getLineTop(line),
+                layout.getLineBaseline(line),
+                mult,
+                extra,
+                line,
+            )
+            arr[line * 2] = baseline + ascent
+            arr[line * 2 + 1] = baseline + descent
+        }
+        if (segmentMarkBandCache.size > 256) segmentMarkBandCache.clear()
+        segmentMarkBandCache[seg] = SegmentMarkBandCache(
+            layout = layout,
+            mult = mult,
+            extra = extra,
+            marksVersion = marksVersion,
+            background = background,
+            bands = arr,
+        )
+        return arr
+    }
+
+    /** 计算段局部 x 区间并写入复用的 [markXBuf]（无每行对象分配）；区间无可见宽度时 false。 */
+    private fun computeMarkX(
+        seg: TextSegment,
+        layout: Layout,
+        line: Int,
+        fromDisp: Int,
+        toDisp: Int,
+    ): Boolean {
+        val ls = layout.getLineStart(line)
+        val le = layout.getLineEnd(line)
+        val s = maxOf(fromDisp, ls, seg.bodyStart)
+        var e = minOf(toDisp, le)
+        while (e > s && (layout.text[e - 1] == '\n' || layout.text[e - 1] == '\r')) e--
+        if (e <= s) return false
+        val stretched = justifiedGlyphStarts(seg, layout, line)
+        val x1: Float
+        val x2: Float
+        if (stretched != null) {
+            val maxIdx = stretched.size - 1
+            x1 = stretched[(s - ls).coerceIn(0, maxIdx)]
+            x2 = stretched[(e - ls).coerceIn(0, maxIdx)]
+        } else {
+            x1 = layout.getPrimaryHorizontal(s)
+            x2 = if (e >= le) layout.getLineRight(line) else layout.getPrimaryHorizontal(e)
+        }
+        markXBuf[0] = minOf(x1, x2)
+        markXBuf[1] = maxOf(x1, x2)
+        return markXBuf[1] - markXBuf[0] > 0.5f
+    }
+
+    /** 段局部坐标下绘制持久高亮、批注细线/圆点与精确落点闪烁（必须在 drawBodyLine 之前调用）。 */
+    private fun drawSegmentMarks(
+        canvas: Canvas,
+        segmentIndex: Int,
+        seg: TextSegment,
+        layout: Layout,
+        lines: IntRange,
+        mult: Float,
+        extra: Float,
+    ) {
+        if (seg.rawText.isEmpty()) return
+        val segPaint = seg.paint ?: paint
+        val displayLimit = layout.text.length
+        val bodyStart = seg.bodyStart.coerceIn(0, displayLimit)
+        if (bodyStart >= displayLimit) return
+        val bandTopsBottoms = segmentMarkBands(seg, layout, layout.lineCount, mult, extra, segPaint)
+
+        val highlights = persistentHighlightBuckets[segmentIndex]
+        if (!highlights.isNullOrEmpty()) {
+            for (span in highlights) {
+                val fromDisp = (span.rawStart + bodyStart).coerceIn(bodyStart, displayLimit)
+                val toDisp = (span.rawEnd + bodyStart).coerceIn(bodyStart, displayLimit)
+                if (toDisp <= fromDisp) continue
+                val color = span.colorArgb.takeIf { it != 0 } ?: selectionHandleColor
+                // 预 blend 成不透明色，Paint.alpha = 255：多色重叠不会叠出脏斑，文字清晰可读。
+                val bgLuma = 0.299f * Color.red(background) +
+                    0.587f * Color.green(background) +
+                    0.114f * Color.blue(background)
+                val baseMix = if (bgLuma > 140f) 0.38f else 0.30f
+                val ratio = (baseMix * (Color.alpha(color) / 255f)).coerceIn(0f, 1f)
+                markHighlightPaint.color = blend(background, color, ratio)
+                markHighlightPaint.alpha = 255
+                for (line in lines) {
+                    if (line < 0 || line >= layout.lineCount) continue
+                    if (!computeMarkX(seg, layout, line, fromDisp, toDisp)) continue
+                    val top = bandTopsBottoms[line * 2]
+                    val bottom = bandTopsBottoms[line * 2 + 1]
+                    canvas.drawRect(markXBuf[0], top, markXBuf[1], bottom, markHighlightPaint)
+                }
+            }
+        }
+
+        val notes = persistentNoteBuckets[segmentIndex]
+        if (!notes.isNullOrEmpty()) {
+            val strokePx = 1.5f * gestureDensity
+            val offsetY = 2f * gestureDensity
+            markNotePaint.strokeWidth = strokePx
+            for (span in notes) {
+                val fromDisp = (span.rawStart + bodyStart).coerceIn(bodyStart, displayLimit)
+                val toDisp = (span.rawEnd + bodyStart).coerceIn(bodyStart, displayLimit)
+                if (toDisp <= fromDisp) continue
+                markNotePaint.color = span.colorArgb.takeIf { it != 0 } ?: selectionHandleColor
+                markNotePaint.color = markNotePaint.color or 0xFF000000.toInt()
+                markDotPaint.color = markNotePaint.color
+                for (line in lines) {
+                    if (line < 0 || line >= layout.lineCount) continue
+                    if (!computeMarkX(seg, layout, line, fromDisp, toDisp)) continue
+                    val lineY = bandTopsBottoms[line * 2 + 1] + offsetY
+                    if (seg.underlineStyle != NovelUnderlineStyle.NONE) {
+                        // 全局下划线开启时改画小圆点，避免与正文装饰下划线混淆。
+                        canvas.drawCircle(markXBuf[0], lineY + strokePx, 2f * gestureDensity, markDotPaint)
+                    } else {
+                        canvas.drawLine(markXBuf[0], lineY, markXBuf[1], lineY, markNotePaint)
+                    }
+                }
+            }
+        }
+
+        if (activeFlashSpans.isNotEmpty()) {
+            val now = SystemClock.uptimeMillis()
+            val total = (flashEndUptimeMs - flashStartUptimeMs).coerceAtLeast(1L)
+            val progress = ((now - flashStartUptimeMs).toFloat() / total).coerceIn(0f, 1f)
+            val pulse = abs(sin(progress * Math.PI * 3.0)).toFloat()
+            val envelope = ((1f - progress) * (0.5f + 0.5f * pulse)).coerceIn(0f, 1f)
+            flashStrokePaint.strokeWidth = 1.5f * gestureDensity
+            for (span in activeFlashSpans) {
+                if (span.segmentIndex != segmentIndex) continue
+                val fromDisp = (span.rawStart + bodyStart).coerceIn(bodyStart, displayLimit)
+                val toDisp = (span.rawEnd + bodyStart).coerceIn(bodyStart, displayLimit)
+                if (toDisp <= fromDisp) continue
+                val baseColor = span.colorArgb.takeIf { it != 0 } ?: selectionHandleColor
+                flashFillPaint.color = withAlpha(blend(background, baseColor, 0.42f), envelope)
+                flashStrokePaint.color = withAlpha(blend(background, baseColor, 0.75f), envelope * 0.85f)
+                for (line in lines) {
+                    if (line < 0 || line >= layout.lineCount) continue
+                    if (!computeMarkX(seg, layout, line, fromDisp, toDisp)) continue
+                    val top = bandTopsBottoms[line * 2]
+                    val bottom = bandTopsBottoms[line * 2 + 1]
+                    canvas.drawRect(markXBuf[0], top, markXBuf[1], bottom, flashFillPaint)
+                    canvas.drawRect(markXBuf[0], top, markXBuf[1], bottom, flashStrokePaint)
+                }
+            }
+        }
+    }
+
     /**
      * 长按识别：超过系统长按时长且手指没移动（未超过 touchSlop）→ 进入选择模式。
      *
@@ -5128,10 +5951,12 @@ class NovelPagedView(
             longPressFired = true
             longPressConsumed = true
             stopFling()
+            stopAuto()
             selection = glyphSelectionAt(hit)
             performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
             invalidate()
             publishSelectionUi()
+            publishSelectionSnapshotEvent()
             onSelectionStarted?.invoke()
         }
         selectionLongPressRunnable = r
@@ -5203,6 +6028,8 @@ class NovelPagedView(
         )
         selection = updated.selection
         draggingHandle = updated.handle
+        selectionVersion += 1
+        onSelectionEvent?.invoke(NovelSelectionEvent.HandleDragging(selectionVersion))
         invalidate()
     }
 

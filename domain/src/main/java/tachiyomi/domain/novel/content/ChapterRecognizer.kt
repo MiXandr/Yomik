@@ -120,12 +120,9 @@ object ChapterRecognizer {
                         // is re-walked per call. On a one-line slice the input is ~100 chars, so
                         // that cost is gone. The equivalence tests lock both forms to the reference.
                         val slice = text.substring(regionStart, lineEnd)
-                        val matcher: Matcher = DEFAULT_PATTERNS[patternIndex].toPattern().matcher(slice)
-                        if (matcher.find()) {
-                            val title = matcher.group().trim()
-                            if (isPlausibleHeading(title)) {
-                                headings += ChapterHeading(title, regionStart + matcher.start())
-                            }
+                        val match = matchHeadingSlice(slice)
+                        if (match != null) {
+                            headings += ChapterHeading(match.title, regionStart + match.start)
                         }
                     }
                 }
@@ -136,8 +133,25 @@ object ChapterRecognizer {
         return headings.distinctBy { it.start }.sortedBy { it.start }
     }
 
+    /**
+     * Matches a default heading rule against [slice] — a character range starting at a multiline
+     * `^` position (a line start, or the start of a whitespace run) and ending at `\n` or EOF.
+     * Shared with `StreamingTxtIndexer` so both recognizers apply the exact same pattern, title
+     * trimming and plausibility rules (2..80 chars, no trailing sentence punctuation).
+     */
+    internal fun matchHeadingSlice(slice: String): ChapterHeading? {
+        val contentStart = skipRegexWhitespace(slice, 0, slice.length)
+        if (contentStart >= slice.length) return null
+        val patternIndex = candidatePatternIndex(slice, contentStart, slice.length)
+        if (patternIndex < 0) return null
+        val matcher: Matcher = DEFAULT_PATTERNS[patternIndex].toPattern().matcher(slice)
+        if (!matcher.find()) return null
+        val title = matcher.group().trim()
+        return if (isPlausibleHeading(title)) ChapterHeading(title, matcher.start()) else null
+    }
+
     /** Whitespace class exactly as Java regex `\s` defines it (NOT [Character.isWhitespace]). */
-    private fun isRegexWhitespace(c: Char): Boolean =
+    internal fun isRegexWhitespace(c: Char): Boolean =
         c == ' ' || c == '\t' || c == '\n' || c == '\u000B' || c == '\u000C' || c == '\r'
 
     private fun skipRegexWhitespace(text: String, from: Int, to: Int): Int {

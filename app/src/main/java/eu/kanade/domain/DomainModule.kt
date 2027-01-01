@@ -14,6 +14,7 @@ import tachiyomi.data.chapter.ChapterRepositoryImpl
 import tachiyomi.data.history.HistoryRepositoryImpl
 import tachiyomi.data.manga.MangaRepositoryImpl
 import tachiyomi.data.novel.NovelRepositoryImpl
+import tachiyomi.data.novel.annotation.NovelAnnotationRepositoryImpl
 import tachiyomi.data.source.SourceRepositoryImpl
 import tachiyomi.data.source.StubSourceRepositoryImpl
 import tachiyomi.data.stats.ReadingBaselineRepositoryImpl
@@ -58,6 +59,7 @@ import tachiyomi.domain.manga.interactor.ResetViewerFlags
 import tachiyomi.domain.manga.interactor.SetMangaChapterFlags
 import tachiyomi.domain.manga.interactor.UpdateMangaNotes
 import tachiyomi.domain.manga.repository.MangaRepository
+import tachiyomi.domain.novel.annotation.NovelAnnotationRepository
 import tachiyomi.domain.novel.content.LargeTxtIndexCache
 import tachiyomi.domain.novel.content.NovelContentCache
 import tachiyomi.domain.novel.interactor.GetNovels
@@ -116,6 +118,7 @@ class DomainModule : InjektModule {
         addFactory { SetExcludedScanlators(get()) }
 
         addSingletonFactory<NovelRepository> { NovelRepositoryImpl(get()) }
+        addSingletonFactory<NovelAnnotationRepository> { NovelAnnotationRepositoryImpl(get()) }
         addFactory { GetNovels(get()) }
         addSingletonFactory { NovelContentCache() }
         addSingletonFactory { LargeTxtIndexCache() }

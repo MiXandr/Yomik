@@ -103,8 +103,18 @@ class BackupCreator(
                             backupPreferences = backupAppPreferences(options),
                             backupSourcePreferences = backupSourcePreferences(options),
                             // P0-3a: the novel stack, previously absent from the format entirely.
-                            backupNovels = novelBackupCreator(options),
-                            backupReadingSessions = novelBackupCreator.readingSessions(),
+                            // Nested novel highlights/notes/bookmarks ride on backupNovels and
+                            // are therefore excluded whenever libraryEntries is unchecked.
+                            backupNovels = if (shouldBackupNovelLibrary(options)) {
+                                novelBackupCreator(options)
+                            } else {
+                                emptyList()
+                            },
+                            backupReadingSessions = if (shouldBackupReadingSessions(options)) {
+                                novelBackupCreator.readingSessions()
+                            } else {
+                                emptyList()
+                            },
                         ),
                     )
                     if (writer.isEmpty) {
@@ -170,3 +180,9 @@ class BackupCreator(
         }
     }
 }
+
+/** Pure option gate so JVM unit tests can verify export switches without Android Context/Injekt. */
+internal fun shouldBackupNovelLibrary(options: BackupOptions): Boolean = options.libraryEntries
+
+internal fun shouldBackupReadingSessions(options: BackupOptions): Boolean =
+    options.libraryEntries && options.history

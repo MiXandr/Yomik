@@ -10,7 +10,8 @@ import java.io.File
  * `NovelPagedView` 触摸状态机的源码回归约束（2026-12-24 修复）。
  *
  * 这些是语句顺序/职责归属问题：
- *  - 已有选区时只有点在选区矩形内才准备扩句；点在选区外的文字/空白立即取消选区；
+ *  - 已有选区时只有点在选区矩形内才准备扩句；点在选区外的文字/空白先记 pendingOutsideDismiss
+ *    （不立即丢选区，以便滑动阅读），未移动的轻点在 ACTION_UP 才取消选区，拖动滚动保留选区；
  *  - 停止惯性、点选区外只收起/停住，不得翻页或选句；
  *  - 长按只能由实际 glyph 的 strict hit 启动。
  *
@@ -58,23 +59,40 @@ class NovelSelectionTapCopyTest {
     }
 
     @Test
-    fun `a tap outside the selection clears it immediately and never queues sentence selection`() {
+    fun `a tap outside the selection clears on ACTION_UP only and never queues sentence selection`() {
         val src = viewSource()
         val down = downBlock(src)
         val handleBranch = down.substringAfter("val handle = handleAt(event.x, event.y)")
         val insideBranch = handleBranch.substringAfter("if (!stoppedInertia && tapInsideSelection(event.x, event.y))")
 
         // After the inside-selection branch returns, every other position (blank OR other text)
-        // falls through to clearSelection() + suppressTapForTouch; there is no hitTestText /
-        // sentence-selection call on that path.
+        // falls through to pendingOutsideDismiss + suppressTapForTouch WITHOUT clearing on DOWN;
+        // there is no hitTestText / sentence-selection call on that path.
         val outsideBranch = insideBranch.substringAfter("return true", "")
         (outsideBranch.isNotEmpty()) shouldBe true
-        outsideBranch shouldContain "clearSelection()"
+        outsideBranch shouldNotContain "clearSelection("
+        outsideBranch shouldContain "pendingOutsideDismiss = !stoppedInertia"
         outsideBranch shouldContain "suppressTapForTouch = true"
         outsideBranch shouldNotContain "pendingSentenceSelection = true"
         outsideBranch shouldNotContain "hitTestText"
         outsideBranch shouldNotContain "selectSentenceAt"
         outsideBranch shouldNotContain "expandSelectionToSentenceAt"
+
+        // MOVE past touchSlop turns into scrolling and cancels pending dismiss without clearing selection.
+        val downIdx = src.indexOf("MotionEvent.ACTION_DOWN ->")
+        val moveStart = src.indexOf("MotionEvent.ACTION_MOVE ->", downIdx)
+        val moveEnd = src.indexOf("MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->", moveStart)
+        (moveEnd > moveStart) shouldBe true
+        val move = src.substring(moveStart, moveEnd)
+        move shouldContain "pendingOutsideDismiss = false"
+        move shouldNotContain "clearSelection("
+
+        // ACTION_UP clears an un-moved non-inertia outside tap via clearSelection(reason = "tap_outside")
+        // and suppresses page turn (suppressTapForTouch stays true until the common tail).
+        val upStart = src.indexOf("MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->")
+        val up = src.substring(upStart, src.indexOf("// --- 文本选择与复制", upStart))
+        up shouldContain "if (pendingOutsideDismiss)"
+        up shouldContain "clearSelection(reason = \"tap_outside\")"
     }
 
     @Test
@@ -104,7 +122,7 @@ class NovelSelectionTapCopyTest {
         val src = viewSource()
         val copyBlock = src.substringAfter("fun copySelectionToClipboard() {").substringBefore("\n    }")
         copyBlock shouldContain "if (copyCurrentSelection()) {"
-        copyBlock shouldContain "clearSelection(notify = false)"
+        copyBlock shouldContain "clearSelection(reason = \"action\", notify = false)"
 
         // onCopySelection (the clipboard write in NovelReaderScreen) is invoked only from
         // copyCurrentSelection's body; sentence selection and touch handling never call it.
@@ -125,7 +143,7 @@ class NovelSelectionTapCopyTest {
         down shouldContain "val stoppedInertia = flingActive"
         down shouldContain "if (selection != null)"
         down shouldContain "if (!stoppedInertia && tapInsideSelection(event.x, event.y))"
-        down shouldContain "clearSelection()"
+        down shouldContain "pendingOutsideDismiss = !stoppedInertia"
         down shouldContain "suppressTapForTouch = true"
         down shouldContain "if (stoppedInertia)"
 
@@ -195,10 +213,11 @@ class NovelSelectionTapCopyTest {
     @Test
     fun `successful toolbar copy clears chrome without clearing the copied hint`() {
         val src = viewSource()
-        val clearBlock = src.substringAfter("private fun clearSelection(notify: Boolean = true) {")
+        val clearBlock = src.substringAfter("private fun clearSelection(reason: String = \"user\", notify: Boolean = true) {")
             .substringBefore("\n    }")
         clearBlock shouldContain "selection = null"
         clearBlock shouldContain "onSelectionUiChanged?.invoke(null)"
+        clearBlock shouldContain "onSelectionEvent?.invoke(NovelSelectionEvent.Cleared(reason))"
         clearBlock shouldContain "if (notify) onSelectionCleared?.invoke()"
 
         val dragBlock = src.substringAfter("private fun dragHandleTo(").substringBefore("private fun linkAt(")

@@ -48,6 +48,13 @@ data class BackupNovel(
      * ordinary shelf after a restore — the isolation held, but the user's placement was lost.
      */
     @ProtoNumber(20) val hidden: Boolean = false,
+    /**
+     * Novel annotations. Nested under [BackupNovel] so they are only ever exported or restored
+     * together with the novel itself, and older builds ignore tags 21–23.
+     */
+    @ProtoNumber(21) val highlights: List<BackupNovelHighlight> = emptyList(),
+    @ProtoNumber(22) val notes: List<BackupNovelNote> = emptyList(),
+    @ProtoNumber(23) val bookmarks: List<BackupNovelBookmark> = emptyList(),
 )
 
 /** A novel's membership in a category (by name, resolved on restore). */
@@ -94,6 +101,9 @@ fun novelToBackup(
     novel: Novel,
     categories: List<BackupNovelCategoryLink> = emptyList(),
     chapters: List<BackupNovelChapter> = emptyList(),
+    highlights: List<BackupNovelHighlight> = emptyList(),
+    notes: List<BackupNovelNote> = emptyList(),
+    bookmarks: List<BackupNovelBookmark> = emptyList(),
 ): BackupNovel = BackupNovel(
     title = novel.title,
     relativePath = novel.relativePath,
@@ -115,4 +125,7 @@ fun novelToBackup(
     hidden = novel.hidden,
     categories = categories,
     chapters = chapters,
+    highlights = highlights,
+    notes = notes,
+    bookmarks = bookmarks,
 )

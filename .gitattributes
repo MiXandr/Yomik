@@ -6,6 +6,7 @@
 
 # Gradle wrapper
 *.jar binary
+*.bin binary
 
 # Images
 *.webp binary

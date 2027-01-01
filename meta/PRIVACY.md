@@ -1,6 +1,6 @@
 # Yomik privacy policy
 
-Last updated: 2027-01-01 · applies to version 0.0.6-2
+Last updated: 2027-01-01 · applies to version 0.0.6-3
 
 Yomik is a local-first reader. There is no Yomik account, no Yomik cloud sync, no advertising, and
 Yomik does not include analytics or automatic crash-report upload. Your reading data stays on your
@@ -24,12 +24,16 @@ used for local backup/restore and library notifications; denying it does not blo
 
 ## 3. Backups
 
-Create backup and Restore backup use a backup file you choose (`.tachibk`). A backup can contain
-shelf entries, categories, book and chapter metadata, read flags, reading positions, history,
-reading sessions and the app settings you select. Book files, cover images and the library-folder
-path are not included. Server access tokens and other app-internal state are kept out of the
-export. Treat a backup as personal data: anyone who opens it may learn what you read and your
-progress.
+Create backup and Restore backup use a backup file you choose (`.tachibk`). When library entries
+are included in the backup options, a backup can contain shelf entries, categories, book and
+chapter metadata, read flags, reading positions, highlights (selected text excerpts and colours),
+notes (your annotation text and quoted passages), position bookmarks (titles, remarks and text
+excerpts), reading history and reading sessions, alongside the settings you select. Book files,
+cover images and the library-folder path are not included, and notes/highlights/bookmarks are not
+exported by a settings-only backup. Server access tokens and other app-internal state are kept out
+of the export. Backup files are not encrypted: treat a backup as personal data, because anyone
+who opens it may learn what you read, your progress and the text you highlighted or annotated.
+Offline pinyin lookup works on-device and does not upload selected text.
 
 ## 4. Hidden shelf
 

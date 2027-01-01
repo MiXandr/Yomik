@@ -2,11 +2,13 @@ package eu.kanade.tachiyomi.data.backup.restore.restorers
 
 import eu.kanade.tachiyomi.data.backup.models.BackupNovel
 import eu.kanade.tachiyomi.data.backup.models.BackupReadingSession
+import eu.kanade.tachiyomi.data.backup.models.toDomain
 import logcat.LogPriority
 import tachiyomi.core.common.util.system.logcat
 import tachiyomi.data.Database
 import tachiyomi.domain.category.model.CategoryKind
 import tachiyomi.domain.category.repository.CategoryRepository
+import tachiyomi.domain.novel.annotation.NovelAnnotationRepository
 import tachiyomi.domain.novel.model.MetadataStatus
 import tachiyomi.domain.novel.model.Novel
 import tachiyomi.domain.novel.model.NovelChapter
@@ -45,6 +47,7 @@ class NovelRestorer(
     private val database: Database = Injekt.get(),
     private val novelRepository: NovelRepository = Injekt.get(),
     private val categoryRepository: CategoryRepository = Injekt.get(),
+    private val annotationRepository: NovelAnnotationRepository = Injekt.get(),
 ) {
 
     /**
@@ -61,6 +64,9 @@ class NovelRestorer(
         val existing = novelRepository.getAllNovels().associateBy { it.relativePath }
         var restored = 0
         var merged = 0
+        var restoredHighlights = 0
+        var restoredNotes = 0
+        var restoredBookmarks = 0
         val missingCategoryLinks = mutableListOf<String>()
 
         database.transaction {
@@ -123,6 +129,26 @@ class NovelRestorer(
                     chapters = chapters.map { it.copy(novelId = current?.id ?: 0) },
                 )
 
+                // Merge annotations onto the real mapped novelId (never trust a backed-up integer
+                // novel id). Not wrapped in runCatching: a failed annotation write aborts the
+                // enclosing restore transaction instead of silently losing marks. The repository
+                // merge is non-destructive and idempotent by UUID / natural key.
+                if (backup.highlights.isNotEmpty()) {
+                    restoredHighlights += annotationRepository.restoreHighlights(
+                        backup.highlights.map { it.toDomain(novelId) },
+                    )
+                }
+                if (backup.notes.isNotEmpty()) {
+                    restoredNotes += annotationRepository.restoreNotes(
+                        backup.notes.map { it.toDomain(novelId) },
+                    )
+                }
+                if (backup.bookmarks.isNotEmpty()) {
+                    restoredBookmarks += annotationRepository.restoreBookmarks(
+                        backup.bookmarks.map { it.toDomain(novelId) },
+                    )
+                }
+
                 if (current != null) {
                     novelRepository.restoreReadingState(
                         novelId = novelId,
@@ -172,6 +198,8 @@ class NovelRestorer(
         }
         logcat {
             "Novel restore: $merged merged with existing rows, $restored inserted" +
+                ", annotations inserted: $restoredHighlights highlights, $restoredNotes notes, " +
+                "$restoredBookmarks bookmarks" +
                 if (missingCategoryLinks.isEmpty()) "" else ", ${missingCategoryLinks.size} unlinked"
         }
 
@@ -227,8 +255,14 @@ class NovelRestorer(
         database.transaction {
             sessions.forEach { session ->
                 val mapped = idMap[session.module]?.let { map ->
+                    // A map provided for this module is authoritative: an entryId absent from it
+                    // belongs to a book that was not restored — count it as skipped (previously
+                    // returned early without incrementing `skipped`, hiding the loss in counts).
+                    map[session.entryId] ?: run {
+                        skipped++
+                        return@forEach
+                    }
                     // No map for this module means "keep the original id" (same-device restore).
-                    map[session.entryId] ?: return@forEach
                 } ?: session.entryId
 
                 val ok = runCatching {

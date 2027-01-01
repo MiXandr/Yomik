@@ -3,11 +3,16 @@ package eu.kanade.tachiyomi.data.backup
 import eu.kanade.tachiyomi.data.backup.models.BackupCategory
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.models.BackupNovel
+import eu.kanade.tachiyomi.data.backup.models.BackupNovelBookmark
 import eu.kanade.tachiyomi.data.backup.models.BackupNovelCategoryLink
+import eu.kanade.tachiyomi.data.backup.models.BackupNovelHighlight
+import eu.kanade.tachiyomi.data.backup.models.BackupNovelNote
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.shouldBe
+import kotlinx.serialization.protobuf.ProtoNumber
 import org.junit.jupiter.api.Test
+import java.lang.reflect.Modifier
 import tachiyomi.domain.category.model.Category
 import tachiyomi.domain.category.model.CategoryKind
 
@@ -40,6 +45,29 @@ class BackupCoverageTest {
         // ...but the bytes are not.
         fields.any { it.contains("content", ignoreCase = true) } shouldBe false
         fields.any { it.contains("bytes", ignoreCase = true) } shouldBe false
+    }
+
+    @Test
+    fun `novel annotation backup models carry text anchors only and unique proto tags`() {
+        val serializers = listOf(
+            BackupNovelHighlight.serializer(),
+            BackupNovelNote.serializer(),
+            BackupNovelBookmark.serializer(),
+        )
+        for (serializer in serializers) {
+            val desc = serializer.descriptor
+            val count = desc.elementsCount
+            val names = (0 until count).map { desc.getElementName(it) }
+            names.forEach { name ->
+                name.contains("content", ignoreCase = true) shouldBe false
+                name.contains("bytes", ignoreCase = true) shouldBe false
+            }
+            val protoNumbers = (0 until count).map { index ->
+                desc.getElementAnnotations(index).filterIsInstance<ProtoNumber>().single().number
+            }
+            protoNumbers.distinct().size shouldBe protoNumbers.size
+            protoNumbers.sorted() shouldBe (1..count).toList()
+        }
     }
 
     // --- Hidden space: membership is carried, categories are excluded -----------------------

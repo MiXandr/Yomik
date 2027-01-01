@@ -15,11 +15,10 @@ object TxtNovelParser : NovelContentParser, NovelParser<SeekableByteSource> {
     /**
      * Bump when the recognition/decoding logic changes, so cached results are invalidated.
      *
-     * v2（P1-3）：检测器增加了 Big5 候选打分，旧缓存可能是"按 GB18030 解出来的乱码索引"
-     * （章名与章节边界都错），必须失效重扫。缓存是纯内存 LRU，因此提升版本号不涉及任何
-     * 持久化格式或数据库迁移。
+     * v2: Big5 candidate scoring in charset detection.
+     * v3: streaming byte offsets and heading rules aligned with ChapterRecognizer.
      */
-    const val PARSE_VERSION = 2
+    const val PARSE_VERSION = 3
 
     /**
      * Files at or above this size (in bytes) are indexed by byte offsets and decoded per chapter

@@ -1,8 +1,6 @@
 package eu.kanade.tachiyomi.ui.novels.reader
 
-import com.github.stuxuhai.jpinyin.PinyinException
-import com.github.stuxuhai.jpinyin.PinyinFormat
-import com.github.stuxuhai.jpinyin.PinyinHelper
+import eu.kanade.tachiyomi.ui.novels.reader.pinyin.NovelPinyinEngine
 import tachiyomi.domain.novel.service.NovelConversionMode
 import java.util.Locale
 
@@ -159,9 +157,9 @@ object NovelChineseConversion {
 }
 
 /**
- * Curated phrase disambiguation for common polyphonic words. The bundled JPinyin phrase table
- * already handles many words (重庆、音乐、了解、传记 ...), but its remaining single-character
- * fallbacks are not reliable for common modern readings (银行、角色、觉得、兴奋 ...). These
+ * Curated phrase disambiguation for common polyphonic words. Applied with highest priority
+ * over the MIT phrase-pinyin table and Unihan character fallbacks so modern standard readings
+ * (银行、角色、觉得、兴奋 ...) are always preferred. These
  * overrides are intentionally small and only cover widely agreed standard readings.
  *
  * Kept public inside the module so JVM tests can validate every entry (syllable count == phrase
@@ -297,81 +295,35 @@ object NovelPinyin {
     /** Load the phrase table on a worker while the reader opens, so the first toggle does not. */
     fun warmUp() {
         NovelChineseConversion.warmUp()
+        NovelPinyinEngine.warmUp()
         runCatching { annotate("银行行长长大了， Chongqing 音乐。") }
     }
 
     /**
-     * Returns one reading per UTF-16 char (null for non-Han), or null when the text has no
-     * annotatable Han character. The returned array is owned by the caller.
+     * Returns one reading per UTF-16 char (null for non-Han or unresolvable code points;
+     * for a supplementary Han code point the reading sits at its high-surrogate index and
+     * the low-surrogate slot is null), or null when the text has no annotatable Han
+     * character. The returned array is owned by the caller.
      */
     fun annotate(text: String): Array<String?>? {
         if (text.isEmpty()) return null
         synchronized(cache) { cache[text]?.let { return it.copyOf() } }
 
-        // Read traditional display text through its simplified equivalent so the phrase table
-        // (written in simplified characters) still resolves polyphones such as 銀行/行長. The
-        // mapping is one-for-one, so the readings stay aligned with the original UTF-16 indices.
-        val analysisText = NovelChineseConversion.toSimplified(text)
+        val lookup = NovelPinyinEngine.lookupPinyin(text, maxHanTokens = Int.MAX_VALUE)
+        if (!lookup.hasHan) return null
         val result = arrayOfNulls<String>(text.length)
-        var hasHan = false
-        var i = 0
-        while (i < analysisText.length) {
-            if (!isBmpHan(analysisText[i])) {
-                i++
-                continue
+        var hasReading = false
+        for (token in lookup.tokens) {
+            val syllable = token.syllable
+            if (token.isHan && syllable != null && token.startUtf16 in result.indices) {
+                result[token.startUtf16] = syllable
+                hasReading = true
             }
-            val start = i
-            while (i < analysisText.length && isBmpHan(analysisText[i])) i++
-            val run = analysisText.substring(start, i)
-            val readings = readingsForRun(run)
-            for (k in readings.indices) result[start + k] = readings[k]
-            hasHan = true
         }
-        if (!hasHan) return null
+        if (!hasReading) return null
         synchronized(cache) { cache[text] = result.copyOf() }
         return result
     }
-
-    private fun readingsForRun(run: String): List<String> {
-        val base = try {
-            val converted = PinyinHelper.convertToPinyinString(run, " ", PinyinFormat.WITH_TONE_MARK)
-            val parts = converted.split(' ')
-            if (parts.size == run.length) {
-                parts.map(::normalizeToken).toMutableList()
-            } else {
-                fallbackPerChar(run)
-            }
-        } catch (_: PinyinException) {
-            fallbackPerChar(run)
-        } catch (_: Throwable) {
-            fallbackPerChar(run)
-        }
-
-        // Apply the curated phrase table after the library result, longest phrase first.
-        var pos = 0
-        while (pos < run.length) {
-            var matched = 0
-            val max = minOf(NovelPinyinOverrides.maxPhraseLength, run.length - pos)
-            for (len in max downTo 2) {
-                val override = NovelPinyinOverrides.phrases[run.substring(pos, pos + len)]
-                if (override != null) {
-                    for (k in 0 until len) base[pos + k] = override[k]
-                    matched = len
-                    break
-                }
-            }
-            pos += if (matched > 0) matched else 1
-        }
-        return base
-    }
-
-    private fun fallbackPerChar(run: String): MutableList<String> =
-        run.map { c ->
-            val reading = runCatching {
-                PinyinHelper.convertToPinyinArray(c, PinyinFormat.WITH_TONE_MARK)?.firstOrNull()
-            }.getOrNull()
-            normalizeToken(reading ?: c.toString())
-        }.toMutableList()
 
     /** Normalises library spellings; the UI never shows tone numbers or ASCII "v"/"u:". */
     fun normalizeToken(raw: String): String {
@@ -416,11 +368,6 @@ object NovelPinyin {
             else -> return syllable
         }[tone - 1]
         return syllable.substring(0, at) + marked + syllable.substring(at + 1)
-    }
-
-    private fun isBmpHan(c: Char): Boolean {
-        val code = c.code
-        return code in 0x3400..0x4DBF || code in 0x4E00..0x9FFF || code in 0xF900..0xFAFF
     }
 }
 

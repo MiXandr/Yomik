@@ -40,8 +40,12 @@ the whole file. Opening a single chapter still materialises that chapter's text 
 above a 16 MiB safety limit are refused with an explicit error and are never truncated or fed to the
 layout engine whole.
 Decorative underline styles (single/double solid and single/double dashed) follow the current
-text colour and update in place without relaying out the chapter. They are reading display only:
-Yomik does not save highlights, notes or excerpts. An explicit **Original / Simplified / Traditional** display-script
+text colour and update in place without relaying out the chapter; they are reading display only.
+From long-press text selection, the toolbar offers Copy, Lookup (context-aware tone-marked pinyin
+card), Highlight (preset and custom colours, persistent across sessions), Note (independent text
+annotations) and Bookmark (position bookmarks with list and jump, plus current-position bookmark
+in the top bar). Highlights, notes and bookmarks use text anchors with quote/context verification
+and are stored locally and included in library backups; notes stay when highlights are removed. An explicit **Original / Simplified / Traditional** display-script
 choice; and tone-marked pinyin with contextual polyphone readings. Pinyin is drawn in a separate
 layer above the glyphs: the body font, size, weight, letter spacing, first-line
 indent, alignment and first-line baseline are unchanged, and only annotation bands between body
@@ -118,8 +122,8 @@ Two signed builds are produced from the same source:
 
 | Build | Application ID | Version name |
 | --- | --- | --- |
-| Main | `app.yomik` | `0.0.6-2` |
-| FOSS | `app.yomik.foss` | `0.0.6-2-foss` |
+| Main | `app.yomik` | `0.0.6-3` |
+| FOSS | `app.yomik.foss` | `0.0.6-3-foss` |
 
 Android treats different application IDs as separate apps. The FOSS build installs alongside the
 main build and cannot replace it. It also ships without All Files Access

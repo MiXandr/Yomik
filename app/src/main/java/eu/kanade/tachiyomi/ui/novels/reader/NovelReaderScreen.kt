@@ -20,6 +20,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -42,6 +43,7 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowRight
+import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.AlertDialog
@@ -64,6 +66,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -75,6 +78,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -119,9 +123,13 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -268,6 +276,14 @@ data class LoadedChapter(
     val index: Int,
     val title: String,
     val items: List<ChapterItem>,
+)
+
+private data class ViewMarksInput(
+    val spec: ChapterSpec?,
+    val highlights: List<tachiyomi.domain.novel.annotation.NovelHighlight>,
+    val notes: List<tachiyomi.domain.novel.annotation.NovelNoteMark>,
+    val index: Int,
+    val novel: Novel?,
 )
 
 /**
@@ -460,6 +476,7 @@ class NovelReaderScreen(
         val effectiveEncoding by viewModel.effectiveEncoding.collectAsStateWithLifecycle()
 
         NovelReaderContent(
+            viewModel = viewModel,
             novel = novel,
             chapters = chapters,
             tocTree = tocTree,
@@ -806,6 +823,94 @@ class NovelReaderViewModel(
      */
     val toolbarSwipeAutoHide = readerPreferences.toolbarSwipeAutoHide.stateIn(viewModelScope)
 
+    /** Shared text-anchor repository controller for lookup pinyin, highlights, notes and bookmarks. */
+    val annotations = ReaderAnnotationController(
+        novelId = novelId,
+        scope = viewModelScope,
+        context = context,
+    )
+
+    private var suppressCompletionOnce: Boolean = false
+
+    /**
+     * Navigates to an anchor's verified text position. Never paints unverified ranges: if quote/context
+     * recovery fails, bookmarks/highlights fall back to view position only and notify the user.
+     */
+    fun jumpToAnchor(
+        anchor: tachiyomi.domain.novel.annotation.TextAnchorV1,
+        flashColorArgb: Int,
+        allowFractionFallback: Boolean = true,
+    ) {
+        viewModelScope.launch {
+            val novel = _novel.value ?: return@launch
+            val chapterList = _chapters.value
+            val targetIndex = ReaderAnnotationUiLogic.candidateChapterIndex(
+                anchor = anchor,
+                novelFormat = novel.format,
+                novelType = novel.type,
+                chapters = chapterList,
+            )
+            if (targetIndex !in chapterList.indices) {
+                annotations.emitFeedback(context.stringResource(MR.strings.novel_anchor_orphaned))
+                return@launch
+            }
+            suppressCompletionOnce = true
+            val targetSpec = try {
+                if (targetIndex == _currentIndex.value && _currentSpec.value?.index == targetIndex) {
+                    _currentSpec.value
+                } else {
+                    flush()
+                    seekJob?.cancel()
+                    val loaded = getOrBuildSpec(targetIndex, chapterList) ?: return@launch
+                    val f = anchor.fallbackFraction.coerceIn(0f, 1f)
+                    pendingInitialFraction = f
+                    pendingInitialAnchor = null
+                    pendingInitialLanding = null
+                    pendingReplayFraction = null
+                    _currentIndex.value = targetIndex
+                    chapterFractions[targetIndex] = f
+                    _pendingFraction.value = f
+                    _currentSpec.value = loaded
+                    _contentGeneration.value += 1
+                    refreshNeighborSpecs(targetIndex, chapterList)
+                    loaded
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                annotations.emitFeedback(e.message ?: context.stringResource(MR.strings.novel_anchor_orphaned))
+                return@launch
+            }
+
+            val resolved = annotations.resolveOne(anchor, targetSpec)
+            val first = resolved.firstRange
+            if (first != null && resolved.status != tachiyomi.domain.novel.annotation.AnchorResolutionStatus.ORPHANED) {
+                annotations.postJump(
+                    ExactJumpRequest(
+                        token = 0L,
+                        chapterIndex = targetIndex,
+                        segmentIndex = first.block,
+                        rawOffsetInBody = first.rawStart,
+                        flashSpans = ReaderAnnotationUiLogic.toViewRanges(resolved.ranges, flashColorArgb),
+                        fallbackFraction = anchor.fallbackFraction.coerceIn(0f, 1f),
+                    ),
+                )
+            } else {
+                annotations.postJump(
+                    ExactJumpRequest(
+                        token = 0L,
+                        chapterIndex = targetIndex,
+                        segmentIndex = if (allowFractionFallback) -1 else -1,
+                        rawOffsetInBody = 0,
+                        flashSpans = emptyList(),
+                        fallbackFraction = anchor.fallbackFraction.coerceIn(0f, 1f),
+                    ),
+                )
+                annotations.emitFeedback(context.stringResource(MR.strings.novel_jump_position_changed))
+            }
+        }
+    }
+
     /** 写回开关（Compose 层的 Switch/Checkbox 回调直接调它）。 */
     fun setToolbarSwipeAutoHide(enabled: Boolean) {
         readerPreferences.toolbarSwipeAutoHide.set(enabled)
@@ -867,6 +972,31 @@ class NovelReaderViewModel(
 
     private val _currentSpec = MutableStateFlow<ChapterSpec?>(null)
     val currentSpec: StateFlow<ChapterSpec?> = _currentSpec.asStateFlow()
+
+    /** Resolved display-independent raw ranges for the currently visible chapter. */
+    val viewMarks: StateFlow<Pair<List<SegmentRawRange>, List<SegmentRawRange>>> = combine(
+        _currentSpec,
+        annotations.highlights,
+        annotations.notes,
+        _currentIndex,
+        _novel,
+    ) { spec, hl, nt, idx, n -> ViewMarksInput(spec, hl, nt, idx, n) }
+        .map { input ->
+            annotations.resolveChapterMarks(
+                spec = input.spec,
+                chapterIndex = input.index,
+                novel = input.novel,
+                chapters = _chapters.value,
+                allHighlights = input.highlights,
+                allNotes = input.notes,
+            )
+        }
+        .flowOn(Dispatchers.Default)
+        .stateIn(
+            viewModelScope,
+            SharingStarted.Eagerly,
+            Pair(emptyList(), emptyList()),
+        )
 
     private val _prevSpec = MutableStateFlow<ChapterSpec?>(null)
     val prevSpec: StateFlow<ChapterSpec?> = _prevSpec.asStateFlow()
@@ -1580,11 +1710,12 @@ class NovelReaderViewModel(
         // 该实现用 `ReadingStatusTransition` 单调推进后落库，已完成的书不会被降级，
         // `completed_at` 也只在首次完成时写入（P1-2）。不要在这里为了"顺手修正状态"
         // 而补写数据库状态。
-        val status = if (index >= chapters.size - 1 && withinFraction >= 0.99) {
+        val status = if (!suppressCompletionOnce && index >= chapters.size - 1 && withinFraction >= 0.99) {
             ReadingStatus.COMPLETED
         } else {
             ReadingStatus.READING
         }
+        suppressCompletionOnce = false
 
         return ReaderSave(
             novelId = n.id,
@@ -1748,44 +1879,23 @@ class NovelReaderViewModel(
             }
             novel.type == NovelType.SINGLE_FILE -> {
                 val file = resolveFile(novel.relativePath) ?: return@withContext emptyList()
-                // 单文件 TXT 的虚拟章节共享 relativePath，用 sort_index 与阅读器下标一一对应。
+                // 统一章节表：扫描器、详情页与阅读器对所有大小的单文件 TXT 都使用同一套流式字节索引，
+                // 消除旧版 >4MB 用字节偏移、<=4MB 用 UTF-16 字符下标的单位混装和两套标题规则分歧。
                 val persistedByIndex = persistedChapters.associateBy { it.sortIndex.toInt() }
-                if (file.length() > TxtNovelParser.LARGE_FILE_THRESHOLD_BYTES) {
-                    val index = indexCached(file, override)
-                    cachedLargeIndex = index
-                    cachedParsed = null
-                    _effectiveEncoding.value = index.charset.name()
-                    index.chapters.mapIndexed { chapterIndex, ch ->
-                        val saved = persistedByIndex[chapterIndex]
-                        ReaderChapter(
-                            title = ch.title,
-                            filePath = novel.relativePath,
-                            startOffset = ch.startByte,
-                            endOffset = ch.endByte,
-                            read = saved?.read ?: false,
-                            position = saved?.position ?: 0.0,
-                        )
-                    }
-                } else {
-                    val bytes = readBytes(file)
-                    val parsed = parseCached(file, bytes, override)
-                    cachedParsed = parsed
-                    cachedLargeIndex = null
-                    // parsed.encoding 由 TxtNovelParser 在**解码后**填入（`charset.name()`），
-                    // 是自动检测或用户覆盖的最终结果 —— 这正是 UI 需要显示的那个值。
-                    _effectiveEncoding.value = parsed.encoding.takeIf { it.isNotBlank() }
-                        ?: TextEncodingDetector.UTF8.name()
-                    parsed.chapters.mapIndexed { chapterIndex, ch ->
-                        val saved = persistedByIndex[chapterIndex]
-                        ReaderChapter(
-                            title = ch.title,
-                            filePath = novel.relativePath,
-                            startOffset = ch.startOffset,
-                            endOffset = ch.endOffset,
-                            read = saved?.read ?: false,
-                            position = saved?.position ?: 0.0,
-                        )
-                    }
+                val index = indexCached(file, override)
+                cachedLargeIndex = index
+                cachedParsed = null
+                _effectiveEncoding.value = index.charset.name()
+                index.chapters.mapIndexed { chapterIndex, ch ->
+                    val saved = persistedByIndex[chapterIndex]
+                    ReaderChapter(
+                        title = ch.title,
+                        filePath = novel.relativePath,
+                        startOffset = ch.startByte,
+                        endOffset = ch.endByte,
+                        read = saved?.read ?: false,
+                        position = saved?.position ?: 0.0,
+                    )
                 }
             }
             else -> {
@@ -1845,9 +1955,10 @@ class NovelReaderViewModel(
 
     private fun loadChapterTextRaw(file: UniFile, chapter: ReaderChapter): String {
         val large = cachedLargeIndex
-        if (large != null && chapter.endOffset > 0) {
+        if (large != null && chapter.endOffset >= chapter.startOffset && chapter.startOffset >= 0) {
             val length = (chapter.endOffset - chapter.startOffset).toLong()
             TxtNovelParser.requireMaterializableChapterSize(length)
+            if (length == 0L) return ""
             val range = readByteRange(file, chapter.startOffset.toLong(), length)
             return TextEncodingDetector.decode(range, large.charset)
         }
@@ -1911,20 +2022,33 @@ class NovelReaderViewModel(
     private fun readByteRange(file: UniFile, start: Long, length: Long): ByteArray = try {
         file.openInputStream().use { input ->
             var remaining = start
+            var failedSeek = false
             while (remaining > 0) {
                 val skipped = input.skip(remaining)
-                if (skipped <= 0L) break
-                remaining -= skipped
+                if (skipped > 0L) {
+                    remaining -= skipped
+                } else {
+                    val one = input.read()
+                    if (one < 0) {
+                        failedSeek = true
+                        break
+                    }
+                    remaining--
+                }
             }
-            val size = length.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
-            val out = ByteArray(size)
-            var offset = 0
-            while (offset < size) {
-                val read = input.read(out, offset, size - offset)
-                if (read < 0) break
-                offset += read
+            if (failedSeek || remaining != 0L) {
+                ByteArray(0)
+            } else {
+                val size = length.coerceIn(0L, Int.MAX_VALUE.toLong()).toInt()
+                val out = ByteArray(size)
+                var offset = 0
+                while (offset < size) {
+                    val read = input.read(out, offset, size - offset)
+                    if (read < 0) break
+                    offset += read
+                }
+                if (offset == size) out else out.copyOf(offset)
             }
-            if (offset == size) out else out.copyOf(offset)
         }
     } catch (_: Exception) {
         ByteArray(0)
@@ -2421,6 +2545,7 @@ class NovelReaderViewModel(
 
 @Composable
 private fun NovelReaderContent(
+    viewModel: NovelReaderViewModel,
     novel: Novel?,
     chapters: List<ReaderChapter>,
     tocTree: List<NovelTocNode>,
@@ -2543,6 +2668,18 @@ private fun NovelReaderContent(
     var showSettings by remember { mutableStateOf(false) }
     var showToc by remember { mutableStateOf(false) }
     var showJumpDialog by remember { mutableStateOf(false) }
+    var pagedView by remember { mutableStateOf<NovelPagedView?>(null) }
+    val interactionScope = rememberCoroutineScope()
+    val selectionSnapshot by viewModel.annotations.selection.collectAsStateWithLifecycle()
+    val handleDragging by viewModel.annotations.handleDragging.collectAsStateWithLifecycle()
+    val activeOverlay by viewModel.annotations.overlay.collectAsStateWithLifecycle()
+    val lookupState by viewModel.annotations.lookupState.collectAsStateWithLifecycle()
+    val viewMarks by viewModel.viewMarks.collectAsStateWithLifecycle()
+    val allHighlights by viewModel.annotations.highlights.collectAsStateWithLifecycle()
+    val allNotes by viewModel.annotations.notes.collectAsStateWithLifecycle()
+    val allBookmarks by viewModel.annotations.bookmarks.collectAsStateWithLifecycle()
+    val feedback by viewModel.annotations.feedback.collectAsStateWithLifecycle()
+    val pendingJump by viewModel.annotations.pendingJump.collectAsStateWithLifecycle()
     // 复制成功的轻量反馈（需求 5）：2 秒后自动消失，用主题内的小提示条而不是 Toast/系统菜单。
     var copiedHint by remember { mutableStateOf(false) }
     val clipboard = remember(context) {
@@ -2717,9 +2854,45 @@ private fun NovelReaderContent(
             else -> {
                 val density = LocalDensity.current
                 val textPaint = remember { TextPaint().apply { isAntiAlias = true } }
-                var pagedView by remember { mutableStateOf<NovelPagedView?>(null) }
                 // 自研工具栏的唯一输入：View 里当前选区的屏幕包围盒。null = 无选区或正在拖手柄。
                 var selectionUi by remember { mutableStateOf<NovelSelectionUi?>(null) }
+
+                // Inner BackHandler registers after the reader-exit handler: close card/panel or
+                // clear selection first, never exit the whole reader while an overlay is active.
+                val transientPanelOpen = activeOverlay is ReaderOverlayUi.HighlightColors || activeOverlay is ReaderOverlayUi.Lookup
+                BackHandler(enabled = transientPanelOpen || selectionSnapshot != null) {
+                    if (transientPanelOpen) {
+                        viewModel.annotations.closeTransientOverlay()
+                    } else {
+                        pagedView?.clearSelectionFromAction()
+                        viewModel.annotations.dismissEverythingTransient()
+                    }
+                }
+
+                LaunchedEffect(pendingJump, currentSpec, pagedView) {
+                    val req = pendingJump ?: return@LaunchedEffect
+                    val pv = pagedView ?: return@LaunchedEffect
+                    if (currentSpec?.index == req.chapterIndex) {
+                        pv.requestExactLanding(
+                            segmentIndex = req.segmentIndex,
+                            rawOffsetInBody = req.rawOffsetInBody,
+                            flashSpans = req.flashSpans,
+                            fallbackFraction = req.fallbackFraction,
+                        )
+                        viewModel.annotations.consumeJump(req.token)
+                    }
+                }
+
+                LaunchedEffect(viewMarks, pagedView) {
+                    pagedView?.setPersistentHighlights(viewMarks.first)
+                    pagedView?.setPersistentNoteMarkers(viewMarks.second)
+                }
+
+                LaunchedEffect(feedback?.id) {
+                    val current = feedback ?: return@LaunchedEffect
+                    kotlinx.coroutines.delay(3500)
+                    viewModel.annotations.clearFeedback(current.id)
+                }
                 // Chapter-pull indicator styling: theme accent + the existing chapter strings, so
                 // the overlay matches the reader's own design language (no new strings needed).
                 val accentArgb = MaterialTheme.colorScheme.primary.toArgb()
@@ -2760,6 +2933,27 @@ private fun NovelReaderContent(
                         ).also { pagedView = it }
                     },
                     update = { view ->
+                        val anchorChapter = chapters.getOrNull(currentIndex)
+                        view.setChapterAnchorContext(
+                            chapterKey = if (novel != null && anchorChapter != null) {
+                                ReaderAnnotationUiLogic.chapterKeyFor(
+                                    format = novel.format,
+                                    type = novel.type,
+                                    internalHref = anchorChapter.internalHref,
+                                    filePath = anchorChapter.filePath,
+                                    byteStart = anchorChapter.startOffset,
+                                    fallbackIndex = currentIndex,
+                                )
+                            } else {
+                                currentIndex.toString()
+                            },
+                            contentRef = ReaderAnnotationUiLogic.contentRefFor(anchorChapter?.internalHref),
+                            chapterTitle = anchorChapter?.title ?: currentSpec?.title.orEmpty(),
+                            sourceSize = novel?.fileSize ?: 0L,
+                            sourceMtime = novel?.dateModified ?: 0L,
+                        )
+                        view.setPersistentHighlights(viewMarks.first)
+                        view.setPersistentNoteMarkers(viewMarks.second)
                         view.setGestureStyle(accentArgb, nextChapterLabel, prevChapterLabel)
                         view.setTapPageTurn(tapPageTurn)
                         view.setThemeBackdrop(theme == NovelReaderTheme.TEXTURE)
@@ -2786,6 +2980,7 @@ private fun NovelReaderContent(
                                     controlsVisible = false
                                 }
                             },
+                            onSelectionEvent = viewModel.annotations::onSelectionEvent,
                         )
                         view.setContent(
                             contentId = contentGeneration,
@@ -2926,6 +3121,47 @@ private fun NovelReaderContent(
                                     style = MaterialTheme.typography.titleMedium,
                                     modifier = Modifier.weight(1f),
                                 )
+                                var bookmarkMenuOpen by remember { mutableStateOf(false) }
+                                Box {
+                                    IconButton(
+                                        onClick = {
+                                            noteToolbarInteraction()
+                                            bookmarkMenuOpen = true
+                                        },
+                                        modifier = Modifier.testTag("reader_bookmark_menu_button"),
+                                    ) {
+                                        Icon(
+                                            Icons.Outlined.BookmarkBorder,
+                                            stringResource(MR.strings.novel_current_position_bookmark),
+                                            tint = foreground,
+                                        )
+                                    }
+                                    androidx.compose.material3.DropdownMenu(
+                                        expanded = bookmarkMenuOpen,
+                                        onDismissRequest = { bookmarkMenuOpen = false },
+                                    ) {
+                                        androidx.compose.material3.DropdownMenuItem(
+                                            text = { Text(stringResource(MR.strings.novel_current_position_bookmark)) },
+                                            onClick = {
+                                                bookmarkMenuOpen = false
+                                                val snap = pagedView?.currentReadingPositionSnapshot()
+                                                viewModel.annotations.openNewBookmark(
+                                                    snap,
+                                                    chapters.getOrNull(currentIndex)?.title.orEmpty(),
+                                                )
+                                            },
+                                            modifier = Modifier.testTag("bookmark_add_current"),
+                                        )
+                                        androidx.compose.material3.DropdownMenuItem(
+                                            text = { Text(stringResource(MR.strings.novel_open_annotations)) },
+                                            onClick = {
+                                                bookmarkMenuOpen = false
+                                                viewModel.annotations.openAnnotationNotebook(0)
+                                            },
+                                            modifier = Modifier.testTag("open_notebook_menu"),
+                                        )
+                                    }
+                                }
                                 IconButton(onClick = {
                                     noteToolbarInteraction()
                                     showToc = true
@@ -3068,17 +3304,124 @@ private fun NovelReaderContent(
                     }
                 }
 
-                // 自研文本选择工具栏：阅读器自己的 Compose 浮层（不是系统 ActionMode），
-                // 只保留「复制」「全选」。位置严格由 View 回传的当前选区包围盒计算：
-                // 优先选区上方、上方不足转下方、左右夹在安全边距内，避开状态栏/导航栏。
-                selectionUi?.let { ui ->
+                // 自研文本选择工具栏：严格顺序 复制 → 查词 → 高亮 → 批注 → 书签（全选/取消选择收进 ⋮）。
+                val effectiveSelectionUi = selectionUi ?: selectionSnapshot?.bounds?.let { NovelSelectionUi(it) }
+                val toolbarOverlay = activeOverlay is ReaderOverlayUi.None || activeOverlay is ReaderOverlayUi.HighlightColors
+                if (effectiveSelectionUi != null && selectionSnapshot != null && !handleDragging && toolbarOverlay) {
                     NovelSelectionToolbarOverlay(
-                        selection = ui,
+                        selection = effectiveSelectionUi,
                         background = background,
                         foreground = foreground,
-                        onCopy = { pagedView?.copySelectionToClipboard() },
+                        onCopy = {
+                            pagedView?.copySelectionToClipboard()
+                            selectionUi = null
+                            viewModel.annotations.dismissEverythingTransient()
+                            viewModel.annotations.onSelectionEvent(NovelSelectionEvent.Cleared("action"))
+                        },
+                        onLookup = {
+                            viewModel.annotations.openLookup(
+                                pagedView?.currentSelectionSnapshot() ?: selectionSnapshot,
+                            )
+                        },
+                        onHighlight = { viewModel.annotations.toggleHighlightColors() },
+                        onNote = {
+                            viewModel.annotations.openNewNote(
+                                pagedView?.currentSelectionSnapshot() ?: selectionSnapshot,
+                            )
+                        },
+                        onBookmark = {
+                            val snap = pagedView?.currentSelectionSnapshot() ?: selectionSnapshot
+                            viewModel.annotations.openNewBookmark(
+                                snap,
+                                chapters.getOrNull(currentIndex)?.title.orEmpty(),
+                            )
+                            pagedView?.clearSelectionFromAction()
+                        },
                         onSelectAll = { pagedView?.selectAllTextFromToolbar() },
+                        onDismissSelection = {
+                            pagedView?.clearSelectionFromAction()
+                            viewModel.annotations.dismissEverythingTransient()
+                        },
+                        highlightPanelExpanded = activeOverlay is ReaderOverlayUi.HighlightColors,
+                        onHighlightColor = { color ->
+                            val snap = pagedView?.currentSelectionSnapshot() ?: selectionSnapshot
+                            val blocks = ReaderAnnotationUiLogic.anchorBlocksForSpec(currentSpec)
+                            interactionScope.launch {
+                                viewModel.annotations.saveHighlightFromSelection(snap, color, blocks)
+                            }
+                            pagedView?.clearSelectionFromAction()
+                        },
+                        onRemoveHighlight = {
+                            val snap = pagedView?.currentSelectionSnapshot() ?: selectionSnapshot
+                            interactionScope.launch {
+                                viewModel.annotations.deleteHighlightsIntersectingSelection(snap)
+                            }
+                            pagedView?.clearSelectionFromAction()
+                        },
+                        hasOverlappingHighlight = viewModel.annotations.overlappingHighlightFor(selectionSnapshot) != null ||
+                            allHighlights.any { it.anchor.chapterIndexHint == currentIndex && it.anchor.chapterKey == selectionSnapshot?.anchor?.chapterKey },
+                        activeHighlightColor = viewModel.annotations.overlappingHighlightFor(selectionSnapshot)?.colorArgb
+                            ?: viewModel.annotations.lastHighlightColor.value,
+                        onCustomColorClick = { viewModel.annotations.openCustomColorDialog() },
                     )
+                }
+
+                if (activeOverlay is ReaderOverlayUi.Lookup && !handleDragging && effectiveSelectionUi != null) {
+                    LookupPinyinOverlay(
+                        selectionBounds = effectiveSelectionUi.bounds,
+                        state = lookupState,
+                        background = background,
+                        foreground = foreground,
+                        onClose = { viewModel.annotations.closeTransientOverlay() },
+                    )
+                }
+
+                feedback?.let { fb ->
+                    AnimatedVisibility(
+                        visible = true,
+                        enter = fadeIn(tween(CONTROLS_ANIM_MS)),
+                        exit = fadeOut(tween(CONTROLS_ANIM_MS)),
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .navigationBarsPadding()
+                            .padding(bottom = 56.dp),
+                    ) {
+                        Surface(
+                            color = foreground.copy(alpha = 0.92f),
+                            shape = RoundedCornerShape(22.dp),
+                            shadowElevation = 4.dp,
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(start = 16.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+                            ) {
+                                Text(
+                                    text = fb.message,
+                                    color = background,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (fb.undoAction != null && fb.undoLabel != null) {
+                                    TextButton(
+                                        onClick = {
+                                            viewModel.annotations.clearFeedback(fb.id)
+                                            fb.undoAction.invoke()
+                                        },
+                                    ) { Text(fb.undoLabel, color = background) }
+                                }
+                                TextButton(
+                                    onClick = {
+                                        viewModel.annotations.clearFeedback(fb.id)
+                                        viewModel.annotations.openAnnotationNotebook(0)
+                                    },
+                                    modifier = Modifier.testTag("feedback_open_notebook"),
+                                ) {
+                                    Text(stringResource(MR.strings.novel_open_annotations), color = background)
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -3169,6 +3512,104 @@ private fun NovelReaderContent(
                 onSeekToOverallProgress(percent / 100.0)
             },
         )
+    }
+
+    val accentForMarks = MaterialTheme.colorScheme.primary.toArgb()
+    when (val ov = activeOverlay) {
+        is ReaderOverlayUi.NoteEditor -> {
+            ReaderNoteEditorDialog(
+                titleText = stringResource(MR.strings.novel_selection_note),
+                initialText = ov.initialText,
+                quote = ov.quote,
+                initialColorArgb = ov.initialColorArgb,
+                defaultMarkerColor = accentForMarks,
+                isNew = ov.noteId == null,
+                background = background,
+                foreground = foreground,
+                onDismiss = { viewModel.annotations.closeTransientOverlay() },
+                onSave = { text, color ->
+                    val ok = viewModel.annotations.saveNote(text, color)
+                    if (ok) pagedView?.clearSelectionFromAction()
+                    ok
+                },
+                onDelete = ov.noteId?.let { noteId ->
+                    suspend {
+                        viewModel.annotations.deleteNoteById(noteId)
+                        viewModel.annotations.closeTransientOverlay()
+                        pagedView?.clearSelectionFromAction()
+                    }
+                },
+            )
+        }
+        is ReaderOverlayUi.BookmarkEditor -> {
+            ReaderBookmarkEditorDialog(
+                initialTitle = ov.initialTitle,
+                initialRemark = ov.initialRemark,
+                background = background,
+                foreground = foreground,
+                onDismiss = { viewModel.annotations.closeTransientOverlay() },
+                onSave = { title, remark ->
+                    interactionScope.launch { viewModel.annotations.saveEditedBookmark(title, remark) }
+                },
+            )
+        }
+        is ReaderOverlayUi.CustomColor -> {
+            ReaderCustomColorDialog(
+                initialColorArgb = viewModel.annotations.lastHighlightColor.value,
+                background = background,
+                foreground = foreground,
+                onDismiss = { viewModel.annotations.closeCustomColorDialog() },
+                onApply = { color ->
+                    val snap = pagedView?.currentSelectionSnapshot() ?: selectionSnapshot
+                    val blocks = ReaderAnnotationUiLogic.anchorBlocksForSpec(currentSpec)
+                    interactionScope.launch {
+                        viewModel.annotations.saveHighlightFromSelection(snap, color, blocks)
+                    }
+                    pagedView?.clearSelectionFromAction()
+                },
+            )
+        }
+        is ReaderOverlayUi.Notebook -> {
+            val defaultMarkerColor = accentForMarks
+            NovelAnnotationNotebookSheet(
+                initialTab = ov.initialTab,
+                highlights = allHighlights,
+                notes = allNotes,
+                bookmarks = allBookmarks,
+                currentChapterIndex = currentIndex,
+                chapterIndexForKey = { key, hint ->
+                    chapters.indexOfFirst { ch ->
+                        novel != null && ReaderAnnotationUiLogic.chapterKeyFor(
+                            novel.format, novel.type, ch.internalHref, ch.filePath, ch.startOffset, hint,
+                        ) == key
+                    }.takeIf { it >= 0 } ?: hint
+                },
+                background = background,
+                foreground = foreground,
+                onDismiss = { viewModel.annotations.closeTransientOverlay() },
+                onJumpBookmark = { bm ->
+                    viewModel.annotations.closeTransientOverlay()
+                    viewModel.jumpToAnchor(bm.anchor, accentForMarks, allowFractionFallback = true)
+                },
+                onEditBookmark = { bm -> viewModel.annotations.openEditBookmark(bm) },
+                onDeleteBookmark = { id -> viewModel.annotations.deleteBookmarkById(id) },
+                onJumpHighlight = { hl ->
+                    viewModel.annotations.closeTransientOverlay()
+                    viewModel.jumpToAnchor(hl.anchor, hl.colorArgb, allowFractionFallback = false)
+                },
+                onRecolorHighlight = { id, color ->
+                    interactionScope.launch { viewModel.annotations.updateHighlightColorById(id, color) }
+                },
+                onDeleteHighlight = { id -> viewModel.annotations.deleteHighlightById(id) },
+                onJumpNote = { note ->
+                    viewModel.annotations.closeTransientOverlay()
+                    viewModel.jumpToAnchor(note.anchor, note.colorArgb ?: defaultMarkerColor, allowFractionFallback = false)
+                },
+                onEditNote = { note -> viewModel.annotations.openEditNote(note) },
+                onDeleteNote = { id -> interactionScope.launch { viewModel.annotations.deleteNoteById(id) } },
+            )
+        }
+        else -> Unit
     }
 }
 
