@@ -237,14 +237,15 @@ class NovelSelectionTapCopyTest {
         val underlineBlock = src.substringAfter("private fun drawUnderlineRun(")
             .substringBefore("private fun drawDoc(")
         underlineBlock shouldContain "NovelUnderlineGeometry.strokeWidth(textSize)"
-        underlineBlock shouldContain "NovelUnderlineGeometry.centerOffset(textSize)"
-        underlineBlock shouldContain "NovelUnderlineGeometry.rowGap(stroke, textSize)"
+        underlineBlock shouldContain "placement: NovelUnderlineGeometry.RulePlacement"
+        underlineBlock shouldContain "placement.center"
+        underlineBlock shouldContain "placement.rowGap"
         underlineBlock shouldContain "NovelUnderlineGeometry.dashLength(stroke, textSize)"
         underlineBlock shouldContain "NovelUnderlineGeometry.dashGap(stroke, textSize)"
         underlineBlock shouldContain "NovelUnderlineGeometry.dashIntervalsInRange("
         underlineBlock shouldContain "dashPhaseOriginX"
         underlineBlock shouldContain "NovelUnderlineGeometry.wavePeriod(stroke, textSize)"
-        underlineBlock shouldContain "NovelUnderlineGeometry.waveAmplitude(stroke, textSize)"
+        underlineBlock shouldContain "placement.rowGap"
         underlineBlock shouldContain "NovelUnderlineGeometry.waveStep(textSize)"
         underlineBlock shouldContain "for ((sx, ex) in intervals)"
         underlineBlock shouldNotContain "repeat(count)"

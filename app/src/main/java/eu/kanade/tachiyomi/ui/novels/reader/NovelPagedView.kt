@@ -1715,6 +1715,8 @@ class NovelPagedView(
     /** 选择高亮/手柄的绘制 Paint（复用，避免每帧分配）。 */
     private val selectionPaint = Paint().apply { isAntiAlias = true }
     private val selectionBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val selectionInkTmpRect = android.graphics.Rect()
+    private val underlineMeasureRect = Rect()
     private val underlinePhaseMatrix = android.graphics.Matrix()
     private val underlinePhaseValues = FloatArray(9)
 
@@ -2252,7 +2254,7 @@ class NovelPagedView(
         private const val EXACT_LANDING_TIMEOUT_MS = 4_000L
 
         /** Temporary landing flash highlight duration (ms). */
-        private const val FLASH_DURATION_MS = 900L
+        private const val FLASH_DURATION_MS = 2800L
     }
 
     private fun viewportHeight(): Int = (height - topPad - bottomPad).coerceAtLeast(1)
@@ -3653,6 +3655,7 @@ class NovelPagedView(
                 style = part.style,
                 colorOverride = if (overlapsNote) part.colorArgb else null,
                 dashPhaseOriginX = localPhaseOriginX,
+                placement = underlineLinePlacement(seg, layout, line, part.style),
             )
         }
     }
@@ -3737,6 +3740,7 @@ class NovelPagedView(
         style: NovelUnderlineStyle,
         colorOverride: Int? = null,
         dashPhaseOriginX: Float? = null,
+        placement: NovelUnderlineGeometry.RulePlacement,
     ) {
         if (endX - startX <= 0.01f) return
         underlinePaint.color = if (colorOverride != null) {
@@ -3745,7 +3749,7 @@ class NovelPagedView(
             withAlpha(paint.color, 0.88f)
         }
         val stroke = NovelUnderlineGeometry.strokeWidth(textSize)
-        val y = baseline + NovelUnderlineGeometry.centerOffset(textSize)
+        val y = baseline + placement.center
         underlinePaint.strokeWidth = stroke
         // Flat dash ends are the common dashed-underline look and make the nominal dash/gap
         // lengths match the painted ink; a round cap would extend each dash into its gap.
@@ -3757,7 +3761,7 @@ class NovelPagedView(
         when (style) {
             NovelUnderlineStyle.SINGLE -> canvas.drawLine(startX, y, endX, y, underlinePaint)
             NovelUnderlineStyle.DOUBLE -> {
-                val gap = NovelUnderlineGeometry.rowGap(stroke, textSize)
+                val gap = placement.rowGap
                 canvas.drawLine(startX, y - gap, endX, y - gap, underlinePaint)
                 canvas.drawLine(startX, y + gap, endX, y + gap, underlinePaint)
             }
@@ -3766,11 +3770,7 @@ class NovelPagedView(
                 val dashGap = NovelUnderlineGeometry.dashGap(stroke, textSize)
                 val origin = dashPhaseOriginX ?: startX
                 val intervals = NovelUnderlineGeometry.dashIntervalsInRange(startX, endX, origin, dash, dashGap)
-                val rowGap = if (style == NovelUnderlineStyle.DOUBLE_DASHED) {
-                    NovelUnderlineGeometry.rowGap(stroke, textSize)
-                } else {
-                    0f
-                }
+                val rowGap = if (style == NovelUnderlineStyle.DOUBLE_DASHED) placement.rowGap else 0f
                 for ((sx, ex) in intervals) {
                     if (rowGap > 0f) {
                         // Both rows of DOUBLE_DASHED use the exact same dash x-extents.
@@ -3783,7 +3783,7 @@ class NovelPagedView(
             }
             NovelUnderlineStyle.WAVY -> {
                 val period = NovelUnderlineGeometry.wavePeriod(stroke, textSize)
-                val amplitude = NovelUnderlineGeometry.waveAmplitude(stroke, textSize)
+                val amplitude = placement.rowGap
                 val step = NovelUnderlineGeometry.waveStep(textSize)
                 // One continuous wave across the whole line run (spaces included), with a
                 // stable phase from the first body glyph instead of restarting per character.
@@ -4937,28 +4937,16 @@ class NovelPagedView(
                 var visualEnd = selEnd
                 while (visualEnd > selStart && layout.text[visualEnd - 1] == '\n') visualEnd--
                 if (visualEnd <= selStart) continue
-                val stretched = justifiedGlyphStarts(seg, layout, line)
-                fun boundaryX(offset: Int): Float {
-                    if (stretched != null) {
-                        val start = layout.getLineStart(line)
-                        val end = start + stretched.size - 1
-                        return stretched[offset.coerceIn(start, end) - start]
-                    }
-                    // At a soft wrap getPrimaryHorizontal(lineEnd) reports the next line's
-                    // x=0; the right edge of this line is lineRight (same fix as underline).
-                    if (offset >= lineEnd) return layout.getLineRight(line)
-                    return layout.getPrimaryHorizontal(offset)
-                }
-                val x1 = boundaryX(selStart)
-                val x2 = boundaryX(visualEnd)
-                if (abs(x2 - x1) <= 0.01f) continue
+                // 用实际字形墨迹外接框 ± 对称内边距，不用 advance 步进格右边界（否则末字右侧多出一段空白）。
+                val (sx1, sx2) = selectionHorizontalBounds(seg, layout, line, selStart, visualEnd)
+                if (abs(sx2 - sx1) <= 0.01f) continue
                 val band = selectionBand(seg, layout, line, selStart, visualEnd)
                 val bandBase = topPad + seg.docY - viewTop
                 out.add(
                     RectF(
-                        leftEdge + minOf(x1, x2),
+                        leftEdge + minOf(sx1, sx2),
                         bandBase + band.top,
-                        leftEdge + maxOf(x1, x2),
+                        leftEdge + maxOf(sx1, sx2),
                         bandBase + band.bottom,
                     ),
                 )
@@ -5010,7 +4998,11 @@ class NovelPagedView(
         val ink = Rect()
         val inkText: String = layout.text as? String ?: layout.text.toString()
         segPaint.getTextBounds(inkText, selStart, visualEnd, ink)
-        return NovelTextBandGeometry.includeInk(band, baseline, ink.top.toFloat(), ink.bottom.toFloat())
+        val bandWithInk = NovelTextBandGeometry.includeInk(band, baseline, ink.top.toFloat(), ink.bottom.toFloat())
+        if (!underlineDrawn) return bandWithInk
+        // Keep the selection band covering the exact underline ink drawn for this line's real gap.
+        val placedLowest = underlineLinePlacement(seg, layout, line, seg.underlineStyle).lowestInk
+        return bandWithInk.copy(bottom = maxOf(bandWithInk.bottom, baseline + placedLowest))
     }
 
     /** 选择手柄的锚点（屏幕坐标）：起点手柄在首行左侧，终点手柄在末行右侧。 */
@@ -5031,15 +5023,6 @@ class NovelPagedView(
             val line = layout.getLineForOffset(probe)
             val lineStart = layout.getLineStart(line)
             val lineEnd = layout.getLineEnd(line)
-            val stretched = justifiedGlyphStarts(seg, layout, line)
-            val x = when {
-                stretched != null -> {
-                    val lastBoundary = lineStart + stretched.size - 1
-                    stretched[off.coerceIn(lineStart, lastBoundary) - lineStart]
-                }
-                off >= lineEnd -> layout.getLineRight(line)
-                else -> layout.getPrimaryHorizontal(off.coerceIn(lineStart, lineEnd))
-            }
             // Keep the handle attached to the highlight: its anchor is the bottom of the same
             // glyph/decoration band selectionRects() computes (not the scaled line box). Use the
             // selection's own slice on this line so ink and underline scope match the rect.
@@ -5052,6 +5035,9 @@ class NovelPagedView(
             // 起点锚点取字形带顶部（圆点在选区上方外侧），终点锚点取底部（圆点在选区下方外侧），
             // 两个圆点都不压在文字笔画或已有高亮字身上。
             val y = topPad + seg.docY - viewTop + if (isStart) band.top else band.bottom
+            // 手柄水平位置与选框左右墨迹边缘对齐（选框左缘 / 右缘），不再偏在步进格末端。
+            val (sx1, sx2) = selectionHorizontalBounds(seg, layout, line, sliceStart, sliceEnd)
+            val x = if (isStart) minOf(sx1, sx2) else maxOf(sx1, sx2)
             return PointF((hPad + seg.indentLeftPx) + x, y)
         }
 
@@ -5092,6 +5078,132 @@ class NovelPagedView(
         val bottom = maxOf(at.y, knob.y)
         canvas.drawRect(knob.x - r * 0.28f, top, knob.x + r * 0.28f, bottom, selectionPaint)
         canvas.drawCircle(knob.x, knob.y, r, selectionPaint)
+    }
+
+    /**
+     * 选区与手柄共用的实际字形墨迹水平范围（局部 x，未加 leftEdge）：
+     * 逐字形取实际绘制 x 起点 + getTextBounds 墨迹边界求并集，再加左右对称 1dp 呼吸内边距。
+     * 这样左边贴字、右边也同样贴字，不会因为汉字字形右侧侧轴承较大而在选框右端多出一块空隙。
+     */
+    private fun selectionHorizontalBounds(
+        seg: TextSegment,
+        layout: Layout,
+        line: Int,
+        sliceStart: Int,
+        sliceEnd: Int,
+    ): Pair<Float, Float> {
+        val lineStart = layout.getLineStart(line)
+        val stretched = justifiedGlyphStarts(seg, layout, line)
+        val segPaint = seg.paint ?: paint
+        val ink = selectionInkTmpRect
+        val inkText: String = layout.text as? String ?: layout.text.toString()
+        var inkL = Float.POSITIVE_INFINITY
+        var inkR = Float.NEGATIVE_INFINITY
+        for (c in sliceStart until sliceEnd) {
+            val ch = layout.text.getOrNull(c) ?: continue
+            if (ch == '\n' || ch == '\r' || ch.isWhitespace()) continue
+            segPaint.getTextBounds(inkText, c, c + 1, ink)
+            if (ink.right <= ink.left) continue
+            val drawLeft = if (stretched != null) {
+                stretched[(c - lineStart).coerceIn(0, stretched.size - 1)]
+            } else {
+                layout.getPrimaryHorizontal(c)
+            }
+            inkL = minOf(inkL, drawLeft + ink.left)
+            inkR = maxOf(inkR, drawLeft + ink.right)
+        }
+        if (inkL.isInfinite() || inkR.isInfinite() || inkR <= inkL) {
+            val a = layout.getPrimaryHorizontal(sliceStart.coerceIn(0, layout.text.length))
+            val b = layout.getPrimaryHorizontal(sliceEnd.coerceIn(0, layout.text.length))
+            return Pair(minOf(a, b), maxOf(a, b))
+        }
+        val pad = resources.displayMetrics.density * 1f
+        return Pair(inkL - pad, inkR + pad)
+    }
+
+    /**
+     * Computes the exact vertical underline placement for [line] using this line's measured glyph
+     * bottom and the next line's measured glyph top (plus pinyin band clearance when pinyin is on).
+     * Shared by the underline painter, selection band and note-underline hit test so they never
+     * disagree and the underline never crowds the next line's characters.
+     */
+    private fun underlineLinePlacement(
+        seg: TextSegment,
+        layout: Layout,
+        line: Int,
+        style: NovelUnderlineStyle,
+    ): NovelUnderlineGeometry.RulePlacement {
+        if (style == NovelUnderlineStyle.NONE) {
+            return NovelUnderlineGeometry.placement(segPaintSize(seg), style, 0f, null)
+        }
+        val segPaint = seg.paint ?: paint
+        val text = layout.text
+        val mult = seg.lineSpacingMult
+        val extra = seg.pinyinLineExtraPx
+        val baselineL = LineGeometry.scaledBaseline(layout.getLineTop(line), layout.getLineBaseline(line), mult, extra, line)
+        val bodyStart = seg.bodyStart.coerceIn(0, text.length)
+        val textStr: String = text as? String ?: text.toString()
+        val from = maxOf(layout.getLineStart(line), bodyStart)
+        var to = layout.getLineEnd(line).coerceAtMost(text.length)
+        while (to > from && (text[to - 1] == '\n' || text[to - 1] == '\r' || text[to - 1] == ' ')) to--
+        val ownInkBottom: Float = if (to > from) {
+            underlineMeasureRect.setEmpty()
+            segPaint.getTextBounds(textStr, from, to, underlineMeasureRect)
+            if (underlineMeasureRect.bottom > 0) underlineMeasureRect.bottom.toFloat() else segPaint.descent()
+        } else {
+            segPaint.descent()
+        }
+        var nextTopLimit: Float? = null
+        if (line + 1 < layout.lineCount && (layout.getLineEnd(line) - 1).coerceAtLeast(0).let { it < text.length && text[it] != '\n' }) {
+            val nextBaseline = LineGeometry.scaledBaseline(
+                layout.getLineTop(line + 1),
+                layout.getLineBaseline(line + 1),
+                mult,
+                extra,
+                line + 1,
+            )
+            val nFrom = maxOf(layout.getLineStart(line + 1), bodyStart)
+            var nTo = layout.getLineEnd(line + 1).coerceAtMost(text.length)
+            while (nTo > nFrom && (text[nTo - 1] == '\n' || text[nTo - 1] == '\r' || text[nTo - 1] == ' ')) nTo--
+            if (nTo > nFrom) {
+                underlineMeasureRect.setEmpty()
+                segPaint.getTextBounds(textStr, nFrom, nTo, underlineMeasureRect)
+                if (!underlineMeasureRect.isEmpty) {
+                    nextTopLimit = (nextBaseline - baselineL) + underlineMeasureRect.top.toFloat()
+                }
+            }
+            if (seg.pinyin != null) {
+                val nextLineTopScaled = LineGeometry.scaledLineTop(layout.getLineTop(line + 1), mult, extra, line + 1)
+                val pinyinBottomRel = (nextLineTopScaled - extra + seg.pinyinSizePx * 1.15f) - baselineL
+                nextTopLimit = if (nextTopLimit != null) minOf(nextTopLimit!!, pinyinBottomRel) else pinyinBottomRel
+            }
+        }
+        return NovelUnderlineGeometry.placement(segPaint.textSize, style, ownInkBottom, nextTopLimit)
+    }
+
+    private fun segPaintSize(seg: TextSegment): Float = (seg.paint ?: paint).textSize
+
+    /** 在正文上直接触发当前选区范围的柔和定位闪烁（供新建书签保存时即时反馈位置，不清选区也不滚屏）。 */
+    fun flashCurrentSelectionHighlight(colorArgb: Int = 0) {
+        val n = selection?.normalized() ?: return
+        if (n.isEmpty) return
+        val d = activeDoc() ?: return
+        val spans = ArrayList<SegmentRawRange>(n.endSegment - n.startSegment + 1)
+        for (index in n.startSegment..n.endSegment) {
+            val seg = d.segments.getOrNull(index) ?: continue
+            val r = n.rangeIn(index) ?: continue
+            val rawStart = (r.first - seg.bodyStart).coerceIn(0, seg.rawText.length)
+            val rawEnd = (r.last + 1 - seg.bodyStart).coerceIn(rawStart, seg.rawText.length)
+            if (rawEnd > rawStart) {
+                spans += SegmentRawRange(
+                    segmentIndex = index,
+                    rawStart = rawStart,
+                    rawEnd = rawEnd,
+                    colorArgb = colorArgb,
+                )
+            }
+        }
+        if (spans.isNotEmpty()) startFlashSpans(spans)
     }
 
     /** 把选区 [sel] 转成不含排版前缀的正文块（段与段之间由复制函数以换行连接）。 */
@@ -5341,7 +5453,12 @@ class NovelPagedView(
                         line,
                     )
                     val lineScreenY = segTopScreen + baseline
-                    val underlineY = lineScreenY + NovelUnderlineGeometry.centerOffset(segPaint.textSize)
+                    val hitStyle = if (seg.underlineStyle != NovelUnderlineStyle.NONE) {
+                        seg.underlineStyle
+                    } else {
+                        NovelUnderlineStyle.SINGLE
+                    }
+                    val underlineY = lineScreenY + underlineLinePlacement(seg, layout, line, hitStyle).center
                     val left = leftEdge + markXBuf[0]
                     val right = leftEdge + markXBuf[1]
                     if (x < left - tolX || x > right + tolX) continue
@@ -6271,8 +6388,9 @@ class NovelPagedView(
             val now = SystemClock.uptimeMillis()
             val total = (flashEndUptimeMs - flashStartUptimeMs).coerceAtLeast(1L)
             val progress = ((now - flashStartUptimeMs).toFloat() / total).coerceIn(0f, 1f)
-            val pulse = abs(sin(progress * Math.PI * 3.0)).toFloat()
-            val envelope = ((1f - progress) * (0.5f + 0.5f * pulse)).coerceIn(0f, 1f)
+            // 2.8 秒柔和双脉冲，前中段亮度保持充足不瞬间暗下去，末段平滑淡出，肉眼容易捕捉。
+            val pulse = abs(sin(progress * Math.PI * 2.0)).toFloat()
+            val envelope = ((0.3f + 0.7f * pulse) * (1f - progress * progress)).coerceIn(0f, 1f)
             flashStrokePaint.strokeWidth = 1.5f * gestureDensity
             for (span in activeFlashSpans) {
                 if (span.segmentIndex != segmentIndex) continue

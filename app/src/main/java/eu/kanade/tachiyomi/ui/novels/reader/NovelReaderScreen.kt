@@ -3142,50 +3142,46 @@ private fun NovelReaderContent(
                                 )
                                 var bookmarkMenuOpen by remember { mutableStateOf(false) }
                                 Box {
-                                    IconButton(
-                                        onClick = {
-                                            noteToolbarInteraction()
-                                            bookmarkMenuOpen = true
-                                        },
-                                        modifier = Modifier.testTag("reader_bookmark_menu_button"),
-                                    ) {
-                                        Icon(
-                                            Icons.Outlined.BookmarkBorder,
-                                            stringResource(MR.strings.novel_current_position_bookmark),
-                                            tint = foreground,
-                                        )
-                                    }
+                                IconButton(
+                                    onClick = {
+                                        noteToolbarInteraction()
+                                        bookmarkMenuOpen = true
+                                    },
+                                    modifier = Modifier.testTag("reader_bookmark_menu_button"),
+                                ) {
+                                    Icon(
+                                        Icons.Outlined.BookmarkBorder,
+                                        stringResource(MR.strings.novel_open_annotations),
+                                        tint = foreground,
+                                    )
+                                }
                                     androidx.compose.material3.DropdownMenu(
                                         expanded = bookmarkMenuOpen,
                                         onDismissRequest = { bookmarkMenuOpen = false },
                                     ) {
                                         androidx.compose.material3.DropdownMenuItem(
-                                            text = { Text(stringResource(MR.strings.novel_current_position_bookmark)) },
+                                            text = { Text(stringResource(MR.strings.novel_selection_highlight)) },
                                             onClick = {
                                                 bookmarkMenuOpen = false
-                                                val snap = pagedView?.currentReadingPositionSnapshot()
-                                                viewModel.annotations.openNewBookmark(
-                                                    snap,
-                                                    chapters.getOrNull(currentIndex)?.title.orEmpty(),
-                                                )
+                                                viewModel.annotations.openAnnotationNotebook("highlights")
                                             },
-                                            modifier = Modifier.testTag("bookmark_add_current"),
+                                            modifier = Modifier.testTag("top_menu_highlights"),
                                         )
                                         androidx.compose.material3.DropdownMenuItem(
-                                            text = { Text(stringResource(MR.strings.novel_open_annotations)) },
+                                            text = { Text(stringResource(MR.strings.novel_selection_note)) },
                                             onClick = {
                                                 bookmarkMenuOpen = false
-                                                viewModel.annotations.openAnnotationNotebook("all")
+                                                viewModel.annotations.openAnnotationNotebook("notes")
                                             },
-                                            modifier = Modifier.testTag("open_notebook_menu"),
+                                            modifier = Modifier.testTag("top_menu_notes"),
                                         )
                                         androidx.compose.material3.DropdownMenuItem(
-                                            text = { Text(stringResource(MR.strings.novel_bookmark_list_title)) },
+                                            text = { Text(stringResource(MR.strings.novel_selection_bookmark)) },
                                             onClick = {
                                                 bookmarkMenuOpen = false
                                                 viewModel.annotations.openAnnotationNotebook("bookmarks")
                                             },
-                                            modifier = Modifier.testTag("open_bookmark_manager_menu"),
+                                            modifier = Modifier.testTag("top_menu_bookmarks"),
                                         )
                                     }
                                 }
@@ -3579,6 +3575,11 @@ private fun NovelReaderContent(
                 onDismiss = { viewModel.annotations.closeTransientOverlay() },
                 onSave = { title, remark, colorArgb ->
                     interactionScope.launch {
+                        // 新建书签保存后：在原选中文本位置触发一段 2.8s 柔和长闪烁，让用户一眼看到书签落点，
+                        // 同时右缘书签图标常显出现，不再一闪而过。
+                        if (ov.bookmarkId == null) {
+                            pagedView?.flashCurrentSelectionHighlight(colorArgb)
+                        }
                         viewModel.annotations.saveBookmarkEditor(title, remark, colorArgb)
                         pagedView?.clearSelectionFromAction()
                     }

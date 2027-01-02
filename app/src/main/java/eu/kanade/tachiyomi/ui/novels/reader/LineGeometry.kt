@@ -178,13 +178,85 @@ object NovelUnderlineGeometry {
     fun strokeWidth(textSize: Float): Float = maxOf(1.8f, textSize * 0.055f)
 
     /**
-     * Distance from the baseline to the middle of the first underline row.
+     * Nominal distance from the baseline to the centre of the underline when vertical room allows.
      *
-     * 0.34em leaves a clear air gap below CJK glyph bottoms and avoids the upper row of
-     * DOUBLE touching glyph descenders. All underline styles share this offset so solid,
-     * dashed, double and legacy wavy rules sit equally clear of the glyphs.
+     * 0.28em sits closer to the line's own glyphs than the old 0.34em (which drifted into the lower
+     * half of the inter-line gap). In tight line spacing the exact centre and double-row separation
+     * are refined per line by [placement] from the measured glyph bottoms and next-line glyph tops,
+     * so the rule is never closer to the next line's characters than to its own line's characters.
      */
-    fun centerOffset(textSize: Float): Float = textSize * 0.34f
+    fun centerOffset(textSize: Float): Float = textSize * 0.28f
+
+    /**
+     * Computed vertical placement of underline ink relative to the line baseline.
+     * [rowGap] is the double-rule separation for DOUBLE / DOUBLE_DASHED, the wave amplitude for
+     * WAVY and 0 for single rules; [lowestInk] therefore bounds the painted ink for every style.
+     */
+    data class RulePlacement(val center: Float, val rowGap: Float, val stroke: Float) {
+        val lowestInk: Float get() = center + rowGap + stroke * 0.5f
+        val highestInk: Float get() = center - rowGap - stroke * 0.5f
+    }
+
+    /**
+     * Places an underline strictly inside the measured whitespace between its own line's glyph
+     * bottoms ([ownInkBottom], relative to baseline) and the next line's glyph tops ([nextLineTop],
+     * also expressed relative to THIS line's baseline, or null when there is no adjacent line).
+     *
+     * Invariants whenever [nextLineTop] leaves a feasible gap:
+     * - painted ink never overlaps the glyphs above or the glyphs (or pinyin) below;
+     * - gapBelow >= gapAbove (and preferred placement sits in the upper half of the free gap), so
+     *   an underline visually belongs to its own line and never looks attached to the next line;
+     * - DOUBLE / DOUBLE_DASHED compress [RulePlacement.rowGap] before allowing either rule to crowd
+     *   the neighbouring line.
+     */
+    fun placement(
+        textSize: Float,
+        style: NovelUnderlineStyle,
+        ownInkBottom: Float,
+        nextLineTop: Float?,
+    ): RulePlacement {
+        val stroke = strokeWidth(textSize)
+        val half = stroke * 0.5f
+        val nominalC = centerOffset(textSize)
+        val isDouble = style == NovelUnderlineStyle.DOUBLE || style == NovelUnderlineStyle.DOUBLE_DASHED
+        val isWavy = style == NovelUnderlineStyle.WAVY
+        val extNominal = when {
+            isDouble -> rowGap(stroke, textSize)
+            isWavy -> waveAmplitude(stroke, textSize)
+            else -> 0f
+        }
+        if (style == NovelUnderlineStyle.NONE || nextLineTop == null || nextLineTop <= ownInkBottom) {
+            return RulePlacement(nominalC, extNominal, stroke)
+        }
+        val extMin = when {
+            isDouble -> maxOf(stroke * 1.35f, textSize * 0.05f)
+            isWavy -> maxOf(stroke * 0.7f, textSize * 0.035f)
+            else -> 0f
+        }
+        val gapSpan = nextLineTop - ownInkBottom
+        val nominalHalfSpan = extNominal + half
+        val minOwnGapNominal = (nominalC - nominalHalfSpan) - ownInkBottom
+        val minBelowNominal = nextLineTop - (nominalC + nominalHalfSpan)
+        // Comfortable nominal placement: clear air below own glyphs and closer to own line than
+        // to the next line. Keeps underline anchored to its line on normal/wide line spacing.
+        val minAcceptableOwn = maxOf(stroke * 1.1f, textSize * 0.06f)
+        if (minOwnGapNominal >= minAcceptableOwn && minBelowNominal >= minOwnGapNominal) {
+            return RulePlacement(nominalC, extNominal, stroke)
+        }
+        // Tight line spacing: compress double rows if needed, then split the remaining air gap
+        // 44% above / 56% below so gapBelow >= gapAbove is mathematically guaranteed.
+        val desiredMinGap = maxOf(stroke * 1.2f, textSize * 0.10f)
+        val maxExt = (gapSpan - 2f * desiredMinGap) * 0.5f - half
+        val ext = if (extNominal == 0f) 0f else maxOf(extMin, minOf(extNominal, maxExt))
+        val halfSpan = ext + half
+        val avail = maxOf(0f, gapSpan - 2f * halfSpan)
+        val center = if (gapSpan > 2f * halfSpan) {
+            ownInkBottom + halfSpan + avail * 0.44f
+        } else {
+            (ownInkBottom + nextLineTop) * 0.5f
+        }
+        return RulePlacement(center, ext, stroke)
+    }
 
     /** Half separation of the two rows (rows sit at centre ± rowGap) in DOUBLE / DOUBLE_DASHED. */
     fun rowGap(strokeWidth: Float, textSize: Float): Float = maxOf(strokeWidth * 1.6f, textSize * 0.08f)
