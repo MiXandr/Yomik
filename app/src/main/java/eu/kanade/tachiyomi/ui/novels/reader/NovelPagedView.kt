@@ -5343,7 +5343,14 @@ class NovelPagedView(
      */
     private fun handleSelectionTapUp(x: Float, y: Float): Boolean {
         val current = selection?.normalized()?.takeIf { !it.isEmpty }
-        // 无选区时短按落在可跳转链接上：立即交回外层 linkAt/onLinkClick 导航，绝不选中文字或弹高亮菜单。
+        // 批注横线优先于链接跳转：链接上叠加了批注/备注下划线时，点横线本身打开备注气泡而不是跳章；
+        // 未点中横线的链接正文短按仍走下方 linkAt/onLinkClick 正常跳转。
+        noteUnderlineHitAt(x, y)?.let { hitNote ->
+            clearSelectionForMarkTap()
+            onMarkTapListener?.invoke(ReaderMarkTap.NoteUnderline(hitNote.first, hitNote.second))
+            return true
+        }
+        // 无选区（且未点中批注横线）时短按落在可跳转链接上：立即交回外层 linkAt/onLinkClick 导航，不选词或弹高亮菜单。
         if (current == null && linkAt(x, y) != null) return false
         if (current != null && tapInsideSelection(x, y)) {
             val word = hitTestText(x, y)?.let { wordSelectionAtHit(it) } ?: current
@@ -5358,12 +5365,7 @@ class NovelPagedView(
             return true
         }
 
-        // 点在选区外或无选区：正文标记命中优先于新选词（下划线 / 书签图标与字形本体位置不同，不冲突）。
-        noteUnderlineHitAt(x, y)?.let { hitNote ->
-            clearSelectionForMarkTap()
-            onMarkTapListener?.invoke(ReaderMarkTap.NoteUnderline(hitNote.first, hitNote.second))
-            return true
-        }
+        // 点在选区外或无选区：书签图标与字形本体位置不同，不冲突。
         bookmarkIconHitAt(x, y)?.let { (bmId, b) ->
             clearSelectionForMarkTap()
             onMarkTapListener?.invoke(ReaderMarkTap.BookmarkIcon(bmId, b))

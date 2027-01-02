@@ -127,10 +127,12 @@ class NovelSelectionTapCopyTest {
         val tapBlock = src.substringAfter("private fun handleSelectionTapUp(").substringBefore("\n    }")
         tapBlock shouldContain "if (d.action == ThreeLevelDecision.Action.IGNORE_AS_READER_TAP) return false"
         tapBlock shouldContain "preferExistingHighlightMenu = existingHighlight != null"
-        // Clean-state tap on a tappable link must bail out to linkAt/onLinkClick BEFORE marks or selection logic.
+        // Note underline tap on an EPUB link must open the note bubble BEFORE link navigation;
+        // taps elsewhere on a link body still bail out to linkAt/onLinkClick before selection/highlight logic.
         tapBlock shouldContain "if (current == null && linkAt(x, y) != null) return false"
         val linkIdx = tapBlock.indexOf("if (current == null && linkAt(x, y) != null) return false")
-        (linkIdx < tapBlock.indexOf("noteUnderlineHitAt(")) shouldBe true
+        val noteUlIdx = tapBlock.indexOf("noteUnderlineHitAt(")
+        (noteUlIdx >= 0 && noteUlIdx < linkIdx) shouldBe true
         (linkIdx < tapBlock.indexOf("ThreeLevelSelectionLogic.onTap(")) shouldBe true
     }
 
