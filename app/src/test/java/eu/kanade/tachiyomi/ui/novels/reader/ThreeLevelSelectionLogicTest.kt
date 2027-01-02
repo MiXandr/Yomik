@@ -53,9 +53,9 @@ class ThreeLevelSelectionLogicTest {
         assertEquals(3, w.endOffset)
     }
 
-    // 4/5/6：第二次点击扩句，第三次取消，取消后重新从选词开始
+    // 长按进入选词（唯一入口）→ 点选区内部扩句 → 再点选区内部取消 → 取消后短按不再自动选词
     @Test
-    fun `three tap cycle word then sentence then cancel then restart`() {
+    fun `long press enters word then tap cycle sentence and cancel never reselects by short tap`() {
         val para = "今天的天气非常晴朗。我们决定出去散步。"
         val b = intArrayOf(
             0, para.indexOf("今天") + 2, para.indexOf("的") + 1,
@@ -67,15 +67,22 @@ class ThreeLevelSelectionLogicTest {
         val tapQing = ThreeLevelSelectionLogic.wordSelectionForHit(0, para, para, 0, para.indexOf("晴"), b)!!
         assertEquals("晴朗", para.substring(tapQing.startOffset, tapQing.endOffset))
 
-        // Tap 1: NONE -> WORD
-        val s1 = ThreeLevelSelectionLogic.onTap(
+        // Plain short tap on clean state must NOT select word
+        val plainTap = ThreeLevelSelectionLogic.onTap(
             stage = ThreeLevelStage.NONE, currentSelection = null,
             tapInsideSelection = false, tappedWord = tapQing, sentenceForSelection = null,
         )
+        assertEquals(ThreeLevelDecision.Action.IGNORE_AS_READER_TAP, plainTap.action)
+        assertEquals(ThreeLevelStage.NONE, plainTap.stage)
+        assertNull(plainTap.selection)
+
+        // Long press: NONE -> WORD (only entry into selection)
+        val s1 = ThreeLevelSelectionLogic.onLongPress(tapQing)
+        assertEquals(ThreeLevelDecision.Action.APPLY_SELECTION, s1.action)
         assertEquals(ThreeLevelStage.WORD, s1.stage)
         assertEquals(tapQing, s1.selection)
 
-        // Tap 2: tap inside WORD selection -> SENTENCE
+        // Tap inside WORD selection -> SENTENCE
         val sentenceSpan = ThreeLevelSelectionLogic.sentenceSelectionForCurrent(
             current = s1.selection!!,
             segmentRawTextAt = { para },
@@ -89,7 +96,7 @@ class ThreeLevelSelectionLogicTest {
         assertEquals(ThreeLevelStage.SENTENCE, s2.stage)
         assertEquals("今天的天气非常晴朗。", s2.selection!!.let { para.substring(it.startOffset, it.endOffset) })
 
-        // Tap 3: tap inside SENTENCE selection -> NONE (cancel)
+        // Tap inside SENTENCE selection -> NONE (cancel)
         val s3 = ThreeLevelSelectionLogic.onTap(
             stage = s2.stage, currentSelection = s2.selection,
             tapInsideSelection = true, tappedWord = tapQing, sentenceForSelection = sentenceSpan,
@@ -98,25 +105,26 @@ class ThreeLevelSelectionLogicTest {
         assertNull(s3.selection)
         assertEquals(ThreeLevelDecision.Action.CLEAR_SELECTION, s3.action)
 
-        // Tap 4 after cancel: NONE -> WORD again
-        val s4 = ThreeLevelSelectionLogic.onTap(
+        // Short tap after cancel: still NONE (requires another explicit long press)
+        val afterCancelTap = ThreeLevelSelectionLogic.onTap(
             stage = s3.stage, currentSelection = s3.selection,
             tapInsideSelection = false, tappedWord = tapQing, sentenceForSelection = null,
         )
-        assertEquals(ThreeLevelStage.WORD, s4.stage)
-        assertEquals(tapQing, s4.selection)
+        assertEquals(ThreeLevelDecision.Action.IGNORE_AS_READER_TAP, afterCancelTap.action)
+        assertEquals(ThreeLevelStage.NONE, afterCancelTap.stage)
     }
 
     @Test
-    fun `tapping another glyph outside selection starts new word predictably`() {
+    fun `tapping outside active selection dismisses without selecting another word`() {
         val w1 = NovelSelection(0, 0, 0, 2)
         val w2 = NovelSelection(0, 10, 0, 12)
         val d = ThreeLevelSelectionLogic.onTap(
             stage = ThreeLevelStage.WORD, currentSelection = w1,
             tapInsideSelection = false, tappedWord = w2, sentenceForSelection = null,
         )
-        assertEquals(ThreeLevelStage.WORD, d.stage)
-        assertEquals(w2, d.selection)
+        assertEquals(ThreeLevelDecision.Action.CLEAR_SELECTION, d.action)
+        assertEquals(ThreeLevelStage.NONE, d.stage)
+        assertNull(d.selection)
     }
 
     // 7/8/9：手动拖拽扩大/跨多句/缩小至单字，普通点击不覆盖手动选区
@@ -136,7 +144,8 @@ class ThreeLevelSelectionLogicTest {
             stage = ThreeLevelStage.MANUAL, currentSelection = wide,
             tapInsideSelection = false, tappedWord = oneChar, sentenceForSelection = null,
         )
-        assertEquals(ThreeLevelStage.WORD, manualState.stage) // 点选区外其他字从第一级重新开始
+        assertEquals(ThreeLevelStage.NONE, manualState.stage) // 点选区外只关闭手动选区，不短按另选词
+        assertEquals(ThreeLevelDecision.Action.CLEAR_SELECTION, manualState.action)
 
         val preserved = ThreeLevelSelectionLogic.onTap(
             stage = ThreeLevelStage.MANUAL, currentSelection = oneChar,
@@ -229,5 +238,28 @@ class ThreeLevelSelectionLogicTest {
             sentenceForSelection = NovelSelection(0, 0, 0, 10), preferExistingHighlightMenu = true,
         )
         assertEquals(ThreeLevelStage.SENTENCE, fromWord.stage)
+    }
+
+    @Test
+    fun `icu-split chinese two-char compound re-merges adjacent orphan single-char han segments`() {
+        val raw = "系统准备重启。重启按钮。"
+        // 模拟 ICU 词典缺“重启”：系统|准备|重|启|。|重|启|按钮|。 -> 边界 [0,2,4,5,6,7,8,10,11]
+        val boundaries = intArrayOf(0, 2, 4, 5, 6, 7, 9, 11, 12)
+        // “重” 下标 4，“启” 下标 5，两边长按都必须选中完整词“重启” [4,6)
+        val wZhong = ThreeLevelSelectionLogic.wordSelectionForHit(0, raw, raw, 0, 4, boundaries)!!
+        val wQi = ThreeLevelSelectionLogic.wordSelectionForHit(0, raw, raw, 0, 5, boundaries)!!
+        assertEquals("重启", raw.substring(wZhong.startOffset, wZhong.endOffset))
+        assertEquals("重启", raw.substring(wQi.startOffset, wQi.endOffset))
+        assertEquals(wZhong, wQi)
+
+        // 第二处“重启”（下标 7、8）同样合并为完整词
+        val wSecondA = ThreeLevelSelectionLogic.wordSelectionForHit(0, raw, raw, 0, 7, boundaries)!!
+        val wSecondB = ThreeLevelSelectionLogic.wordSelectionForHit(0, raw, raw, 0, 8, boundaries)!!
+        assertEquals("重启", raw.substring(wSecondA.startOffset, wSecondA.endOffset))
+        assertEquals(wSecondA, wSecondB)
+
+        // 多字词“准备”绝不会被拆抢邻字（点“准”仍是“准备”）
+        val wZhunbei = ThreeLevelSelectionLogic.wordSelectionForHit(0, raw, raw, 0, 2, boundaries)!!
+        assertEquals("准备", raw.substring(wZhunbei.startOffset, wZhunbei.endOffset))
     }
 }

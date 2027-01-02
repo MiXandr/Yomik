@@ -180,14 +180,43 @@ object NovelUnderlineGeometry {
     /**
      * Distance from the baseline to the middle of the first underline row.
      *
-     * 0.28em leaves a clearly visible air gap below CJK glyph bottoms (many fonts' ink
-     * descends ~0.15–0.20em below the baseline). All underline styles share this offset so
-     * solid, dashed, double and legacy wavy rules sit equally clear of the glyphs.
+     * 0.34em leaves a clear air gap below CJK glyph bottoms and avoids the upper row of
+     * DOUBLE touching glyph descenders. All underline styles share this offset so solid,
+     * dashed, double and legacy wavy rules sit equally clear of the glyphs.
      */
-    fun centerOffset(textSize: Float): Float = textSize * 0.28f
+    fun centerOffset(textSize: Float): Float = textSize * 0.34f
 
-    /** Centre-to-centre separation of the two vertical rows in DOUBLE / DOUBLE_DASHED. */
-    fun rowGap(strokeWidth: Float, textSize: Float): Float = maxOf(strokeWidth * 1.7f, textSize * 0.10f)
+    /** Half separation of the two rows (rows sit at centre ± rowGap) in DOUBLE / DOUBLE_DASHED. */
+    fun rowGap(strokeWidth: Float, textSize: Float): Float = maxOf(strokeWidth * 1.6f, textSize * 0.08f)
+
+    /**
+     * Fixed-phase dash intervals clipped to `[startX, endX]` along a shared grid anchored at `originX`.
+     * Every dash has exact length [dash] and every interior gap has exact length [gap]; adjacent
+     * slices sharing the same [originX] clip the same grid at their exact shared boundary, so
+     * splitting a line into runs or note/non-note segments never changes dash lengths or gaps.
+     */
+    fun dashIntervalsInRange(
+        startX: Float,
+        endX: Float,
+        originX: Float,
+        dash: Float,
+        gap: Float,
+    ): List<Pair<Float, Float>> {
+        if (endX - startX <= 0f || dash <= 0f) return emptyList()
+        if (gap <= 0f) return listOf(startX to endX)
+        val period = dash + gap
+        var k = kotlin.math.floor((startX - originX) / period).toInt() - 1
+        val out = ArrayList<Pair<Float, Float>>()
+        while (true) {
+            val dashStart = originX + k * period
+            if (dashStart >= endX) break
+            val s = maxOf(startX, dashStart)
+            val e = minOf(endX, dashStart + dash)
+            if (e - s > 0.01f) out.add(s to e)
+            k++
+        }
+        return out
+    }
 
     /**
      * Length of every dash in a dashed rule (about 0.32em, ~5.8dp at 18sp).

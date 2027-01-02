@@ -3358,11 +3358,10 @@ private fun NovelReaderContent(
                         },
                         onBookmark = {
                             val snap = pagedView?.currentSelectionSnapshot() ?: selectionSnapshot
-                            viewModel.annotations.openNewBookmark(
+                            viewModel.annotations.openNewBookmarkEditor(
                                 snap,
                                 chapters.getOrNull(currentIndex)?.title.orEmpty(),
                             )
-                            pagedView?.clearSelectionFromAction()
                         },
                         onSelectAll = { pagedView?.selectAllTextFromToolbar() },
                         onDismissSelection = {
@@ -3414,8 +3413,9 @@ private fun NovelReaderContent(
                             .padding(bottom = 56.dp),
                     ) {
                         Surface(
-                            color = foreground.copy(alpha = 0.92f),
-                            shape = RoundedCornerShape(22.dp),
+                            color = background,
+                            shape = RoundedCornerShape(12.dp),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, foreground.copy(alpha = 0.2f)),
                             shadowElevation = 4.dp,
                         ) {
                             Row(
@@ -3424,7 +3424,7 @@ private fun NovelReaderContent(
                             ) {
                                 Text(
                                     text = fb.message,
-                                    color = background,
+                                    color = foreground,
                                     style = MaterialTheme.typography.labelLarge,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
@@ -3435,7 +3435,7 @@ private fun NovelReaderContent(
                                             viewModel.annotations.clearFeedback(fb.id)
                                             fb.undoAction.invoke()
                                         },
-                                    ) { Text(fb.undoLabel, color = background) }
+                                    ) { Text(fb.undoLabel, color = foreground) }
                                 }
                                 TextButton(
                                     onClick = {
@@ -3444,7 +3444,7 @@ private fun NovelReaderContent(
                                     },
                                     modifier = Modifier.testTag("feedback_open_notebook"),
                                 ) {
-                                    Text(stringResource(MR.strings.novel_open_annotations), color = background)
+                                    Text(stringResource(MR.strings.novel_open_annotations), color = foreground)
                                 }
                             }
                         }
@@ -3572,11 +3572,16 @@ private fun NovelReaderContent(
             ReaderBookmarkEditorDialog(
                 initialTitle = ov.initialTitle,
                 initialRemark = ov.initialRemark,
+                initialColorArgb = ov.initialColorArgb,
+                quote = ov.quote,
                 background = background,
                 foreground = foreground,
                 onDismiss = { viewModel.annotations.closeTransientOverlay() },
-                onSave = { title, remark ->
-                    interactionScope.launch { viewModel.annotations.saveEditedBookmark(title, remark) }
+                onSave = { title, remark, colorArgb ->
+                    interactionScope.launch {
+                        viewModel.annotations.saveBookmarkEditor(title, remark, colorArgb)
+                        pagedView?.clearSelectionFromAction()
+                    }
                 },
             )
         }

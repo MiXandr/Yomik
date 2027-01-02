@@ -10,11 +10,13 @@ package eu.kanade.tachiyomi.ui.novels.reader
  * - [ThreeLevelStage.MANUAL]：手动调整（手柄拖拽后进入，普通触摸不覆盖用户拖拽范围）
  *
  * 状态转换只依据「当前状态 + 本次点击是否在当前选区内 + 落点是否为正文可点 glyph」决定：
- * - 无选择 / 点在选区外的其他 glyph：在点击位置选词 -> [ThreeLevelStage.WORD]
- * - [ThreeLevelStage.WORD] 且点在选区内：扩成完整句子 -> [ThreeLevelStage.SENTENCE]
- * - [ThreeLevelStage.SENTENCE] 且点在选区内：取消选择 -> [ThreeLevelStage.NONE]（清高亮、手柄、工具栏，不翻页）
- * - [ThreeLevelStage.MANUAL] 且点在选区内（非手柄）：保持用户手动选区不变 -> [ThreeLevelStage.MANUAL]
- * - 有选区时点在选区外的空白：清除选区（抑制本次翻页/控制栏切换）
+ * - **进入选词只由长按（[onLongPress]）触发**：无选区时普通短按正文绝不自动选词；
+ *   无选区短按链接由视图层在状态机之前直接跳转链接，不进入选词。
+ * - 一旦通过长按进入 [ThreeLevelStage.WORD]，后续轻点规则：
+ *   - [ThreeLevelStage.WORD] 且点在选区内：扩成完整句子 -> [ThreeLevelStage.SENTENCE]
+ *   - [ThreeLevelStage.SENTENCE] 且点在选区内：取消选择 -> [ThreeLevelStage.NONE]（清高亮、手柄、工具栏，不翻页）
+ *   - [ThreeLevelStage.MANUAL] 且点在选区内（非手柄）：保持用户手动选区不变 -> [ThreeLevelStage.MANUAL]
+ *   - 有选区时点在选区外（其他文字或空白）：清除选区关闭选择（抑制本次翻页/控制栏切换，也不另起新词）
  */
 enum class ThreeLevelStage {
     NONE,
@@ -100,8 +102,18 @@ object ThreeLevelSelectionLogic {
             }
         }
 
-        // 3. 无选区时点已存在的高亮正文：打开高亮操作菜单（长按仍可强制进入文字选择）
-        if (preferExistingHighlightMenu && stage == ThreeLevelStage.NONE && normalizedCurrent == null) {
+        // 3. 有活跃选区时点选区外：只收起当前选区并抑制本次翻页/控制栏切换，绝不因短按另起新词。
+        if (normalizedCurrent != null) {
+            return ThreeLevelDecision(
+                stage = ThreeLevelStage.NONE,
+                selection = null,
+                action = ThreeLevelDecision.Action.CLEAR_SELECTION,
+                reason = "tap_outside_dismisses_selection_no_tap_select",
+            )
+        }
+
+        // 4. 无选区时点已存在的高亮正文：打开高亮操作菜单（不选中文字；长按仍进入选词）
+        if (preferExistingHighlightMenu && stage == ThreeLevelStage.NONE) {
             return ThreeLevelDecision(
                 stage = ThreeLevelStage.NONE,
                 selection = null,
@@ -110,21 +122,32 @@ object ThreeLevelSelectionLogic {
             )
         }
 
-        // 4. 其余点在其他文字 glyph 上（包括无选择、或点在选区外另一处文字）：从选词重新开始
-        val word = tappedWord.normalized()
-        return if (word.isEmpty) {
+        // 5. 无选区普通短按正文：不进入选词，交回阅读器原有轻点处理（链接跳转/翻页/控制栏）。
+        //    开始选词必须走显式长按 [onLongPress]。
+        return ThreeLevelDecision(
+            stage = ThreeLevelStage.NONE,
+            selection = null,
+            action = ThreeLevelDecision.Action.IGNORE_AS_READER_TAP,
+            reason = "tap_select_disabled_use_long_press",
+        )
+    }
+
+    /** 长按是进入第一级选词的唯一手势入口（即使点在链接文字或已有高亮上也可显式长按选词）。 */
+    fun onLongPress(tappedWord: NovelSelection?): ThreeLevelDecision {
+        val word = tappedWord?.normalized()?.takeIf { !it.isEmpty }
+        return if (word == null) {
             ThreeLevelDecision(
                 stage = ThreeLevelStage.NONE,
                 selection = null,
                 action = ThreeLevelDecision.Action.CLEAR_SELECTION,
-                reason = "empty_word_fallback_clear",
+                reason = "long_press_no_selectable_word",
             )
         } else {
             ThreeLevelDecision(
                 stage = ThreeLevelStage.WORD,
                 selection = word,
                 action = ThreeLevelDecision.Action.APPLY_SELECTION,
-                reason = "tap_select_word",
+                reason = "long_press_select_word",
             )
         }
     }
@@ -170,6 +193,20 @@ object ThreeLevelSelectionLogic {
         )
         var rStart = rawRange.first
         var rEnd = rawRange.last + 1 // wordSelectionRange 返回闭区间 IntRange，转成闭开坐标
+        // ICU 中文词典未收录的部分二字词会被切成相邻两个孤立单字汉字段（如“重启”切成“重|启”）：
+        // 当命中单字汉字段且相邻同样存在孤立单字汉字段时，合并为一个 2 字词；绝不拆抢多字词典词。
+        if (rEnd - rStart == 1 && rStart in rawText.indices && isHanChar(rawText[rStart])) {
+            val l = rStart - 1
+            val r = rEnd
+            val rightSingle = r in rawText.indices && isHanChar(rawText[r]) &&
+                isSingleCharHanSegment(rawText.length, r, boundariesInRaw)
+            val leftSingle = l in rawText.indices && isHanChar(rawText[l]) &&
+                isSingleCharHanSegment(rawText.length, l, boundariesInRaw)
+            when {
+                rightSingle -> rEnd = r + 1
+                leftSingle -> rStart = l
+            }
+        }
         // 代码点边界对齐，绝不切开代理对
         if (rStart > 0 && rStart < rawText.length &&
             Character.isLowSurrogate(rawText[rStart]) && Character.isHighSurrogate(rawText[rStart - 1])
@@ -191,6 +228,15 @@ object ThreeLevelSelectionLogic {
         val dispEnd = (bodyStart + rEnd).coerceIn(dispStart, displayText.length)
         if (dispEnd <= dispStart) return null
         return NovelSelection(segmentIndex, dispStart, segmentIndex, dispEnd)
+    }
+
+    private fun isHanChar(ch: Char): Boolean =
+        Character.UnicodeScript.of(ch.code) == Character.UnicodeScript.HAN
+
+    /** 判断该位置所在的 ICU 段是否恰好就是这一个单字（半开区间 [offset, offset+1)）。 */
+    private fun isSingleCharHanSegment(textLength: Int, offset: Int, boundaries: IntArray): Boolean {
+        val seg = NovelSelectionMath.wordRangeFromBoundaries(textLength, offset, boundaries)
+        return seg.first == offset && seg.last == offset
     }
 
     /**

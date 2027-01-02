@@ -45,9 +45,13 @@ sealed interface ReaderOverlayUi {
     ) : ReaderOverlayUi
 
     data class BookmarkEditor(
-        val bookmarkId: String,
+        val bookmarkId: String?, // null 表示新建书签（点保存后才真正落库出现）
         val initialTitle: String,
         val initialRemark: String,
+        val initialColorArgb: Int = tachiyomi.domain.novel.annotation.DEFAULT_BOOKMARK_COLOR_ARGB,
+        val quote: String = "",
+        val anchor: TextAnchorV1? = null,
+        val chapterTitleFallback: String = "",
     ) : ReaderOverlayUi
 
     data class Notebook(val initialTab: Int = 0) : ReaderOverlayUi
@@ -307,6 +311,57 @@ class ReaderAnnotationController(
         saveBookmarkFromSnapshot(snapshot.anchor, title = "", fallbackTitle = fallbackDefaultTitle)
     }
 
+    /** 工具栏「书签」入口：先打开自定义方形编辑卡（颜色/自定义色 + 可空备注），保存后才创建书签。 */
+    fun openNewBookmarkEditor(snapshot: NovelSelectionSnapshot?, fallbackDefaultTitle: String) {
+        if (snapshot == null) return
+        _overlay.value = ReaderOverlayUi.BookmarkEditor(
+            bookmarkId = null,
+            initialTitle = "",
+            initialRemark = "",
+            initialColorArgb = tachiyomi.domain.novel.annotation.DEFAULT_BOOKMARK_COLOR_ARGB,
+            quote = snapshot.selectedRawText,
+            anchor = snapshot.anchor,
+            chapterTitleFallback = fallbackDefaultTitle,
+        )
+    }
+
+    suspend fun saveBookmarkEditor(title: String, remark: String, colorArgb: Int) {
+        val current = _overlay.value as? ReaderOverlayUi.BookmarkEditor ?: return
+        try {
+            val now = System.currentTimeMillis()
+            if (current.bookmarkId == null) {
+                val a = current.anchor ?: return
+                val point = a.copy(endBlock = a.startBlock, endUtf16 = a.startUtf16)
+                repository.upsertBookmark(
+                    NovelBookmarkMark(
+                        id = UUID.randomUUID().toString(),
+                        novelId = novelId,
+                        anchor = point,
+                        title = title.trim(),
+                        remark = remark.trim(),
+                        colorArgb = colorArgb,
+                        createdAt = now,
+                        updatedAt = now,
+                    ),
+                )
+            } else {
+                val existing = bookmarks.value.firstOrNull { it.id == current.bookmarkId } ?: return
+                repository.upsertBookmark(
+                    existing.copy(
+                        title = title.trim(),
+                        remark = remark.trim(),
+                        colorArgb = colorArgb,
+                        updatedAt = now,
+                    ),
+                )
+            }
+            // 保存成功直接关闭方形卡片，书签图标立即出现，不再弹出突兀的白色椭圆提示框。
+            _overlay.value = ReaderOverlayUi.None
+        } catch (e: Exception) {
+            emitFeedback(e.message.orEmpty())
+        }
+    }
+
     private fun saveBookmarkFromSnapshot(anchor: TextAnchorV1, title: String, fallbackTitle: String) {
         scope.launch {
             actionMutex.withLock {
@@ -340,6 +395,8 @@ class ReaderAnnotationController(
             bookmarkId = item.id,
             initialTitle = item.title,
             initialRemark = item.remark,
+            initialColorArgb = item.colorArgb,
+            quote = item.anchor.quoteText,
         )
     }
 
@@ -349,7 +406,7 @@ class ReaderAnnotationController(
         repository.upsertBookmark(
             existing.copy(title = title, remark = remark, updatedAt = System.currentTimeMillis()),
         )
-        _overlay.value = ReaderOverlayUi.Notebook(initialTab = 0)
+        _overlay.value = ReaderOverlayUi.None
     }
 
     fun deleteBookmarkById(id: String) {

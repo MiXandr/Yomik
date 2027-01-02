@@ -57,6 +57,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.SubcomposeLayout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -277,6 +279,7 @@ fun ReaderNoteEditorDialog(
     var markerColor by remember { mutableStateOf(initialColorArgb) }
     var saving by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var showCustomColorPicker by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
     val markerChoices = listOf(defaultMarkerColor, 0xFF74C0FC.toInt(), 0xFF8CE99A.toInt(), 0xFFD0BFFF.toInt(), 0xFFF783AC.toInt())
 
@@ -291,7 +294,8 @@ fun ReaderNoteEditorDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(max = 480.dp)
-                    .verticalScroll(rememberScrollState()),
+                    .verticalScroll(rememberScrollState())
+                    .semantics { testTagsAsResourceId = true },
             ) {
                 if (quote.isNotBlank()) {
                     Text(
@@ -338,6 +342,29 @@ fun ReaderNoteEditorDialog(
                                 .clickable { markerColor = if (index == 0) null else c },
                         )
                     }
+                }
+                // 新建/编辑批注时即可直接选自定义颜色，不必先保存再进二级气泡改色。
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { showCustomColorPicker = true }
+                        .padding(vertical = 6.dp, horizontal = 4.dp)
+                        .testTag("note_editor_custom_color"),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(24.dp)
+                            .clip(CircleShape)
+                            .background(Color(markerColor ?: defaultMarkerColor))
+                            .border(1.dp, foreground.copy(alpha = 0.35f), CircleShape),
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = stringResource(MR.strings.novel_selection_custom_color),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = foreground,
+                    )
                 }
                 if (text.length > 18_000) {
                     Text(
@@ -389,6 +416,19 @@ fun ReaderNoteEditorDialog(
             }
         },
     )
+    if (showCustomColorPicker) {
+        ReaderHexColorPickerDialog(
+            title = stringResource(MR.strings.novel_selection_custom_color),
+            initialColorArgb = markerColor ?: defaultMarkerColor,
+            background = background,
+            foreground = foreground,
+            onDismiss = { showCustomColorPicker = false },
+            onConfirm = { pickedColor ->
+                markerColor = pickedColor
+                showCustomColorPicker = false
+            },
+        )
+    }
 }
 
 @Composable
@@ -398,17 +438,43 @@ fun ReaderBookmarkEditorDialog(
     background: Color,
     foreground: Color,
     onDismiss: () -> Unit,
-    onSave: (String, String) -> Unit,
+    onSave: (String, String, Int) -> Unit,
+    initialColorArgb: Int = tachiyomi.domain.novel.annotation.DEFAULT_BOOKMARK_COLOR_ARGB,
+    quote: String = "",
 ) {
     var title by remember { mutableStateOf(initialTitle) }
     var remark by remember { mutableStateOf(initialRemark) }
+    var bookmarkColor by remember { mutableStateOf(initialColorArgb) }
+    var showCustomColorPicker by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
+        shape = RoundedCornerShape(12.dp),
         containerColor = background,
         titleContentColor = foreground,
+        textContentColor = foreground,
         title = { Text(stringResource(MR.strings.novel_selection_bookmark), color = foreground) },
         text = {
-            Column {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .semantics { testTagsAsResourceId = true },
+            ) {
+                if (quote.isNotBlank()) {
+                    Text(
+                        text = quote,
+                        color = foreground.copy(alpha = 0.75f),
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(foreground.copy(alpha = 0.07f))
+                            .padding(10.dp),
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+                }
                 OutlinedTextField(
                     value = title,
                     onValueChange = { if (it.length <= 200) title = it },
@@ -425,11 +491,58 @@ fun ReaderBookmarkEditorDialog(
                     maxLines = 4,
                     label = { Text(stringResource(MR.strings.novel_bookmark_remark_hint)) },
                     colors = noteFieldColors(foreground),
+                    modifier = Modifier.fillMaxWidth().testTag("bookmark_editor_remark_input"),
                 )
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    ReaderAnnotationUiLogic.highlightPresets.forEach { c ->
+                        val selected = (bookmarkColor and 0x00FFFFFF) == (c and 0x00FFFFFF)
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .padding(4.dp)
+                                .clip(CircleShape)
+                                .background(Color(c))
+                                .border(
+                                    width = if (selected) 2.dp else 0.dp,
+                                    color = if (selected) foreground else Color.Transparent,
+                                    shape = CircleShape,
+                                )
+                                .clickable { bookmarkColor = c }
+                                .testTag("bookmark_editor_color_" + (c and 0xFFFFFF).toString(16)),
+                        )
+                    }
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { showCustomColorPicker = true }
+                        .padding(vertical = 6.dp, horizontal = 4.dp)
+                        .testTag("bookmark_editor_custom_color"),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(24.dp)
+                            .clip(CircleShape)
+                            .background(Color(bookmarkColor))
+                            .border(1.dp, foreground.copy(alpha = 0.35f), CircleShape),
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = stringResource(MR.strings.novel_selection_custom_color),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = foreground,
+                    )
+                }
             }
         },
         confirmButton = {
-            TextButton(onClick = { onSave(title.trim(), remark.trim()) }) {
+            TextButton(
+                enabled = title.length <= 200 && remark.length <= 4_000,
+                onClick = { onSave(title.trim(), remark.trim(), bookmarkColor) },
+                modifier = Modifier.testTag("bookmark_editor_save"),
+            ) {
                 Text(stringResource(MR.strings.novel_mark_save), color = foreground)
             }
         },
@@ -439,6 +552,19 @@ fun ReaderBookmarkEditorDialog(
             }
         },
     )
+    if (showCustomColorPicker) {
+        ReaderHexColorPickerDialog(
+            title = stringResource(MR.strings.novel_selection_custom_color),
+            initialColorArgb = bookmarkColor,
+            background = background,
+            foreground = foreground,
+            onDismiss = { showCustomColorPicker = false },
+            onConfirm = { picked ->
+                bookmarkColor = picked
+                showCustomColorPicker = false
+            },
+        )
+    }
 }
 
 @Composable

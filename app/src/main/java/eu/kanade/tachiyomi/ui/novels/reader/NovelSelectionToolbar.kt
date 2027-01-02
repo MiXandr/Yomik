@@ -127,8 +127,11 @@ fun NovelSelectionToolbarOverlay(
         }.first().measure(
             Constraints(maxWidth = maxToolbarWidth, maxHeight = Constraints.Infinity),
         )
+        // 起点手柄圆点位于选区字形带上方外侧（圆心约在 bounds.top 上方 18px、圆顶约上方 35px），
+        // 给工具栏额外预留手柄净空，避免工具栏卡片盖住起点手柄圆盘。
+        val handleClearancePx = with(density) { 14.dp.roundToPx() }
         val position = NovelSelectionToolbarPlacement.place(
-            selection = selection.bounds,
+            selection = selection.bounds.copy(top = selection.bounds.top - handleClearancePx),
             viewportWidth = viewportWidth,
             viewportHeight = viewportHeight,
             toolbarWidth = toolbar.width,

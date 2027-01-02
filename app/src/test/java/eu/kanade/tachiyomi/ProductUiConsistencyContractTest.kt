@@ -79,7 +79,7 @@ class ProductUiConsistencyContractTest {
     @Test
     fun `version follows the configured build number rule`() {
         val gradle = source("app/build.gradle.kts")
-        gradle shouldContain "val appVersionName = \"0.0.6-5\""
-        gradle shouldContain "val appVersionCode = 605"
+        gradle shouldContain "val appVersionName = \"0.0.6-6\""
+        gradle shouldContain "val appVersionCode = 606"
     }
 }

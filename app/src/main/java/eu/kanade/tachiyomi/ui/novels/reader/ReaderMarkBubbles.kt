@@ -86,6 +86,7 @@ private fun BubbleOverlayFrame(
     background: Color,
     foreground: Color,
     onClose: () -> Unit,
+    uniformCenterX: Boolean = false,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val density = LocalDensity.current
@@ -193,8 +194,14 @@ private fun BubbleOverlayFrame(
                 ),
             )
 
+            // 同一行不同批注点击时卡片水平位置保持一致（统一以屏幕中线为水平锚点，不再随左/右批注漂移）。
+            val placementAnchor = if (uniformCenterX) {
+                anchorBounds.copy(left = vw * 0.5f - 8f, right = vw * 0.5f + 8f)
+            } else {
+                anchorBounds
+            }
             val pos = LookupCardPlacement.place(
-                selection = anchorBounds,
+                selection = placementAnchor,
                 cardWidth = card.width,
                 cardHeight = card.height,
                 viewportWidth = vw,
@@ -300,6 +307,7 @@ fun NoteBubbleCardOverlay(
 
     BubbleOverlayFrame(
         anchorBounds = anchorBounds,
+        uniformCenterX = true,
         cardTestTag = "note_bubble_card",
         closeTestTag = "note_bubble_close",
         headerTitle = stringResource(MR.strings.novel_selection_note),

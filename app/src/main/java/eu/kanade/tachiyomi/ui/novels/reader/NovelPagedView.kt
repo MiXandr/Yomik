@@ -1714,6 +1714,9 @@ class NovelPagedView(
 
     /** 选择高亮/手柄的绘制 Paint（复用，避免每帧分配）。 */
     private val selectionPaint = Paint().apply { isAntiAlias = true }
+    private val selectionBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val underlinePhaseMatrix = android.graphics.Matrix()
+    private val underlinePhaseValues = FloatArray(9)
 
     /** 复制后的回调（宿主负责弹 Snackbar/Toast 并写剪贴板）。 */
     private var onCopySelection: ((String) -> Unit)? = null
@@ -3617,6 +3620,12 @@ class NovelPagedView(
         val rawEnd = (lineEnd - bodyStart).coerceIn(rawStart, seg.rawText.length)
         if (rawEnd <= rawStart) return
         val defaultGlobalColor = withAlpha(paint.color, 0.88f)
+        // 以屏幕左缘（canvas 当前坐标系下映射到 screenX=0 的局部坐标）作为整行统一的虚线相位原点：
+        // 不同分段 / 空格两侧 / 批注内外所有切片共享同一绝对相位网格，虚线严格等长等距、跨段不错位。
+        canvas.getMatrix(underlinePhaseMatrix)
+        underlinePhaseMatrix.getValues(underlinePhaseValues)
+        val phaseScale = underlinePhaseValues[android.graphics.Matrix.MSCALE_X].takeIf { kotlin.math.abs(it) > 1e-4f } ?: 1f
+        val localPhaseOriginX = (0f - underlinePhaseValues[android.graphics.Matrix.MTRANS_X]) / phaseScale
         val resolved = tachiyomi.domain.novel.annotation.NoteUnderlineResolver.splitRunUnderline(
             runStartUtf16 = rawStart,
             runEndUtf16 = rawEnd,
@@ -3643,6 +3652,7 @@ class NovelPagedView(
                 textSize = paint.textSize,
                 style = part.style,
                 colorOverride = if (overlapsNote) part.colorArgb else null,
+                dashPhaseOriginX = localPhaseOriginX,
             )
         }
     }
@@ -3726,6 +3736,7 @@ class NovelPagedView(
         textSize: Float,
         style: NovelUnderlineStyle,
         colorOverride: Int? = null,
+        dashPhaseOriginX: Float? = null,
     ) {
         if (endX - startX <= 0.01f) return
         underlinePaint.color = if (colorOverride != null) {
@@ -3753,36 +3764,20 @@ class NovelPagedView(
             NovelUnderlineStyle.DASHED, NovelUnderlineStyle.DOUBLE_DASHED -> {
                 val dash = NovelUnderlineGeometry.dashLength(stroke, textSize)
                 val dashGap = NovelUnderlineGeometry.dashGap(stroke, textSize)
-                val runWidth = endX - startX
-                if (runWidth <= dash) {
-                    // A run narrower than one nominal dash still gets one complete rule spanning
-                    // the glyph (e.g. a single narrow Latin punctuation mark).
-                    if (style == NovelUnderlineStyle.DASHED) {
-                        canvas.drawLine(startX, y, endX, y, underlinePaint)
-                    } else {
-                        val rowGap = NovelUnderlineGeometry.rowGap(stroke, textSize)
-                        canvas.drawLine(startX, y - rowGap, endX, y - rowGap, underlinePaint)
-                        canvas.drawLine(startX, y + rowGap, endX, y + rowGap, underlinePaint)
-                    }
+                val origin = dashPhaseOriginX ?: startX
+                val intervals = NovelUnderlineGeometry.dashIntervalsInRange(startX, endX, origin, dash, dashGap)
+                val rowGap = if (style == NovelUnderlineStyle.DOUBLE_DASHED) {
+                    NovelUnderlineGeometry.rowGap(stroke, textSize)
                 } else {
-                    val count = NovelUnderlineGeometry.dashCount(runWidth, dash, dashGap)
-                    val patternWidth = count * dash + (count - 1) * dashGap
-                    var x = startX + (runWidth - patternWidth) * 0.5f
-                    val rowGap = if (style == NovelUnderlineStyle.DOUBLE_DASHED) {
-                        NovelUnderlineGeometry.rowGap(stroke, textSize)
+                    0f
+                }
+                for ((sx, ex) in intervals) {
+                    if (rowGap > 0f) {
+                        // Both rows of DOUBLE_DASHED use the exact same dash x-extents.
+                        canvas.drawLine(sx, y - rowGap, ex, y - rowGap, underlinePaint)
+                        canvas.drawLine(sx, y + rowGap, ex, y + rowGap, underlinePaint)
                     } else {
-                        0f
-                    }
-                    repeat(count) {
-                        val dashEnd = x + dash
-                        if (rowGap > 0f) {
-                            // Both rows of DOUBLE_DASHED use the exact same dash x-extents.
-                            canvas.drawLine(x, y - rowGap, dashEnd, y - rowGap, underlinePaint)
-                            canvas.drawLine(x, y + rowGap, dashEnd, y + rowGap, underlinePaint)
-                        } else {
-                            canvas.drawLine(x, y, dashEnd, y, underlinePaint)
-                        }
-                        x += dash + dashGap
+                        canvas.drawLine(sx, y, ex, y, underlinePaint)
                     }
                 }
             }
@@ -4426,9 +4421,9 @@ class NovelPagedView(
                     // 这里不能置 suppressTapForTouch = true，否则 UP 的 !suppressTapForTouch 条件永远不满足。
                     suppressTapForTouch = false
                     cancelSelectionLongPress()
-                } else if (selection == null) {
-                    // 仅无选区时排长按（长按也进入选词状态，长按抬手不会二次触发轻点选句）。
-                    // 已有选区时 DOWN 不排长按，避免“第二次点击被系统误判为新的独立长按”。
+                } else {
+                    // 长按是唯一进入选词（WORD）的手势入口；即使已有选区，在新位置长按也重新选词。
+                    // 手柄 DOWN 已在上面提前 return，不会与拖手柄冲突；长按抬手不会二次触发轻点。
                     scheduleSelectionLongPress(event.x, event.y)
                 }
                 // 注意：有选区时点在选区外 DOWN 不立即清选区（手指拖动滚动阅读时保留选区），
@@ -4508,6 +4503,9 @@ class NovelPagedView(
                 return true
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
+                // 手指一抬起/被取消就无条件取消待触发的长按任务：链接跳转等分支存在提前 return true，
+                // 若依赖 UP 尾部清理会被跳过，导致 ~400ms 后在新页面残留触发选词。
+                cancelSelectionLongPress()
                 velocityTracker?.addMovement(event)
                 velocityTracker?.computeCurrentVelocity(1000)
                 val vY = (velocityTracker?.yVelocity ?: 0f)
@@ -5051,7 +5049,9 @@ class NovelPagedView(
             while (sliceEnd > sliceStart && layout.text[sliceEnd - 1] == '\n') sliceEnd--
             if (sliceEnd <= sliceStart) return null
             val band = selectionBand(seg, layout, line, sliceStart, sliceEnd)
-            val y = topPad + seg.docY - viewTop + band.bottom
+            // 起点锚点取字形带顶部（圆点在选区上方外侧），终点锚点取底部（圆点在选区下方外侧），
+            // 两个圆点都不压在文字笔画或已有高亮字身上。
+            val y = topPad + seg.docY - viewTop + if (isStart) band.top else band.bottom
             return PointF((hPad + seg.indentLeftPx) + x, y)
         }
 
@@ -5067,6 +5067,10 @@ class NovelPagedView(
         if (rects.isEmpty()) return
         selectionPaint.color = selectionHighlightColor
         for (r in rects) canvas.drawRect(r, selectionPaint)
+        // 叠在彩色高亮背景上时，单靠半透明底纹会分不清选区；加一圈实色描边明确标出选区边界。
+        selectionBorderPaint.color = selectionHandleColor
+        selectionBorderPaint.strokeWidth = maxOf(2f, resources.displayMetrics.density * 1.1f)
+        for (r in rects) canvas.drawRect(r, selectionBorderPaint)
         val (start, end) = handlePositions(sel) ?: return
         selectionPaint.color = selectionHandleColor
         drawHandle(canvas, start, NovelSelectionHandle.START)
@@ -5221,11 +5225,14 @@ class NovelPagedView(
 
     /**
      * 普通轻点抬手处理（只在 `!dragging` 且非取消、非长按时调用）：
-     * 返回 true 表示本次点击已被文字选择/标记消费，绝不翻页或切换控制栏；
-     * 返回 false 仅表示「无选区时点页面空白」，由外层继续原有链接/翻页/开关控制栏逻辑。
+     * 返回 true 表示本次点击已被选区内部三级流程/标记气泡消费，绝不翻页或切换控制栏；
+     * 返回 false 表示交回外层原有轻点处理（无选区短按链接优先跳转、无选区点正文/空白走翻页或开关控制栏）。
+     * 注意：选词只能由长按（[scheduleSelectionLongPress]）进入，短按绝不新建选词。
      */
     private fun handleSelectionTapUp(x: Float, y: Float): Boolean {
         val current = selection?.normalized()?.takeIf { !it.isEmpty }
+        // 无选区时短按落在可跳转链接上：立即交回外层 linkAt/onLinkClick 导航，绝不选中文字或弹高亮菜单。
+        if (current == null && linkAt(x, y) != null) return false
         if (current != null && tapInsideSelection(x, y)) {
             val word = hitTestText(x, y)?.let { wordSelectionAtHit(it) } ?: current
             val d = ThreeLevelSelectionLogic.onTap(
@@ -6307,15 +6314,10 @@ class NovelPagedView(
             longPressConsumed = true
             stopFling()
             stopAuto()
-            // 长按同样进入文字选择状态（选词级别 WORD），与轻点选词保持同一套词边界。
-            selectionStage = ThreeLevelStage.WORD
-            selection = wordSelectionAtHit(hit)
-            selectionVersion += 1
+            // 长按是唯一进入第一级选词（WORD）的手势入口；词边界与纯 JVM onLongPress 契约一致。
+            val d = ThreeLevelSelectionLogic.onLongPress(wordSelectionAtHit(hit))
+            applyThreeLevelDecision(d)
             performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-            invalidate()
-            publishSelectionUi()
-            publishSelectionSnapshotEvent()
-            onSelectionStarted?.invoke()
         }
         selectionLongPressRunnable = r
         postDelayed(r, longPressTimeoutMs.toLong())

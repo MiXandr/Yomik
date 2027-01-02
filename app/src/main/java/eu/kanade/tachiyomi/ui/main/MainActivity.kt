@@ -161,13 +161,17 @@ class MainActivity : BaseActivity() {
                 incognito -> IncognitoModeBannerBackgroundColor
                 else -> MaterialTheme.colorScheme.surface
             }
-            LaunchedEffect(isSystemInDarkTheme, statusBarBackgroundColor) {
-                // Draw edge-to-edge and set system bars color to transparent
+            LaunchedEffect(statusBarBackgroundColor) {
+                // Draw edge-to-edge and keep both system bars transparent. Match icon style to the
+                // actual app background luminance (not just system dark flag) and disable the system's
+                // contrast scrim so no opaque black band/black border appears at the screen bottom.
+                window.isNavigationBarContrastEnforced = false
+                window.navigationBarColor = android.graphics.Color.TRANSPARENT
                 val lightStyle = SystemBarStyle.light(Color.TRANSPARENT, Color.BLACK)
                 val darkStyle = SystemBarStyle.dark(Color.TRANSPARENT)
                 enableEdgeToEdge(
                     statusBarStyle = if (statusBarBackgroundColor.luminance() > 0.5) lightStyle else darkStyle,
-                    navigationBarStyle = if (isSystemInDarkTheme) darkStyle else lightStyle,
+                    navigationBarStyle = if (statusBarBackgroundColor.luminance() > 0.5) lightStyle else darkStyle,
                 )
             }
 

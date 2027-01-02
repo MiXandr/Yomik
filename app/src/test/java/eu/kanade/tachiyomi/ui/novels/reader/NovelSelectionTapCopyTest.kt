@@ -55,6 +55,10 @@ class NovelSelectionTapCopyTest {
         // Tap decisions run on UP via ThreeLevelSelectionLogic and handleSelectionTapUp, never clipboard.
         val upStart = src.indexOf("MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->")
         val up = src.substring(upStart)
+        // Pending long-press callback must be cancelled unconditionally on finger release BEFORE
+        // any early `return true` branch (such as link navigation via onLinkClick).
+        val upHeader = up.substringBefore("velocityTracker?.addMovement(event)")
+        (upHeader.contains("cancelSelectionLongPress()")) shouldBe true
         up shouldContain "!dragging"
         up shouldContain "handleSelectionTapUp(event.x, event.y)"
 
@@ -116,17 +120,22 @@ class NovelSelectionTapCopyTest {
         down shouldContain "if (stoppedInertia) {"
         down shouldContain "} else if (transientBubbleOpen) {"
         down shouldContain "suppressTapForTouch = false"
-        down shouldContain "else if (selection == null)"
+        down shouldContain "scheduleSelectionLongPress(event.x, event.y)"
         val upBubbleBranch = src.substringAfter("transientBubbleOpen -> {\n                            if (!cancelled")
         upBubbleBranch shouldContain "handleTransientBubbleOutsideUp(event.x, event.y)"
 
         val tapBlock = src.substringAfter("private fun handleSelectionTapUp(").substringBefore("\n    }")
         tapBlock shouldContain "if (d.action == ThreeLevelDecision.Action.IGNORE_AS_READER_TAP) return false"
         tapBlock shouldContain "preferExistingHighlightMenu = existingHighlight != null"
+        // Clean-state tap on a tappable link must bail out to linkAt/onLinkClick BEFORE marks or selection logic.
+        tapBlock shouldContain "if (current == null && linkAt(x, y) != null) return false"
+        val linkIdx = tapBlock.indexOf("if (current == null && linkAt(x, y) != null) return false")
+        (linkIdx < tapBlock.indexOf("noteUnderlineHitAt(")) shouldBe true
+        (linkIdx < tapBlock.indexOf("ThreeLevelSelectionLogic.onTap(")) shouldBe true
     }
 
     @Test
-    fun `long press requires a strict body glyph hit and visible attached view`() {
+    fun `long press is the only word selection entry and requires a strict body glyph hit`() {
         val src = viewSource()
         val schedule = src.substringAfter("private fun scheduleSelectionLongPress(x: Float, y: Float) {")
             .substringBefore("private fun cancelSelectionLongPress()")
@@ -135,8 +144,8 @@ class NovelSelectionTapCopyTest {
         schedule shouldContain
             "if (dragging || !isAttachedToWindow || windowVisibility != View.VISIBLE) return@Runnable"
         schedule shouldContain "val hit = hitTestText(x, y) ?: return@Runnable"
-        schedule shouldContain "wordSelectionAtHit(hit)"
-        schedule shouldContain "ThreeLevelStage.WORD"
+        schedule shouldContain "ThreeLevelSelectionLogic.onLongPress(wordSelectionAtHit(hit))"
+        schedule shouldContain "applyThreeLevelDecision(d)"
         schedule shouldNotContain "onCopySelection"
     }
 
@@ -232,11 +241,13 @@ class NovelSelectionTapCopyTest {
         underlineBlock shouldContain "NovelUnderlineGeometry.rowGap(stroke, textSize)"
         underlineBlock shouldContain "NovelUnderlineGeometry.dashLength(stroke, textSize)"
         underlineBlock shouldContain "NovelUnderlineGeometry.dashGap(stroke, textSize)"
-        underlineBlock shouldContain "NovelUnderlineGeometry.dashCount(runWidth, dash, dashGap)"
+        underlineBlock shouldContain "NovelUnderlineGeometry.dashIntervalsInRange("
+        underlineBlock shouldContain "dashPhaseOriginX"
         underlineBlock shouldContain "NovelUnderlineGeometry.wavePeriod(stroke, textSize)"
         underlineBlock shouldContain "NovelUnderlineGeometry.waveAmplitude(stroke, textSize)"
         underlineBlock shouldContain "NovelUnderlineGeometry.waveStep(textSize)"
-        underlineBlock shouldContain "repeat(count)"
+        underlineBlock shouldContain "for ((sx, ex) in intervals)"
+        underlineBlock shouldNotContain "repeat(count)"
         underlineBlock shouldNotContain "drawUnderlineSegment"
         underlineBlock shouldNotContain "minOf(x + dash, right)"
         underlineBlock shouldNotContain "textSize * 0.17f"
@@ -259,7 +270,7 @@ class NovelSelectionTapCopyTest {
         val handleBlock = src.substringAfter("private fun handlePositions(")
             .substringBefore("private fun drawSelection(")
         handleBlock shouldContain "selectionBand(seg, layout, line, sliceStart, sliceEnd)"
-        handleBlock shouldContain "val y = topPad + seg.docY - viewTop + band.bottom"
+        handleBlock shouldContain "val y = topPad + seg.docY - viewTop + if (isStart) band.top else band.bottom"
     }
 
     @Test
